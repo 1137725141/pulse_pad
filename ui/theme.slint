@@ -1,0 +1,46 @@
+export global Theme {
+    out property <color> base: #111216;
+    out property <color> frame: #23262E;
+    out property <color> card: #181A20;
+    out property <color> hover: #1E2129;
+    out property <color> edge: #2E3442;
+    out property <color> text: #F3F5F8;
+    out property <color> label: #8A93A5;
+    out property <color> muted: #5A6275;
+    out property <color> cpu: #4DA3FF;
+    out property <color> memory: #A78BFA;
+    out property <color> storage: #34D399;
+    out property <color> upload: #2DD4BF;
+    out property <color> download: #38BDF8;
+    out property <color> amber: #F59E0B;
+    out property <color> red: #EF4444;
+    out property <string> mono: "DejaVu Sans Mono";
+}
+
+export struct CardData {
+    key: string, title: string, primary: string, secondary: string,
+    chart: image, accent: color, amount: float, swap: bool, shown: bool,
+}
+export struct DetailRow { label: string, value: string }
+export struct InterfaceRow { name: string, label: string, shown: bool }
+export struct TaskRow { index-key: int, title: string, done: bool, starred: bool }
+
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <string> description: root.label;
+    in property <bool> selected;
+    in property <bool> available: true;
+    in property <color> ink: root.selected ? Theme.cpu : Theme.label;
+    in property <length> type-size: 13px;
+    callback triggered();
+    border-radius: 5px;
+    background: hit.has-hover && root.available ? Theme.edge : root.selected ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-action-default => { if root.available { root.triggered(); } }
+    Text {
+        text: root.label; color: root.available ? root.ink : Theme.muted;
+        font-size: root.type-size; horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.triggered(); } }
+}

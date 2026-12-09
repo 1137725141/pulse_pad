@@ -1,0 +1,93 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, TaskRow, Action } from "../theme.slint";
+
+export component MemoPage inherits Rectangle {
+    in property <bool> editing;
+    in property <[TaskRow]> tasks;
+    in-out property <string> scratch;
+    in-out property <string> draft;
+    callback add(string); callback task-action(int, string); callback clear-done();
+    callback changed-text(string);
+    public function focus-input() { input.focus(); }
+    Rectangle {
+        width: parent.width; height: 180px; background: Theme.card;
+        border-radius: 10px; border-width: 1px; border-color: Theme.frame;
+        Text { x: 12px; y: 8px; height: 21px; text: "快速待办"; font-size: 13px; color: Theme.text; }
+        if root.editing: Action {
+            x: parent.width - 99px; y: 6px; width: 90px; height: 24px;
+            label: "清理已完成"; type-size: 11px; triggered => { root.clear-done(); }
+        }
+        Rectangle {
+            x: 10px; y: 35px; width: parent.width - 20px; height: 31px;
+            background: Theme.base; border-radius: 5px; border-width: 1px;
+            border-color: input.has-focus ? Theme.cpu : Theme.edge;
+            if input.text == "": Text {
+                x: 8px; text: "添加待办，回车保存"; vertical-alignment: center; font-size: 12px; color: Theme.muted;
+            }
+            input := TextInput {
+                x: 8px; width: parent.width - 16px; height: parent.height;
+                text <=> root.draft; font-size: 13px; color: Theme.text; single-line: true;
+                vertical-alignment: center;
+                accepted => { root.add(self.text); }
+            }
+        }
+        ScrollView {
+            x: 10px; y: 72px; width: parent.width - 20px; height: 99px;
+            VerticalLayout {
+                alignment: start;
+                for task in root.tasks: Rectangle {
+                    height: 29px;
+                    Action {
+                        width: 23px; height: 27px; label: task.done ? "✓" : "○"; description: "完成待办";
+                        ink: task.done ? Theme.storage : Theme.label;
+                        triggered => { root.task-action(task.index-key, "done"); }
+                    }
+                    body := Text {
+                        x: 28px; width: parent.width - (root.editing ? 86px : 58px); height: 27px;
+                        text: task.title; overflow: elide; color: task.done ? Theme.muted : Theme.text;
+                        font-size: 12px; vertical-alignment: center;
+                    }
+                    if task.done: Rectangle {
+                        x: body.x; y: 14px; width: min(body.preferred-width, body.width); height: 1px; background: Theme.muted;
+                    }
+                    TouchArea {
+                        x: body.x; width: body.width; height: body.height; mouse-cursor: pointer;
+                        clicked => { root.task-action(task.index-key, "done"); }
+                    }
+                    Action {
+                        x: parent.width - (root.editing ? 54px : 27px); width: 27px; height: 27px;
+                        label: task.starred ? "★" : "☆"; description: "星标置顶"; ink: task.starred ? Theme.amber : Theme.muted;
+                        triggered => { root.task-action(task.index-key, "star"); }
+                    }
+                    if root.editing: Action {
+                        x: parent.width - 27px; width: 27px; height: 27px; label: "×"; description: "删除待办";
+                        ink: Theme.red; triggered => { root.task-action(task.index-key, "delete"); }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: 188px; height: parent.height - 188px; width: parent.width; background: Theme.card;
+        border-radius: 10px; border-width: 1px; border-color: Theme.frame;
+        Text { x: 12px; y: 8px; height: 22px; text: "自由速记"; color: Theme.text; font-size: 13px; }
+        note-view := ScrollView {
+            x: 11px; y: 37px; width: parent.width - 22px; height: parent.height - 47px;
+            viewport-width: self.visible-width;
+            viewport-height: max(self.visible-height, note.preferred-height);
+            // Keep a genuine multiline editor, including IME, selection and clipboard.
+            note := TextInput {
+                width: note-view.visible-width; height: max(note-view.visible-height, self.preferred-height);
+                text <=> root.scratch; color: Theme.text; font-size: 13px;
+                vertical-alignment: top; wrap: word-wrap;
+                edited => { root.changed-text(self.text); }
+                cursor-position-changed(pos) => {
+                    if pos.y < -note-view.viewport-y { note-view.viewport-y = -pos.y; }
+                    if pos.y + 19px > -note-view.viewport-y + note-view.visible-height {
+                        note-view.viewport-y = min(0px, note-view.visible-height - pos.y - 19px);
+                    }
+                }
+            }
+        }
+    }
+}
