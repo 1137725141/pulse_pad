@@ -464,12 +464,22 @@ impl Session {
         });
         let weak = Rc::downgrade(self);
         let mut ctrl = false;
-        ui.window().on_winit_window_event(move |_, event| {
+        // Winit can defer native window creation until the event loop starts.
+        let mut probe_glass = true;
+        ui.window().on_winit_window_event(move |window, event| {
             use winit::{
                 event::{ElementState, WindowEvent},
                 keyboard::Key,
             };
             match event {
+                WindowEvent::RedrawRequested if probe_glass => {
+                    if let Some(alpha) = window.with_winit_window(renderer::supports_alpha) {
+                        probe_glass = false;
+                        if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
+                            ui.set_supports_alpha(alpha);
+                        }
+                    }
+                }
                 WindowEvent::ModifiersChanged(m) => ctrl = m.state().control_key(),
                 WindowEvent::Focused(false) => ctrl = false,
                 WindowEvent::KeyboardInput { event, .. }
@@ -533,6 +543,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
     let ui = App::new()?;
     renderer::notes_font::register(ui.window());
+    ui.set_window_opacity(cfg.window_opacity);
     ui.set_pinned(cfg.pinned);
     ui.set_frameless(cfg.frameless);
     ui.set_scratch(memo.scratch.as_str().into());

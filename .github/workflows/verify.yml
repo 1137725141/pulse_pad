@@ -1,9 +1,11 @@
-name: Ubuntu verification
+name: pulse_pad on Ubuntu
 on: [push, pull_request, workflow_dispatch]
 jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v4
       - name: Install desktop test dependencies
@@ -22,8 +24,8 @@ jobs:
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -un)" \
             -p MemoryMax=9G -p MemorySwapMax=0 --working-directory="$PWD" \
-            --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+            --setenv=CARGO_BUILD_JOBS=2 --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
             --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             /bin/bash -ec 'cargo build --release --locked --offline && cargo test --locked --offline -- --test-threads=1'
       - name: Exercise the desktop and measure RSS
-        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 tools/check-desktop.py
+        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py

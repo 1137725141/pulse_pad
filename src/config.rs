@@ -44,7 +44,11 @@ impl Network {
     }
 
     pub fn label<'a>(&'a self, name: &'a str) -> &'a str {
-        self.aliases.get(name).map(String::as_str).unwrap_or(name)
+        self.aliases
+            .get(name)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(name)
     }
 }
 
@@ -52,6 +56,7 @@ impl Network {
 #[serde(default)]
 pub struct Config {
     pub frameless: bool,
+    pub window_opacity: f32,
     pub pinned: bool,
     pub refresh_seconds: u64,
     pub order: Vec<String>,
@@ -63,6 +68,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             frameless: true,
+            window_opacity: 0.84,
             pinned: false,
             refresh_seconds: 1,
             order: CARDS.map(String::from).to_vec(),
@@ -74,6 +80,11 @@ impl Default for Config {
 
 impl Config {
     pub fn normalize(&mut self) {
+        self.window_opacity = if self.window_opacity.is_finite() {
+            self.window_opacity.clamp(0.65, 1.)
+        } else {
+            Self::default().window_opacity
+        };
         self.refresh_seconds = self.refresh_seconds.clamp(1, 2);
         let mut seen = HashSet::new();
         self.order
@@ -112,10 +123,10 @@ pub fn directory() -> io::Result<PathBuf> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     {
-        return Ok(base.join("pulse-pad"));
+        return Ok(base.join("pulse_pad"));
     }
     std::env::var_os("HOME")
-        .map(|p| PathBuf::from(p).join(".config/pulse-pad"))
+        .map(|p| PathBuf::from(p).join(".config/pulse_pad"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is unset"))
 }
 
@@ -140,7 +151,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let (tmp, mut file) = loop {
         let name = format!(
-            ".pulse-pad-{}-{}.tmp",
+            ".pulse_pad-{}-{}.tmp",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
@@ -183,6 +194,21 @@ mod tests {
         c.shift("cpu", -1);
         c.shift("cpu", -1);
         assert_eq!(c.order[0], "cpu");
+    }
+
+    #[test]
+    fn opacity_bounds_and_blank_alias() {
+        for (input, expected) in [(0.2, 0.65), (2., 1.), (f32::NAN, 0.84), (0.78, 0.78)] {
+            let mut cfg = Config {
+                window_opacity: input,
+                ..Config::default()
+            };
+            cfg.normalize();
+            assert_eq!(cfg.window_opacity, expected);
+        }
+        let mut network = Network::default();
+        network.aliases.insert("enp2s0".into(), "  ".into());
+        assert_eq!(network.label("enp2s0"), "enp2s0");
     }
 
     #[test]
