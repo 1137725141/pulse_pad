@@ -9,87 +9,91 @@ export component MemoPage inherits Rectangle {
     in-out property <string> draft;
     callback add(string); callback task-action(int, string); callback clear-done();
     callback changed-text(string);
-    public function focus-input() { input.focus(); }
+    callback rename-task(int, string);
+    in property <int> completed;
     Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: 180px; background: Theme.card;
-        border-radius: 12px; border-width: 1px; border-color: Theme.divider;
-        Text { x: 12px; y: 8px; height: 21px; text: "快速待办"; font-size: 13px; color: Theme.text; }
-        if root.editing: Action {
-            x: parent.width - 99px; y: 6px; width: 90px; height: 24px;
-            label: "清理已完成"; type-size: 11px; triggered => { root.clear-done(); }
+        x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 11px;
+        background: Theme.card; border-width: 1px; border-color: input.has-focus ? Theme.cpu.with-alpha(0.5) : Theme.frame;
+        if input.text == "": Text {
+            x: 12px; y: 0px; height: parent.height; color: Theme.muted; font-size: 12px;
+            text: "添加待办，按 Enter 保存..."; vertical-alignment: center;
         }
-        Rectangle {
-            x: 10px; y: 35px; width: parent.width - 20px; height: 31px;
-            background: Theme.field; border-radius: 8px; border-width: 1px;
-            border-color: input.has-focus ? Theme.cpu.with-alpha(0.45) : Theme.divider;
-            if input.text == "": Text {
-                x: 8px; text: "添加待办，回车保存"; vertical-alignment: center; font-size: 12px; color: Theme.muted;
-            }
-            input := TextInput {
-                font-family: Theme.notes-font;
-                x: 8px; width: parent.width - 16px; height: parent.height;
-                text <=> root.draft; font-size: 13px; color: Theme.text; single-line: true;
-                vertical-alignment: center;
-                accepted => { root.add(self.text); }
-            }
+        input := TextInput {
+            x: 12px; y: 0px; width: parent.width - 52px; height: parent.height; accessible-label: "添加待办";
+            font-family: Theme.notes-font; font-size: 13px; single-line: true; vertical-alignment: center;
+            color: Theme.text; text <=> root.draft; accepted => { root.add(self.text); }
+        }
+        Action { x: parent.width - 33px; y: 4px; width: 28px; height: 28px; type-size: 18px;
+            label: "+"; description: "添加"; ink: Theme.cpu;
+            triggered => { root.add(input.text); input.focus(); } }
+    }
+    Rectangle {
+        x: 0px; y: 44px; width: parent.width; height: 136px; border-radius: 12px;
+        background: Theme.card; border-width: 1px; border-color: Theme.divider;
+        Text { x: 12px; y: 4px; height: 25px; text: (root.tasks.length - root.completed) + " 项待办";
+            font-size: 12px; color: Theme.label; vertical-alignment: center; }
+        if root.completed > 0: Action { x: parent.width - 92px; y: 4px; width: 82px; height: 24px;
+            label: "清理已完成"; type-size: 11px; triggered => { root.clear-done(); } }
+        if root.tasks.length == 0: Text {
+            y: 36px; width: parent.width; height: 63px; text: "在上方记下第一件待办"; color: Theme.muted;
+            font-size: 12px; vertical-alignment: center; horizontal-alignment: center;
         }
         task-view := ScrollView {
-            x: 10px; y: 72px; width: parent.width - 20px; height: 99px; viewport-width: self.visible-width;
+            x: 8px; y: 32px; width: parent.width - 16px; height: 98px; viewport-width: self.visible-width;
             VerticalLayout {
-                width: task-view.visible-width;
-                alignment: start;
+                width: task-view.visible-width; alignment: start;
                 for task in root.tasks: Rectangle {
-                    height: 29px;
-                    Rectangle { x: 28px; y: 28px; width: parent.width - 30px; height: 1px;
-                        background: Theme.divider; }
+                    height: 31px; border-radius: 6px;
+                    property <bool> show-actions: root.editing || body-hit.has-hover || star.hovered || remove.hovered;
+                    background: body-hit.pressed ? Theme.open : task.starred ? Theme.cpu.with-alpha(0.045) : transparent;
+                    Rectangle { x: 28px; y: 30px; width: parent.width - 32px; height: 1px; background: Theme.divider; }
                     Rectangle {
-                        x: 4px; y: 7px; width: 15px; height: 15px; border-radius: 8px;
-                        border-width: 1px; border-color: task.done ? Theme.storage : Theme.label;
-                        background: task.done ? Theme.storage.with-alpha(0.17) : transparent;
-                        if task.done: Text { text: "✓"; color: Theme.storage; font-size: 10px;
+                        x: 5px; y: 8px; width: 15px; height: 15px; border-radius: 8px; border-width: 1px;
+                        border-color: task.done ? Theme.storage : body-hit.has-hover ? Theme.text : Theme.label;
+                        background: task.done ? Theme.storage : transparent;
+                        if task.done: Text { text: "✓"; color: Theme.glass-bottom; font-size: 10px;
                             vertical-alignment: center; horizontal-alignment: center; }
                     }
-                    TouchArea {
-                        x: 0px; y: 0px; width: 24px; height: 28px; mouse-cursor: pointer;
-                        accessible-role: checkbox; accessible-label: task.title; accessible-checked: task.done;
+                    body-hit := TouchArea {
+                        x: 0px; y: 0px; height: parent.height; width: root.editing ? 26px : parent.width;
+                        mouse-cursor: pointer; accessible-role: checkbox; accessible-label: task.title; accessible-checked: task.done;
                         accessible-action-default => { root.task-action(task.index-key, "done"); }
                         clicked => { root.task-action(task.index-key, "done"); }
                     }
-                    body := Text {
-                        x: 28px; width: parent.width - (root.editing ? 86px : 58px); height: 27px;
-                        text: task.title; font-family: Theme.notes-font; overflow: elide; color: task.done ? Theme.muted : Theme.text;
-                        font-size: 12px; vertical-alignment: center;
+                    if !root.editing: body := Text {
+                        x: 28px; y: 0px; width: parent.width - (parent.show-actions ? 84px : 55px); height: 30px;
+                        text: task.title; color: task.done ? Theme.muted : Theme.text;
+                        font-family: Theme.notes-font; font-size: 13px; overflow: elide; vertical-alignment: center;
+                        if task.done: Rectangle {
+                            x: 0px; y: 16px; width: min(parent.preferred-width, parent.width); height: 1px; background: Theme.muted;
+                        }
                     }
-                    if task.done: Rectangle {
-                        x: body.x; y: 14px; width: min(body.preferred-width, body.width); height: 1px; background: Theme.muted;
+                    if root.editing: TextInput {
+                        x: 28px; y: 0px; width: parent.width - 86px; height: 30px; font-family: Theme.notes-font;
+                        single-line: true; vertical-alignment: center; font-size: 13px; color: Theme.text;
+                        text: task.title; edited => { root.rename-task(task.index-key, self.text); }
                     }
-                    TouchArea {
-                        x: body.x; width: body.width; height: body.height; mouse-cursor: pointer;
-                        clicked => { root.task-action(task.index-key, "done"); }
-                    }
-                    Action {
-                        x: parent.width - (root.editing ? 54px : 27px); width: 27px; height: 27px;
-                        label: task.starred ? "★" : "☆"; description: "星标置顶"; ink: task.starred ? Theme.amber : Theme.muted;
-                        triggered => { root.task-action(task.index-key, "star"); }
-                    }
-                    if root.editing: Action {
-                        x: parent.width - 27px; width: 27px; height: 27px; label: "×"; description: "删除待办";
-                        ink: Theme.red; triggered => { root.task-action(task.index-key, "delete"); }
-                    }
+                    star := Action { x: parent.width - 54px; y: 2px; width: 26px; height: 27px;
+                        opacity: parent.show-actions || task.starred ? 1 : 0;
+                        label: task.starred ? "★" : "☆"; description: "置顶待办"; ink: task.starred ? Theme.amber : Theme.label;
+                        triggered => { root.task-action(task.index-key, "star"); } }
+                    remove := Action { x: parent.width - 27px; y: 2px; width: 26px; height: 27px;
+                        opacity: parent.show-actions ? 1 : 0;
+                        label: "×"; description: "删除待办"; ink: Theme.label;
+                        triggered => { root.task-action(task.index-key, "delete"); } }
                 }
             }
         }
     }
     Rectangle {
-        y: 188px; height: parent.height - 188px; width: parent.width; background: Theme.card;
-        border-radius: 12px; border-width: 1px; border-color: Theme.divider;
-        Text { x: 12px; y: 8px; height: 22px; text: "自由速记"; color: Theme.text; font-size: 13px; }
-        Text { x: parent.width - 87px; y: 8px; width: 75px; height: 22px;
-            text: root.status; font-family: Theme.notes-font; color: Theme.muted;
-            font-size: 11px; vertical-alignment: center; horizontal-alignment: right; }
-        Rectangle { x: 8px; y: 34px; width: parent.width - 16px; height: parent.height - 42px;
-            background: Theme.field; border-radius: 8px; border-width: 1px;
-            border-color: note.has-focus ? Theme.cpu.with-alpha(0.45) : Theme.divider; }
+        x: 0px; y: 188px; width: parent.width; height: parent.height - 188px;
+        border-radius: 12px; border-width: 1px; border-color: Theme.divider; background: Theme.card;
+        Text { x: 12px; y: 6px; height: 23px; text: "速记"; color: Theme.text; font-size: 13px; }
+        Text { x: 65px; y: 6px; width: parent.width - 77px; height: 23px;
+            text: root.scratch.character-count + " 字  ·  " + root.status;
+            font-family: Theme.notes-font; color: Theme.muted; font-size: 11px;
+            vertical-alignment: center; horizontal-alignment: right; }
+        Rectangle { x: 10px; y: 32px; width: parent.width - 20px; height: 1px; background: Theme.divider; }
         note-view := ScrollView {
             x: 16px; y: 40px; width: parent.width - 32px; height: parent.height - 53px;
             viewport-width: self.visible-width;

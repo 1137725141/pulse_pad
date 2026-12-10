@@ -32,7 +32,7 @@ impl Memo {
 
     pub fn display_order(&self) -> Vec<usize> {
         let mut ids: Vec<_> = (0..self.tasks.len()).collect();
-        ids.sort_by_key(|&i| !self.tasks[i].starred);
+        ids.sort_by_key(|&i| (self.tasks[i].done, !self.tasks[i].starred));
         ids
     }
 

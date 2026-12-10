@@ -184,7 +184,7 @@ impl Monitor {
                 history[1].push(now, r.down);
                 self.net_history.insert(r.name.clone(), history);
             }
-            let picked = self.rates.iter().find(|r| cfg.network.visible(&r.name));
+            let picked = Self::selected_rate(&self.rates, cfg);
             let c = &mut self.cards[3];
             if let Some(r) = picked {
                 c.title = cfg.network.label(&r.name).into();
@@ -197,12 +197,35 @@ impl Monitor {
                     theme.get_download(),
                 );
             } else {
-                c.title = "无可见接口".into();
+                c.title = cfg
+                    .network
+                    .selected
+                    .as_deref()
+                    .map(|n| format!("{}（离线）", cfg.network.label(n)))
+                    .unwrap_or_else(|| "无可见接口".into())
+                    .into();
                 c.primary = "↑ --".into();
                 c.secondary = "↓ --".into();
                 c.chart = Default::default();
             }
         }
+    }
+
+    fn selected_rate<'a>(rates: &'a [network::Rate], cfg: &Config) -> Option<&'a network::Rate> {
+        rates
+            .iter()
+            .filter(|r| cfg.network.visible(&r.name))
+            .find(|r| {
+                cfg.network
+                    .selected
+                    .as_ref()
+                    .is_none_or(|name| *name == r.name)
+            })
+    }
+
+    pub fn discover_interfaces(&mut self) {
+        let text = fs::read_to_string("/proc/net/dev").unwrap_or_default();
+        self.rates = self.net.update(&text, Instant::now());
     }
 
     pub fn interfaces(&self, cfg: &Config) -> Vec<InterfaceRow> {
@@ -220,13 +243,26 @@ impl Monitor {
     }
 
     pub fn network_rows(&self, cfg: &Config) -> Vec<DetailRow> {
-        self.rates
-            .iter()
-            .filter(|r| cfg.network.visible(&r.name))
-            .map(|r| DetailRow {
-                label: cfg.network.label(&r.name).into(),
-                value: format!("↑{} ↓{}", network::speed(r.up), network::speed(r.down)).into(),
-            })
-            .collect()
+        let Some(rate) = Self::selected_rate(&self.rates, cfg) else {
+            return Vec::new();
+        };
+        let volume = |bytes: u64| {
+            if bytes as f64 >= GIB {
+                format!("{:.2} GiB", bytes as f64 / GIB)
+            } else {
+                format!("{:.2} MiB", bytes as f64 / 1_048_576.)
+            }
+        };
+        [
+            ("接口", rate.name.clone()),
+            ("累计上传", volume(rate.sent)),
+            ("累计下载", volume(rate.received)),
+        ]
+        .into_iter()
+        .map(|(key, value)| DetailRow {
+            label: key.into(),
+            value: value.into(),
+        })
+        .collect()
     }
 }

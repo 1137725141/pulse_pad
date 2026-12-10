@@ -5,6 +5,8 @@ import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
+import { SettingsPage } from "pages/settings_page.slint";
+
 export { Theme, CardData, DetailRow, InterfaceRow, TaskRow }
 
 export component App inherits Window {
@@ -12,9 +14,11 @@ export component App inherits Window {
     in-out property <bool> editing;
     in-out property <bool> pinned;
     in property <bool> frameless: true;
-    in property <float> window-opacity: 0.84;
+    in property <bool> settings;
+    in property <string> selected-interface;
+    in property <int> completed;
     in property <bool> supports-alpha;
-    in property <string> interval;
+    in property <int> interval: 1;
     in property <[CardData]> cards;
     in property <[DetailRow]> rows;
     in property <[InterfaceRow]> interfaces;
@@ -23,17 +27,18 @@ export component App inherits Window {
     in property <bool> loading;
     in property <string> detail-status;
     in property <string> status;
+    in property <bool> config-error;
     in-out property <string> scratch;
     in-out property <string> draft;
-    callback page(bool); callback edit(); callback pin(); callback frequency(); callback drag(); callback close-app();
+    callback page(bool); callback edit(); callback pin(); callback frequency(int); callback open-settings(); callback opacity-change(float); callback select-interface(string); callback close-app();
     callback activate(string); callback toggle(string); callback shift(string, int);
     callback refresh(); callback interface-toggle(string);
     callback add(string); callback task-action(int, string); callback clear-done();
-    callback changed-text(string);
+    callback changed-text(string); callback rename-task(int, string);
     callback worker-ready();
     callback resize-frame(float);
 
-    property <length> content-height: root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
+    property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
         + (root.drawer-key != "" ? 144px : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
     property <length> frame-height: 52px + root.content-height;
@@ -44,6 +49,9 @@ export component App inherits Window {
     title: "PulsePad"; no-frame: root.frameless; always-on-top: root.pinned;
     background: transparent; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
+    public pure function drag-at(px: float, py: float) -> bool {
+        return toolbar.drag-at(px * 1px, py * 1px);
+    }
     forward-focus: keys;
     keys := FocusScope {
         width: parent.width; height: parent.height;
@@ -57,7 +65,7 @@ export component App inherits Window {
         // software renderer paints a gradient rectangle before applying its radius.
         if !root.supports-alpha: Rectangle { background: Theme.glass-bottom; }
         glass := Rectangle {
-            property <float> alpha: root.supports-alpha ? root.window-opacity : 1;
+            property <float> alpha: root.supports-alpha ? Theme.panel-opacity : 1;
             property <color> top: Theme.glass-top.with-alpha(self.alpha);
             property <color> bottom: Theme.glass-bottom.with-alpha(self.alpha);
             for bottom in [false, true]: Rectangle {
@@ -70,28 +78,37 @@ export component App inherits Window {
                 background: @linear-gradient(180deg, glass.top, glass.bottom); }
             Rectangle { border-radius: 16px; border-width: 1px; border-color: Theme.frame; }
         }
-        TopBar {
-            x: 0px; y: 0px; width: parent.width; pad: root.pad; interval: root.interval; pinned: root.pinned; editing: root.editing;
-            page(p) => { root.page(p); } edit => { root.edit(); } pin => { root.pin(); } drag => { root.drag(); }
+        toolbar := TopBar {
+            x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; pinned: root.pinned; editing: root.editing;
+            page(p) => { root.page(p); } edit => { root.edit(); } pin => { root.pin(); }
             close => { root.close-app(); }
-            context-action => { if root.pad { memo.focus-input(); } else { root.frequency(); } }
+            open-settings => { root.open-settings(); }
         }
-        if root.status == "保存失败": Text {
-            x: 112px; y: 8px; height: 22px; text: root.status; color: Theme.red; font-size: 11px;
+        if root.config-error || root.status == "保存失败": Text {
+            x: 112px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
             vertical-alignment: center;
         }
-        if !root.pad: MonitorPage {
+        if !root.pad && !root.settings: MonitorPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
             cards: root.cards; rows: root.rows; interfaces: root.interfaces;
             active: root.drawer-key; editing: root.editing; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); } toggle(k) => { root.toggle(k); } shift(k, d) => { root.shift(k, d); }
             refresh => { root.refresh(); } interface-toggle(n) => { root.interface-toggle(n); }
         }
-        memo := MemoPage {
-            visible: root.pad; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
+        if root.pad && !root.settings: MemoPage {
+            completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
             editing: root.editing; status: root.status; tasks: root.tasks; scratch <=> root.scratch; draft <=> root.draft;
             add(s) => { root.add(s); } task-action(i,s) => { root.task-action(i,s); }
+            rename-task(i,s) => { root.rename-task(i,s); }
             clear-done => { root.clear-done(); } changed-text(s) => { root.changed-text(s); }
+        }
+        if root.settings: SettingsPage {
+            x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
+            pinned: root.pinned; interval: root.interval; cards: root.cards;
+            interfaces: root.interfaces; selected-interface: root.selected-interface;
+            back => { root.open-settings(); } pin => { root.pin(); }
+            frequency(s) => { root.frequency(s); } opacity-change(v) => { root.opacity-change(v); }
+            toggle(key) => { root.toggle(key); } select-interface(name) => { root.select-interface(name); }
         }
     }
 }
