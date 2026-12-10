@@ -38,6 +38,7 @@ export struct CardData {
 export struct CardValues { primary: string, secondary: string }
 export struct DetailRow { label: string, value: string }
 export struct InterfaceRow { name: string, label: string, shown: bool }
+export struct NoteRow { index-key: int, title: string, preview: string, stamp: string, pinned: bool }
 export struct TaskRow { index-key: int, title: string, done: bool, starred: bool }
 
 export component Action inherits Rectangle {

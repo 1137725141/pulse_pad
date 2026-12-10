@@ -1,0 +1,51 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Action } from "../theme.slint";
+
+export component NoteEditor inherits Rectangle {
+    in-out property <string> body;
+    in property <string> status;
+    in property <bool> pinned;
+    callback back(); callback action(string); callback changed-text(string);
+
+    Action { x: 0px; y: 0px; width: 64px; height: 26px; label: "← 返回"; family: Theme.notes-font; ink: Theme.label;
+        triggered => { root.back(); } }
+    Action { x: parent.width - 108px; y: 0px; width: 30px; height: 26px; selected: root.pinned;
+        use-icon: true; icon: @image-url("../assets/pin.png"); description: "置顶笔记";
+        triggered => { root.action("pin"); } }
+    Action { x: parent.width - 74px; y: 0px; width: 40px; height: 26px; label: "复制"; family: Theme.notes-font;
+        available: root.body != ""; triggered => { root.action("copy"); } }
+    Action { x: parent.width - 30px; y: 0px; width: 30px; height: 26px; label: "×"; description: "删除笔记";
+        triggered => { root.action("delete"); } }
+    Rectangle {
+        y: 32px; width: parent.width; height: parent.height - self.y; border-radius: 12px;
+        background: Theme.card; border-width: 1px; border-color: Theme.frame;
+        if root.body == "": Text {
+            x: 12px; y: 12px; width: parent.width - 28px; wrap: word-wrap; font-size: 13px;
+            font-family: Theme.notes-font; color: Theme.muted;
+            text: "第一行自动作为标题，随手记录想法、命令或片段…";
+        }
+        view := ScrollView {
+            x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 50px;
+            viewport-width: self.visible-width; viewport-height: max(self.visible-height, field.preferred-height);
+            field := TextInput {
+                width: view.visible-width; height: max(view.visible-height, self.preferred-height);
+                page-height: view.visible-height; single-line: false; wrap: word-wrap; vertical-alignment: top;
+                text <=> root.body; font-family: Theme.notes-font; color: Theme.text; font-size: 13px;
+                accessible-label: "笔记正文"; edited => { root.changed-text(self.text); }
+                cursor-position-changed(pos) => {
+                    if pos.y < -view.viewport-y { view.viewport-y = -pos.y; }
+                    if pos.y + 19px > -view.viewport-y + view.visible-height {
+                        view.viewport-y = min(0px, view.visible-height - pos.y - 19px);
+                    }
+                }
+            }
+        }
+        Rectangle { x: 12px; y: parent.height - 31px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
+        Text { x: 12px; y: parent.height - 29px; height: 27px; text: root.body.character-count + " 字";
+            font-family: Theme.notes-font; font-size: 12px; vertical-alignment: center; color: Theme.muted; }
+        Text { x: 100px; y: parent.height - 29px; width: parent.width - 112px; height: 27px;
+            text: root.status; font-family: Theme.notes-font; font-size: 12px;
+            vertical-alignment: center; horizontal-alignment: right; color: Theme.muted; }
+    }
+    init => { field.focus(); }
+}

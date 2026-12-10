@@ -1,0 +1,96 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, TaskRow, Action } from "../theme.slint";
+
+export component Tasks inherits Rectangle {
+    in property <[TaskRow]> tasks;
+    in property <int> completed;
+    in-out property <string> draft;
+    private property <int> editing-key: -1;
+    callback add(string); callback task-action(int, string);
+    callback rename-task(int, string); callback clear-done();
+
+    Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 11px; background: Theme.card;
+        border-width: 1px; border-color: input.has-focus ? Theme.cpu.with-alpha(0.5) : Theme.frame;
+        if input.text == "": Text {
+            x: 12px; height: parent.height; font-family: Theme.notes-font; color: Theme.muted;
+            text: "添加待办，按 Enter 保存…"; vertical-alignment: center; font-size: 12px;
+        }
+        input := TextInput {
+            x: 12px; width: parent.width - 52px; height: parent.height; accessible-label: "添加待办";
+            font-family: Theme.notes-font; font-size: 13px; vertical-alignment: center;
+            color: Theme.text; text <=> root.draft; accepted => { root.add(self.text); }
+        }
+        Action { x: parent.width - 33px; y: 4px; width: 28px; height: 28px; type-size: 18px;
+            label: "+"; description: "添加"; ink: Theme.cpu; triggered => { root.add(input.text); input.focus(); } }
+    }
+    Rectangle {
+        y: 43px; width: parent.width; height: parent.height - self.y - 32px;
+        border-radius: 12px; background: Theme.card; border-width: 1px; border-color: Theme.divider;
+        if root.tasks.length == 0: Text {
+            text: "在上方记下第一件待办"; font-family: Theme.notes-font; font-size: 13px;
+            color: Theme.muted; horizontal-alignment: center; vertical-alignment: center;
+        }
+        list := ListView {
+            x: 8px; y: 6px; width: parent.width - 16px; height: parent.height - 12px;
+            for task in root.tasks: Rectangle {
+                width: list.visible-width; height: 33px; border-radius: 6px;
+                background: task.starred && !task.done ? Theme.cpu.with-alpha(0.045) : transparent;
+                Rectangle { x: 27px; y: 32px; width: parent.width - 30px; height: 1px; background: Theme.divider; }
+                Rectangle {
+                    x: 5px; y: 9px; width: 15px; height: 15px; border-radius: 8px; border-width: 1px;
+                    border-color: task.done ? Theme.storage : check.has-hover ? Theme.text : Theme.label;
+                    background: task.done ? Theme.storage : transparent;
+                    if task.done: Text { text: "✓"; color: Theme.glass-bottom; font-size: 10px;
+                        vertical-alignment: center; horizontal-alignment: center; }
+                }
+                check := TouchArea {
+                    x: 0px; y: 0px; width: 26px; height: parent.height; mouse-cursor: pointer;
+                    accessible-role: checkbox; accessible-label: task.title; accessible-checked: task.done;
+                    clicked => { root.editing-key = -1; root.task-action(task.index-key, "done"); }
+                    accessible-action-default => { root.editing-key = -1; root.task-action(task.index-key, "done"); }
+                }
+                label := Text {
+                    x: 28px; width: parent.width - 84px; height: parent.height;
+                    visible: root.editing-key != task.index-key; text: task.title; overflow: elide;
+                    font-family: Theme.notes-font; font-size: 13px; vertical-alignment: center;
+                    color: task.done ? Theme.muted : Theme.text;
+                }
+                if task.done: Rectangle { x: label.x; y: 17px; width: min(label.preferred-width, label.width);
+                    height: 1px; background: Theme.muted; }
+                rename := TouchArea {
+                    x: label.x; width: label.width; height: parent.height; enabled: !task.done && label.visible;
+                    mouse-cursor: text; accessible-role: button; accessible-label: "编辑待办";
+                    function begin() {
+                        root.editing-key = task.index-key; editor.text = task.title; editor.focus(); editor.select-all();
+                    }
+                    clicked => { self.begin(); } accessible-action-default => { self.begin(); }
+                }
+                editor := TextInput {
+                    x: label.x; width: label.width; height: parent.height; visible: !label.visible;
+                    color: Theme.text; font-family: Theme.notes-font; font-size: 13px; vertical-alignment: center;
+                    changed has-focus => { if !self.has-focus && !label.visible { root.editing-key = -1; } }
+                    accepted => { root.editing-key = -1; root.rename-task(task.index-key, self.text); }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape { root.editing-key = -1; return accept; }
+                        return reject;
+                    }
+                }
+                Action { x: parent.width - 54px; y: 3px; width: 26px; height: 27px;
+                    label: task.starred ? "★" : "☆"; description: "置顶待办"; ink: task.starred ? Theme.amber : Theme.label;
+                    triggered => { root.editing-key = -1; root.task-action(task.index-key, "star"); } }
+                Action { x: parent.width - 27px; y: 3px; width: 26px; height: 27px;
+                    label: "×"; description: "删除待办"; ink: Theme.label;
+                    triggered => { root.editing-key = -1; root.task-action(task.index-key, "delete"); } }
+            }
+        }
+    }
+    Text { x: 8px; y: parent.height - 27px; height: 26px; color: Theme.label;
+        font-family: Theme.notes-font; font-size: 12px; vertical-alignment: center;
+        text: (root.tasks.length - root.completed) + " 项未完成"; }
+    if root.completed > 0: Action {
+        x: parent.width - 86px; y: parent.height - 27px; width: 84px; height: 26px; label: "清理已完成";
+        family: Theme.notes-font; type-size: 12px; ink: Theme.label;
+        triggered => { root.editing-key = -1; root.clear-done(); }
+    }
+}

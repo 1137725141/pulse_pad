@@ -1,8 +1,8 @@
 # PulsePad
 
-`pulse_pad` 是一个 320px 宽的 Linux 桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。切换到备忘页可以管理待办或粘贴多行文本。Rust + Slint，固定使用 Winit 和软件渲染。
+`pulse_pad` 是一个 320px 宽的 Linux 桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办清单与多条轻笔记。Rust + Slint，固定使用 Winit 和软件渲染。
 
-A compact Linux desktop monitor and scratchpad. Four 68px cards share a smoked-glass panel. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
+A compact Linux desktop monitor with a task list and pinnable notes. Four 68px cards share a smoked-glass panel. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
 
 ## 构建与运行 · Build and run
 
@@ -30,7 +30,9 @@ Run `./install.sh` for a per-user desktop installation, or `./uninstall.sh` to r
 | 顶栏空白 / Toolbar space | 拖动窗口 · Drag the frameless window |
 | `×` / `Ctrl+W` | 保存并关闭 · Flush and close |
 
-待办按回车或点击输入栏的 + 新增，点击圆圈勾选。点击文字直接改写，右侧星标和删除按钮始终可用；有完成项时可一键清理。未完成项优先，同组内星标优先。速记支持多行编辑、字符数与保存状态。备忘修改防抖 400ms 后原子保存，正常关闭时立即写入。
+备忘页内的「待办」和「笔记」各占整页。待办按 Enter 或点击 + 添加，点击未完成项的文字即可编辑，Enter 保存、Esc 取消。星标优先，完成项沉底，可单条删除或清理已完成。
+
+「笔记」以第一行非空文本为标题，下一行作预览。可新建、复制全文、置顶或删除，置顶优先，同组按最近编辑排序。点击卡片进入多行编辑器，返回时自动丢弃从未输入正文的空白草稿。备忘在最后一次修改后 400ms 原子保存，返回、切页和关闭时立即写入。旧速记会从 `memos.json` 的 `scratch` 或 `scratchpad` 字段自动迁移，保留原文和待办。
 
 The pad supports starred tasks, completion, cleanup and multiline notes. Chart generation stops in the pad and settings. Settings continues to discover network interfaces. CPU and RSS process scans run only while the corresponding drawer is open. Directory scans run in a cancellable worker, skip other mounts and cache the result.
 

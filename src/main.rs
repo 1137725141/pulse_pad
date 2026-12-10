@@ -2,6 +2,7 @@ mod collectors;
 mod config;
 mod desktop;
 mod memo;
+mod memo_page;
 mod monitor;
 mod renderer;
 mod repository;
@@ -48,6 +49,9 @@ struct Session {
     busy: Cell<bool>,
     occluded: Cell<bool>,
     paused: Cell<bool>,
+    note_index: Cell<Option<usize>>,
+    note_pending: Cell<bool>,
+    copy_timer: Timer,
     dirty: Cell<bool>,
     config_dirty: Cell<bool>,
     config_saver: Timer,
@@ -96,6 +100,9 @@ impl Session {
             busy: Cell::new(false),
             paused: Cell::new(false),
             occluded: Cell::new(false),
+            note_index: Cell::new(None),
+            note_pending: Cell::new(false),
+            copy_timer: Timer::default(),
             dirty: Cell::new(false),
             config_dirty: Cell::new(false),
             config_saver: Timer::default(),
@@ -372,9 +379,13 @@ impl Session {
         if let Err(e) = result {
             eprintln!("PulsePad memos: {e}");
             ui.set_status("保存失败".into());
+            if self.note_pending.get() {
+                ui.set_note_status("保存失败".into());
+            }
             return false;
         }
-        ui.set_status("已保存".into());
+        self.note_saved(ui);
+        ui.set_status("".into());
         true
     }
 
@@ -407,16 +418,25 @@ impl Session {
         if !ui.get_settings() && ui.get_pad() == pad {
             return;
         }
+        if ui.get_pad() && !ui.get_settings() && !self.leave_editor(ui) {
+            return;
+        }
         self.reset_drawer(ui);
         ui.set_settings(false);
         ui.set_editing(false);
         ui.set_pad(pad);
         self.render_tasks(ui);
+        if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
+            self.show_note_list(ui);
+        }
         self.start_clock(ui);
     }
 
     fn toggle_settings(self: &Rc<Self>, ui: &App) {
         let entering = !ui.get_settings();
+        if entering && ui.get_pad() && !self.leave_editor(ui) {
+            return;
+        }
         self.reset_drawer(ui);
         ui.set_editing(false);
         ui.set_settings(entering);
@@ -424,6 +444,9 @@ impl Session {
             ui.set_autostart(self.autostart_path().is_file());
         }
         self.render_tasks(ui);
+        if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
+            self.show_note_list(ui);
+        }
         self.start_clock(ui);
     }
 
@@ -752,14 +775,22 @@ impl Session {
             }
         });
         bind!(on_rename_task, |s, w, index, text| {
-            if let Some(task) = s.memo.borrow_mut().tasks.get_mut(index as usize) {
-                task.text = text.to_string();
+            if s.memo.borrow_mut().rename(index as usize, text.as_str()) {
+                s.render_tasks(&w);
                 s.schedule_save(&w);
             }
         });
+        bind!(on_memo_tab, |s, w, notes| {
+            s.memo_tab(&w, notes);
+        });
+        bind!(on_open_note, |s, w, index| {
+            s.open_note(&w, index);
+        });
+        bind!(on_note_action, |s, w, index, action| {
+            s.note_action(&w, index, action.as_str());
+        });
         bind!(on_changed_text, |s, w, text| {
-            s.memo.borrow_mut().scratch = text.to_string();
-            s.schedule_save(&w);
+            s.edit_note(&w, text.as_str());
         });
         bind!(on_close_app, |s, w| {
             if s.flush(&w) {
@@ -872,9 +903,7 @@ fn load(dir: &Path) -> io::Result<(Config, Memo)> {
         toml::from_str(s).map_err(config::invalid)
     })?;
     cfg.normalize();
-    let memo = config::read(&dir.join("memos.json"), |s| {
-        serde_json::from_str(s).map_err(config::invalid)
-    })?;
+    let memo = Memo::load(&dir.join("memos.json"))?;
     Ok((cfg, memo))
 }
 
@@ -897,8 +926,7 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
     );
     ui.set_auto_check(cfg.auto_check_updates);
     ui.set_version(format!("v{}", update::VERSION).into());
-    ui.set_scratch(memo.scratch.as_str().into());
-    ui.set_status("已保存".into());
+    ui.set_note_count(memo.notes.len() as i32);
     let s = Session::new(ui, dir, cfg, memo)?;
     ui.set_autostart(s.autostart_path().is_file());
     s.connect(ui);
