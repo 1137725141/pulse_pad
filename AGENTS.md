@@ -1,0 +1,104 @@
+# PulsePad 开发与维护规范
+
+## 1. 项目概览
+
+PulsePad（`pulse_pad`）是 Ubuntu 桌面系统监控与速记工具。源码仓库位于 `/home/shangguan/zy/code/pulse_pad`，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
+
+- `Cargo.toml`、`Cargo.lock` 管理依赖，`build.rs` 编译 Slint UI 并推导默认更新仓库。
+- `src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
+- `ui/app.slint` 和 `ui/theme.slint` 定义窗口与主题，`ui/components/`、`ui/pages/` 保存组件和页面。`assets/` 保存桌面图标与入口模板。
+- 根目录的 `install.sh`、`uninstall.sh` 管理当前用户的桌面安装。`.github/check_desktop.py` 做 X11 桌面回归，`.github/workflows/verify.yml` 和 `.github/workflows/release.yml` 分别负责 CI 和标签发版。
+
+## 2. 正式版、本地调试版与用户数据
+
+| 用途 | 默认路径 | 使用约定 |
+| --- | --- | --- |
+| 正式使用版 | `~/.local/bin/pulse_pad` | Ubuntu 桌面图标通过 `~/.local/share/applications/pulse_pad.desktop` 启动。仅由用户手动运行 `./install.sh` 或客户端自更新覆盖。 |
+| 本地调试版 | `/home/shangguan/zy/code/pulse_pad/target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
+| 用户数据 | `~/.config/pulse_pad/` | `config.toml` 保存配置，`memos.json` 保存备忘。设置绝对路径 `XDG_CONFIG_HOME` 后，两份文件位于其 `pulse_pad/` 子目录。 |
+
+正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
+
+## 3. 技术与性能红线
+
+- 使用 Rust + Slint。Slint 必须保留 `default-features = false`，窗口后端只选 `backend-winit`，渲染器只选 `renderer-software`。保留现有标准库、兼容性与 Winit 访问特性。禁止引入 OpenGL、Vulkan、Skia、FemtoVG 等硬件渲染路径。
+- Release 常驻 `VmRSS < 50 MB`（50,000,000 字节），目标 15–25 MB。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
+- 系统指标直接读取 Linux `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。
+- 不加 GPU 监控、重型数据库或 `tokio` 等重型异步运行时。配置用 `toml`，备忘用 `serde_json`。沿用 `src/config.rs` 的原子写入，在目标文件同目录写临时文件、同步后 `rename`。
+
+## 4. 核心 UI 与功能不变量
+
+- **窗口**固定宽 320 px，默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。不支持透明合成时使用深色底板。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
+- **顶栏**左侧保留「监控｜备忘」及 `Ctrl+1`、`Ctrl+2`。在设置页点击任一分段直接关闭设置并进入对应页。铅笔仅在监控页显示，进入备忘或设置时隐藏并退出编辑态。保留置顶、设置和关闭按钮。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。备忘和设置页暂停图表生成。
+- **Storage `/`** 收起时显示剩余空间与已用百分比环形仪表，禁止添加读写速率和盘温。展开后在后台扫描同文件系统的 **Top 5 一级目录**，用 `MetadataExt::dev()` 校验设备号，跳过挂载点并缓存结果，支持手动刷新。
+- **Network** 为每个接口独立保留最近 60 秒的收发历史，最多 60 点。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
+- **自动更新**通过 GitHub Releases 检查版本。本仓库从 GitHub origin 推导 `1137725141/pulse_pad`，保留 `github_repo` 设置。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，新进程启动失败时回滚旧文件。
+
+## 5. 每次代码修改后的自动验证门禁
+
+完成优化或功能改动后，按顺序自动执行以下四步。编译与测试串行安排，默认沿用 CI 的两个 Cargo 构建作业，编译、链接和单测总内存控制在 10 GB 以内。
+
+1. **全量离线测试。** 在仓库根目录、依赖已缓存的环境执行 `cargo test -- --test-threads=1` 的锁定离线形式。所有测试均须通过，绝不读写真实的 `~/.config/pulse_pad/`。
+
+   ```bash
+   (
+     set -eu
+     test_config=$(mktemp -d)
+     trap 'rm -rf -- "$test_config"' EXIT
+     XDG_CONFIG_HOME="$test_config" cargo test --locked --offline -j 2 -- --test-threads=1
+   )
+   ```
+
+2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
+3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测 CPU 抽屉与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
+4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
+
+## 6. Git 身份、自动提交与发版权限
+
+修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱（包括 `xingshentech.com`），不得以全局配置替代本地校验。
+
+```bash
+(
+  set -eu
+  test "$(git branch --show-current)" = main
+  test "$(git config --local --get-all user.name)" = 1137725141
+  test "$(git config --local --get-all user.email)" = 1137725141@qq.com
+  for ident in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+    actual=$(git var "$ident")
+    test "${actual%> *}>" = '1137725141 <1137725141@qq.com>'
+  done
+)
+```
+
+门禁通过后，自动用 `git add -- <本次改动路径>` 暂存本次改动，检查 `git diff --cached --check` 和暂存内容，在 `main` 执行 `git commit`。提交遵循 Conventional Commits，如 `feat:`、`fix:`、`perf:`、`refactor:`、`docs:`。日常提交留在本地。
+
+若原仓库 `.git` 只读，从当前 HEAD 创建可写的临时本地检出，为其设置上述仓库级身份并重新校验。在临时 `main` 提交后，用 `git bundle create <文件> main ^<原HEAD>` 导出增量包并执行 `git bundle verify <文件>`。交付哈希、bundle 路径和从原分支执行 `git pull --ff-only <文件> main` 的命令。若原工作区已有同一批改动，给出仅暂存这些路径的命令。区分临时分支状态和原仓库状态。
+
+**发版由用户本人决定。** 未经用户明确指令，代理严禁修改 `Cargo.toml` 的 `version`、创建或推送任何 `v*` 标签、手动操作 GitHub Release、运行 `./install.sh` 覆盖正式版。`.github/workflows/release.yml` 由推送 `v*` 标签触发，并校验标签与包版本一致。
+
+## 7. 交付汇报模板
+
+每次交付按以下四项汇报，末尾直接给出能复制运行的本地调试命令。
+
+1. **改动**　说明行为变化，列出本次修改的文件。
+2. **验证**　给出 `cargo test` 通过数、`cargo build --release` 状态及警告情况，适用时列出测量条件、VmRSS、单核 CPU 和超限项。
+3. **提交**　给出提交哈希、分支和工作区状态。采用 bundle 时附上快进命令。
+4. **本地运行**　提醒用户先验证调试效果，再自行决定是否运行 `./install.sh` 更新桌面图标版或打标签发版。以下两种启动方式任选其一。
+
+**前台运行**
+
+```bash
+cd /home/shangguan/zy/code/pulse_pad && ./target/release/pulse_pad
+```
+
+**后台运行并查看内存**
+
+```bash
+cd /home/shangguan/zy/code/pulse_pad && {
+  ./target/release/pulse_pad &
+  pulse_pad_pid=$!
+  sleep 2
+  grep -E '^(Name|VmRSS|Threads):' "/proc/$pulse_pad_pid/status"
+}
+```
