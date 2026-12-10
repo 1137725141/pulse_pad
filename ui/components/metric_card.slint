@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, CardData, DetailRow, InterfaceRow, Action } from "../theme.slint";
-import { StorageSlot } from "storage_slot.slint";
+
 
 export component MetricCard inherits Rectangle {
     in property <CardData> data;
@@ -12,56 +12,80 @@ export component MetricCard inherits Rectangle {
     in property <[InterfaceRow]> interfaces;
     in property <string> detail-status;
     in property <bool> loading;
-    out property <length> natural-height: 74px + (root.expanded ? 144px : 0px)
+    out property <length> natural-height: Theme.card-height + (root.expanded ? 144px : 0px)
         + (root.editing ? 29px : 0px) + (root.editing && root.data.key == "network" ? 86px : 0px);
     callback activate(); callback toggle(); callback shift(int);
     callback refresh(); callback interface-toggle(string);
     height: root.natural-height;
     animate height { duration: 150ms; easing: ease-out; }
-    clip: true; border-radius: 10px;
-    background: hit.has-hover ? Theme.hover : Theme.card;
-    border-width: 1px; border-color: root.expanded ? Theme.edge : Theme.frame;
+    clip: true; border-radius: 12px;
+    background: root.expanded ? Theme.open : hit.has-hover ? Theme.hover : Theme.card;
+    border-width: 1px; border-color: root.expanded ? Theme.edge : transparent;
 
-    Rectangle {
-        x: 10px; y: 16px; width: 76px; height: 42px;
-        background: Theme.base; border-radius: 5px; clip: true;
-        if root.data.key == "storage": StorageSlot { amount: root.data.amount; accent: root.data.accent; }
-        if root.data.key != "storage": Image { source: root.data.chart; width: 76px; height: 42px; }
+    property <bool> net: root.data.key == "network";
+    property <bool> disk: root.data.key == "storage";
+    Image { x: 9px; y: 13px; width: 80px; height: 42px; source: root.data.chart; }
+    if root.disk: Text {
+        x: 9px; y: 13px; width: 80px; height: 42px; text: root.data.gauge-label;
+        font-family: Theme.numbers; font-size: 10px; color: Theme.text;
+        horizontal-alignment: center; vertical-alignment: center;
     }
-    Text {
-        x: 97px; y: 8px; width: parent.width - 125px; height: 15px;
-        text: root.data.title; font-family: root.data.key == "network" ? Theme.notes-font : Theme.mono; font-size: 10px;
-        letter-spacing: 0.7px; color: Theme.label; overflow: elide;
+    header := HorizontalLayout {
+        x: 99px; y: 9px; height: 19px; width: parent.width - 124px;
+        spacing: 7px; alignment: start;
+        Text {
+            text: root.data.title; font-family: root.net ? Theme.notes-font : Theme.ui-font;
+            font-size: root.net ? 13px : 11px; letter-spacing: root.net ? 0px : 0.8px;
+            color: root.net ? Theme.text : Theme.label;
+            vertical-alignment: center; overflow: elide;
+            width: min(self.preferred-width, header.width);
+        }
+        if root.data.badge != "": Rectangle {
+            width: badge-text.preferred-width + 12px; height: 16px;
+            border-radius: 8px; background: self.ink.with-alpha(0.12);
+            property <color> ink: root.data.key == "memory" ? Theme.amber : root.data.accent;
+            badge-text := Text {
+                text: root.data.key == "cpu" && root.data.badge != "--" ? root.data.badge + "°C" : root.data.badge; color: parent.ink; font-size: 10px; font-family: Theme.numbers;
+                vertical-alignment: center; horizontal-alignment: center;
+            }
+        }
     }
-    if root.data.swap: Rectangle {
-        x: 157px; y: 8px; width: 34px; height: 15px; border-radius: 3px;
-        background: Theme.amber.with-alpha(0.13);
-        Text { text: "SWAP"; color: Theme.amber; font-family: Theme.mono;
-            horizontal-alignment: center; vertical-alignment: center; font-size: 9px; }
+    if !root.net: Rectangle {
+        x: 99px; y: 28px; width: parent.width - 110px; height: 30px;
+        value := Text {
+            x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
+            height: parent.height; text: root.data.primary; font-family: Theme.numbers;
+            font-size: root.data.primary.character-count > 17 ? 15px : 18px;
+            color: Theme.text; vertical-alignment: center;
+        }
+        extra := Text {
+            x: root.disk ? value.width + 5px : parent.width - self.preferred-width;
+            y: 3px; height: parent.height - 3px; text: root.disk ? "可用" :
+                root.data.key == "cpu" ? "峰值 " + root.data.secondary : root.data.secondary;
+            color: Theme.label; font-size: 11px; vertical-alignment: center;
+        }
     }
-    Text {
-        x: 97px; y: 24px; width: parent.width - 106px; height: 25px;
-        text: root.data.primary; color: root.data.key == "network" ? Theme.upload : Theme.text;
-        font-family: Theme.mono; font-size: root.data.key == "memory" ? 16px : 19px; overflow: elide;
-    }
-    Text {
-        x: 97px; y: 49px; width: parent.width - 103px; height: 17px;
-        text: root.data.secondary; color: root.data.key == "network" ? Theme.download : root.data.accent;
-        font-family: Theme.notes-font; font-size: 11px; overflow: elide;
+    if root.net: HorizontalLayout {
+        x: 99px; y: 28px; height: 30px; width: parent.width - 108px; spacing: 4px;
+        for rate[i] in [root.data.primary, root.data.secondary]: Text {
+            horizontal-stretch: 1; min-width: 0px;
+            text: rate; font-family: Theme.numbers; font-size: rate.character-count > 11 ? 11px : 13px;
+            color: i == 0 ? Theme.upload : Theme.download; vertical-alignment: center;
+        }
     }
     if !root.editing: Image {
-        x: parent.width - 21px; y: 12px; width: 10px; height: 6px;
-        source: @image-url("../assets/disclose.png"); colorize: Theme.muted;
-        rotation-angle: root.expanded ? 180deg : 0deg;
+        x: parent.width - 18px; y: 14px; width: 8px; height: 8px; image-fit: contain;
+        source: root.expanded ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
+        colorize: Theme.label;
     }
     hit := TouchArea {
-        x: 0px; y: 0px; width: parent.width; height: 74px; enabled: !root.editing; mouse-cursor: pointer;
+        x: 0px; y: 0px; width: parent.width; height: Theme.card-height; enabled: !root.editing; mouse-cursor: pointer;
         accessible-role: button; accessible-label: root.data.title;
         accessible-action-default => { root.activate(); }
         clicked => { root.activate(); }
     }
     if root.editing: Rectangle {
-        y: 71px; x: 10px; width: parent.width - 20px; height: 28px;
+        y: Theme.card-height - 2px; x: 10px; width: parent.width - 20px; height: 28px;
         Action { x: 0px; width: 65px; height: 25px; label: root.data.shown ? "● 显示" : "○ 隐藏";
             ink: root.data.shown ? root.data.accent : Theme.muted; triggered => { root.toggle(); } }
         Action { x: parent.width - 60px; width: 28px; height: 25px; label: "↑";
@@ -70,7 +94,7 @@ export component MetricCard inherits Rectangle {
             description: "下移"; available: !root.last; triggered => { root.shift(1); } }
     }
     if root.editing && root.data.key == "network": ScrollView {
-        x: 12px; y: 101px; width: parent.width - 24px; height: 78px;
+        x: 12px; y: Theme.card-height + 27px; width: parent.width - 24px; height: 78px;
         VerticalLayout {
             for iface in root.interfaces: Action {
                 height: 23px; family: Theme.notes-font; label: (iface.shown ? "●  " : "○  ") + iface.label;
@@ -80,7 +104,7 @@ export component MetricCard inherits Rectangle {
         }
     }
     if root.expanded: Rectangle {
-        x: 11px; y: 72px; width: parent.width - 22px; height: 143px;
+        x: 11px; y: Theme.card-height - 1px; width: parent.width - 22px; height: 143px;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
         Text { x: 0px; y: 5px; height: 21px; text: root.data.key == "storage" ? "根目录  /  TOP 5" :
                 root.data.key == "network" ? "网络接口" : "进程  /  TOP 5";
@@ -106,7 +130,7 @@ export component MetricCard inherits Rectangle {
                     Text { x: 0px; width: parent.width - (root.data.key == "network" ? 155px : 76px);
                         text: row.label; font-family: Theme.notes-font; color: Theme.text; font-size: 11px; overflow: elide; }
                     Text { x: 0px; width: parent.width; horizontal-alignment: right; text: row.value; color: root.data.accent;
-                        font-size: 11px; font-family: Theme.mono; }
+                        font-size: 11px; font-family: Theme.numbers; }
                 }
             }
         }

@@ -13,7 +13,7 @@ LIMIT_BYTES = 50_000_000
 
 def verify(binary, temp):
     config = Path(temp) / "config"
-    notes = config / "pulse-pad"
+    notes = config / "pulse_pad"
     notes.mkdir(parents=True)
     memo_path = notes / "memos.json"
     memo_path.write_text(json.dumps({
@@ -77,30 +77,36 @@ def verify(binary, temp):
         observe(1)
         geom = geometry()
         base = int(geom["HEIGHT"])
-        if geom["WIDTH"] != "320" or not 360 <= base <= 420:
+        if geom["WIDTH"] != "320" or base != 348:
             raise RuntimeError(f"unexpected collapsed geometry: {geom}")
+        click(211, 19)
+        wait_for(lambda: "pinned = true" in (notes / "config.toml").read_text(), "pin did not toggle")
+        click(211, 19)
+        click(240, 19)
+        wait_for(lambda: "refresh_seconds = 2" in (notes / "config.toml").read_text(), "refresh did not toggle")
+        click(240, 19)
         observe(60)
-        for y in (109, 190, 271, 352):
+        for y in (76, 152, 228, 304):
             drawer(y)
-        click(292, 22)
+        click(269, 19)
         wait_for(lambda: int(geometry()["HEIGHT"]) > base + 150, "card editor did not open")
         observe(0.3)
-        click(48, 157)    # Hide CPU, then move it below memory.
-        click(284, 157)
-        click(292, 22)
-        wait_for(lambda: int(geometry()["HEIGHT"]) == base - 81, "card visibility was not applied")
+        click(48, 122)    # Hide CPU, then move it below memory.
+        click(284, 122)
+        click(269, 19)
+        wait_for(lambda: int(geometry()["HEIGHT"]) == base - 76, "card visibility was not applied")
         settings = (notes / "config.toml").read_text()
         if 'hidden = ["cpu"]' not in settings or settings.index('"memory"') > settings.index('"cpu"'):
             raise RuntimeError("card order or visibility was not saved")
-        click(292, 22)
+        click(269, 19)
         observe(0.4)
-        click(48, 267)
-        click(255, 267)
-        click(292, 22)
+        click(48, 227)
+        click(255, 227)
+        click(269, 19)
         wait_for(lambda: int(geometry()["HEIGHT"]) == base, "card editor did not restore CPU")
         xdo("key", "ctrl+2")
         observe(0.4)
-        click(260, 22)
+        click(240, 19)
         xdo("type", "verify persisted task")
         xdo("key", "Return")
 
@@ -110,14 +116,14 @@ def verify(binary, temp):
             )
 
         wait_for(memo_contains_task, "task was not saved after debounce")
-        click(284, 188)  # Star the newly added second row.
+        click(284, 157)  # Star the newly added second row.
         wait_for(lambda: json.loads(memo_path.read_text())["tasks"][1]["starred"], "star was not saved")
-        click(30, 159)   # The starred task is now first.
+        click(30, 128)   # The starred task is now first.
         wait_for(lambda: json.loads(memo_path.read_text())["tasks"][1]["done"], "completion was not saved")
-        click(292, 22)
-        click(257, 92)
+        click(269, 19)
+        click(257, 61)
         wait_for(lambda: len(json.loads(memo_path.read_text())["tasks"]) == 1, "completed task was not cleared")
-        click(292, 22)
+        click(269, 19)
         click(65, 315)
         xdo("key", "ctrl+End")
         xdo("type", "scratch persists")
@@ -128,7 +134,7 @@ def verify(binary, temp):
         click(95, 315)
         xdo("key", "ctrl+End")
         xdo("type", ".")
-        xdo("key", "ctrl+w")
+        click(297, 19)
         app.wait(timeout=5)
         if app.returncode or json.loads(memo_path.read_text())["scratch"] != "桥梁温度\nscratch persists.":
             raise RuntimeError("scratchpad was not flushed on exit")
@@ -147,6 +153,6 @@ def verify(binary, temp):
 
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1] if len(sys.argv) > 1 else "target/release/pulse-pad").resolve()
-    with tempfile.TemporaryDirectory(prefix="pulse-pad-check-") as temp:
+    binary = Path(sys.argv[1] if len(sys.argv) > 1 else "target/release/pulse_pad").resolve()
+    with tempfile.TemporaryDirectory(prefix="pulse_pad_check_") as temp:
         verify(binary, temp)

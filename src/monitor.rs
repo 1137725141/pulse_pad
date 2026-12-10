@@ -4,7 +4,7 @@ use crate::collectors::{
     network, storage, Detail,
 };
 use crate::config::Config;
-use crate::renderer::sparkline::History;
+use crate::renderer::{gauge, sparkline::History};
 use crate::{App, CardData, DetailRow, InterfaceRow, Theme};
 use slint::{Color, ComponentHandle};
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub struct Monitor {
     net: network::Network,
     last_disk: Option<Instant>,
     history: [History; 2],
-    net_history: HashMap<String, History>,
+    net_history: HashMap<String, [History; 2]>,
     rates: Vec<network::Rate>,
     pub cards: [CardData; 4],
 }
@@ -118,13 +118,14 @@ impl Monitor {
                 .map(|p| format!("{p:.0}%"))
                 .unwrap_or_else(|| "--".into());
             let temp = temp
-                .map(|t| format!("{t:.0}°C"))
+                .map(|t| format!("{t:.0}"))
                 .unwrap_or_else(|| "--".into());
-            c.secondary = format!("{temp}  ·  单核 {peak}").into();
+            c.badge = temp.into();
+            c.secondary = peak.into();
             if let Some(p) = total {
                 self.history[0].push(now, p);
             }
-            c.chart = self.history[0].image(now, Some(100.), c.accent);
+            c.chart = self.history[0].percent(now, c.accent);
         }
         if show("memory") {
             let c = &mut self.cards[1];
@@ -138,14 +139,14 @@ impl Monitor {
                     m.total as f64 / GIB
                 )
                 .into();
-                c.secondary = format!("{:.1}% 已用", m.percent()).into();
-                c.swap = m.warn();
+                c.secondary = format!("{:.0}%", m.percent()).into();
+                c.badge = if m.warn() { "SWAP" } else { "" }.into();
                 self.history[1].push(now, m.percent());
-                c.chart = self.history[1].image(now, Some(100.), c.accent);
+                c.chart = self.history[1].percent(now, c.accent);
             } else {
                 c.primary = "--".into();
                 c.secondary = Default::default();
-                c.swap = false;
+                c.badge = Default::default();
             }
         }
         if show("storage")
@@ -157,8 +158,7 @@ impl Monitor {
             let c = &mut self.cards[2];
             if let Some(s) = storage::capacity() {
                 c.primary = format!("{:.1} GiB", s.available / GIB).into();
-                c.secondary = format!("可用  ·  {:.1}% 已用", s.used_percent).into();
-                c.amount = s.used_percent as f32;
+                c.gauge_label = format!("{:.0}%", s.used_percent).into();
                 c.accent = warning(
                     theme.get_storage(),
                     theme.get_amber(),
@@ -166,10 +166,12 @@ impl Monitor {
                     s.free_percent < 15.,
                     s.free_percent < 8.,
                 );
+                c.chart = gauge::image(s.used_percent as f32, c.accent);
             } else {
                 c.primary = "--".into();
                 c.secondary = Default::default();
-                c.amount = 0.;
+                c.gauge_label = "--".into();
+                c.chart = gauge::image(0., c.accent);
             }
         }
         if show("network") {
@@ -178,20 +180,26 @@ impl Monitor {
             let mut previous = std::mem::take(&mut self.net_history);
             for r in self.rates.iter().filter(|r| cfg.network.visible(&r.name)) {
                 let mut history = previous.remove(&r.name).unwrap_or_default();
-                history.push(now, r.up + r.down);
+                history[0].push(now, r.up);
+                history[1].push(now, r.down);
                 self.net_history.insert(r.name.clone(), history);
             }
             let picked = self.rates.iter().find(|r| cfg.network.visible(&r.name));
             let c = &mut self.cards[3];
             if let Some(r) = picked {
-                c.title = format!("NET  /  {}", cfg.network.label(&r.name)).into();
+                c.title = cfg.network.label(&r.name).into();
                 c.primary = format!("↑ {}", network::speed(r.up)).into();
                 c.secondary = format!("↓ {}", network::speed(r.down)).into();
-                c.chart = self.net_history[&r.name].image(now, None, theme.get_download());
+                c.chart = History::network(
+                    &self.net_history[&r.name],
+                    now,
+                    theme.get_upload(),
+                    theme.get_download(),
+                );
             } else {
-                c.title = "NETWORK".into();
-                c.primary = "--".into();
-                c.secondary = "无可见接口".into();
+                c.title = "无可见接口".into();
+                c.primary = "↑ --".into();
+                c.secondary = "↓ --".into();
                 c.chart = Default::default();
             }
         }

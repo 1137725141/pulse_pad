@@ -1,26 +1,35 @@
 export global Theme {
-    out property <color> base: #111216;
-    out property <color> frame: #23262E;
-    out property <color> card: #181A20;
-    out property <color> hover: #1E2129;
-    out property <color> edge: #2E3442;
-    out property <color> text: #F3F5F8;
-    out property <color> label: #8A93A5;
-    out property <color> muted: #5A6275;
-    out property <color> cpu: #4DA3FF;
-    out property <color> memory: #A78BFA;
-    out property <color> storage: #34D399;
-    out property <color> upload: #2DD4BF;
-    out property <color> download: #38BDF8;
-    out property <color> amber: #F59E0B;
-    out property <color> red: #EF4444;
+    out property <color> glass-top: #1c202b;
+    out property <color> glass-bottom: #101219;
+    out property <color> frame: #ffffff20;
+    out property <color> card: #ffffff0a;
+    out property <color> hover: #ffffff12;
+    out property <color> open: #ffffff16;
+    out property <color> edge: #ffffff24;
+    out property <color> divider: #ffffff12;
+    out property <color> field: #090b132e;
+    out property <color> text: #f3f5f8;
+    out property <color> label: #ffffff85;
+    out property <color> muted: #ffffff66;
+    out property <color> tool: #ffffff78;
+    out property <color> bright: #ffffffef;
+    out property <color> cpu: #66adff;
+    out property <color> memory: #ae9af5;
+    out property <color> storage: #34d399;
+    out property <color> upload: #2dd4bf;
+    out property <color> download: #38bdf8;
+    out property <color> amber: #f7b755;
+    out property <color> red: #fa726b;
+    out property <string> ui-font: "PulsePad UI";
+    out property <string> numbers: "PulsePad Medium";
     out property <string> notes-font: "PulsePad Notes";
-    out property <string> mono: "DejaVu Sans Mono";
+    out property <length> card-height: 68px;
+    out property <length> gap: 8px;
 }
 
 export struct CardData {
-    key: string, title: string, primary: string, secondary: string,
-    chart: image, accent: color, amount: float, swap: bool, shown: bool,
+    key: string, title: string, primary: string, secondary: string, badge: string,
+    chart: image, accent: color, gauge-label: string, shown: bool,
 }
 export struct DetailRow { label: string, value: string }
 export struct InterfaceRow { name: string, label: string, shown: bool }
@@ -28,20 +37,28 @@ export struct TaskRow { index-key: int, title: string, done: bool, starred: bool
 
 export component Action inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
+    in property <bool> use-icon;
     in property <string> description: root.label;
     in property <bool> selected;
     in property <bool> available: true;
-    in property <color> ink: root.selected ? Theme.cpu : Theme.label;
-    in property <string> family: "PulsePad UI";
+    in property <color> ink: root.selected ? Theme.bright : Theme.tool;
+    in property <string> family: Theme.ui-font;
     in property <length> type-size: 13px;
     callback triggered();
-    border-radius: 5px;
-    background: hit.has-hover && root.available ? Theme.edge : root.selected ? Theme.hover : transparent;
+    border-radius: 7px;
+    background: hit.has-hover && root.available ? Theme.open : root.selected ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.description;
     accessible-action-default => { if root.available { root.triggered(); } }
-    Text {
-        text: root.label; font-family: root.family; color: root.available ? root.ink : Theme.muted;
+    property <color> foreground: !root.available ? Theme.muted : hit.has-hover ? Theme.bright : root.ink;
+    if root.use-icon: Image {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: 14px; height: 14px; source: root.icon; colorize: root.foreground;
+    }
+    if !root.use-icon: Text {
+        width: parent.width; height: parent.height;
+        text: root.label; font-family: root.family; color: root.foreground;
         font-size: root.type-size; horizontal-alignment: center; vertical-alignment: center;
     }
     hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.triggered(); } }

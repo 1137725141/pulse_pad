@@ -2986,7 +2986,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pulse-pad"
+name = "pulse_pad"
 version = "0.1.0"
 dependencies = [
  "libc",
@@ -2995,6 +2995,7 @@ dependencies = [
  "slint",
  "slint-build",
  "toml",
+ "x11rb",
 ]
 
 [[package]]

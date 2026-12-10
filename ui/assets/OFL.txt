@@ -1,5 +1,6 @@
-PulsePad UI (pulse-pad-ui.ttf) and PulsePad Notes (notes.a8) are a renamed outline
-subset and a prerendered bitmap face derived from Noto Sans Mono CJK SC Regular.
+PulsePad UI (ui.ttf), PulsePad Medium (medium.ttf), and PulsePad Notes
+(notes.a8) are renamed subsets and a bitmap face derived from Noto Sans
+CJK SC Regular and Medium.
 © 2014–2021 Adobe. Copyright 2010–2012 Google Corporation.
 
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
