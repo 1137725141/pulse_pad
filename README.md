@@ -6,9 +6,9 @@ A compact Linux system monitor and scratchpad. Four accordion cards share a 320 
 
 ## 构建与运行 · Build and run
 
-在 Ubuntu 桌面使用当前稳定版 Rust（含 Cargo）、C 链接器、Fontconfig 和 X11 或 Wayland。界面内嵌中文标签字形，备忘录中的其他字形使用系统字体。Ubuntu 可安装以下依赖。
+在 Ubuntu 桌面使用当前稳定版 Rust（含 Cargo）、C 链接器、Fontconfig 和 X11 或 Wayland。界面内嵌中文标签字体，备忘输入和任务列表使用预渲染的中日韩字库。Ubuntu 可安装以下依赖。
 
-Use current stable Rust and an Ubuntu desktop. The bundled font covers the UI labels. System fonts provide additional glyphs for user-entered text.
+Use current stable Rust and an Ubuntu desktop. The UI embeds its Chinese labels, monospaced digits and a pre-rendered CJK face for user-entered text. The software renderer reads the glyph masks directly from the executable.
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 fonts-dejavu-core fonts-noto-cjk
@@ -63,16 +63,20 @@ CPU and network rates use sample deltas. Process CPU uses one logical core as 10
 
 ## 离线测试与内存验收 · Offline tests and RSS
 
-首次联网环境运行 `cargo fetch` 准备依赖和锁文件；断网机器需要相同的 `Cargo.lock` 与 Cargo 依赖缓存。单测无需图形会话。桌面验收使用隔离的备忘目录，覆盖一分钟采样、四个抽屉、快捷键、待办和退出前保存，并按十进制 50 MB 检查实际采样的 VmRSS。
+Ubuntu 22.04 x86-64 虚拟机、X11/Xvfb、1× 缩放下，Release 桌面回归记录的进程内存峰值为 **15.19 MB**（内核 VmHWM）。四张卡片全部收起时窗口为 **320 × 399**，展开一个抽屉时为 **320 × 543**。不同桌面、屏幕缩放和备忘内容可能影响 RSS。
 
-Fetch dependencies once before disconnecting. Keep the generated lockfile with the cache. Unit tests run without a display. The optional X11 smoke test samples the release process's RSS during a full minute of monitoring and interaction with both pages. It exits with an error above 50,000,000 bytes.
+The Ubuntu 22.04 X11 desktop run reached **15.19 MB** peak process RSS across monitoring, drawer scans, card editing and memo changes. All **9 offline unit tests** passed.
+
+仓库已包含 `Cargo.lock`。首次联网运行 `cargo fetch --locked` 缓存依赖，之后即可断网测试。单测无需图形会话。桌面验收使用隔离的备忘目录，覆盖一分钟采样、四个抽屉、快捷键、待办和退出前保存，并按十进制 50 MB 检查实际采样的 VmRSS 和内核记录的 VmHWM。
+
+Fetch dependencies once before disconnecting. The repository includes the dependency lockfile. Unit tests run without a display. The optional X11 smoke test samples the release process's RSS during a full minute of monitoring and interaction with both pages. It exits with an error above 50,000,000 bytes.
 
 ```sh
-cargo fetch
+cargo fetch --locked
 cargo test --locked --offline -- --test-threads=1
 cargo build --release --locked --offline
 sudo apt install xvfb xauth xdotool
 xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 tools/check-desktop.py
 ```
 
-GitHub Actions runs these checks on Ubuntu. The bundled font subset is distributed under the SIL Open Font License. [Font license](ui/assets/OFL.txt)
+GitHub Actions runs these checks on Ubuntu. The bundled Noto and DejaVu glyphs retain their font licenses. [Noto license](ui/assets/OFL.txt) · [DejaVu license](ui/assets/DejaVu-LICENSE.txt)

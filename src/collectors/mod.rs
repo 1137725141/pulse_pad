@@ -5,11 +5,19 @@ mod process;
 pub mod storage;
 
 use std::path::Path;
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}, mpsc::{self, Receiver, Sender}};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    mpsc::{self, Receiver, Sender},
+    Arc,
+};
 use std::thread;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail { Cpu, Memory, Storage }
+pub enum Detail {
+    Cpu,
+    Memory,
+    Storage,
+}
 
 pub struct Reply {
     pub generation: u64,
@@ -36,38 +44,71 @@ impl Workers {
             let generation = generation.clone();
             let send = send.clone();
             let notify = notify.clone();
-            thread::Builder::new().name(format!("pulse-{name}")).stack_size(384 * 1024).spawn(move || {
-                let mut last_gen = None;
-                let mut proc = process::Processes::default();
-                for (id, detail) in jobs {
-                    let cancelled = || generation.load(Ordering::Acquire) != id;
-                    if cancelled() { continue; }
-                    if last_gen != Some(id) {
-                        proc = process::Processes::default();
-                        last_gen = Some(id);
+            thread::Builder::new()
+                .name(format!("pulse-{name}"))
+                .stack_size(384 * 1024)
+                .spawn(move || {
+                    let mut last_gen = None;
+                    let mut proc = process::Processes::default();
+                    for (id, detail) in jobs {
+                        let cancelled = || generation.load(Ordering::Acquire) != id;
+                        if cancelled() {
+                            continue;
+                        }
+                        if last_gen != Some(id) {
+                            proc = process::Processes::default();
+                            last_gen = Some(id);
+                        }
+                        let rows = match detail {
+                            Detail::Cpu | Detail::Memory => {
+                                proc.sample(detail == Detail::Cpu, cancelled)
+                            }
+                            Detail::Storage => {
+                                storage::largest(Path::new("/"), cancelled).map(|entries| {
+                                    entries.into_iter().map(|(p, b)| (p, b as f64)).collect()
+                                })
+                            }
+                        };
+                        if !cancelled()
+                            && send
+                                .send(Reply {
+                                    generation: id,
+                                    detail,
+                                    rows,
+                                })
+                                .is_ok()
+                        {
+                            notify();
+                        }
                     }
-                    let rows = match detail {
-                        Detail::Cpu | Detail::Memory => proc.sample(detail == Detail::Cpu, cancelled),
-                        Detail::Storage => storage::largest(Path::new("/"), cancelled)
-                            .map(|entries| entries.into_iter().map(|(p, b)| (p, b as f64)).collect()),
-                    };
-                    if !cancelled() && send.send(Reply { generation: id, detail, rows }).is_ok() {
-                        notify();
-                    }
-                }
-            })?;
+                })?;
         }
-        Ok(Self { generation, processes, disk, replies })
+        Ok(Self {
+            generation,
+            processes,
+            disk,
+            replies,
+        })
     }
 
-    pub fn cancel(&self) { self.generation.fetch_add(1, Ordering::AcqRel); }
-    pub fn current(&self) -> u64 { self.generation.load(Ordering::Acquire) }
+    pub fn cancel(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+    pub fn current(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
     pub fn request(&self, detail: Detail) -> bool {
-        let tx = if detail == Detail::Storage { &self.disk } else { &self.processes };
+        let tx = if detail == Detail::Storage {
+            &self.disk
+        } else {
+            &self.processes
+        };
         tx.send((self.current(), detail)).is_ok()
     }
 }
 
 impl Drop for Workers {
-    fn drop(&mut self) { self.cancel(); }
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }

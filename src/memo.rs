@@ -23,7 +23,10 @@ impl Memo {
         if text.is_empty() {
             return false;
         }
-        self.tasks.push(Task { text: text.into(), ..Task::default() });
+        self.tasks.push(Task {
+            text: text.into(),
+            ..Task::default()
+        });
         true
     }
 
@@ -54,7 +57,10 @@ mod tests {
         m.save(&path).unwrap();
         m.scratch = "命令\n第二行".into();
         m.save(&path).unwrap();
-        assert_eq!(m, serde_json::from_slice::<Memo>(&std::fs::read(path).unwrap()).unwrap());
+        assert_eq!(
+            m,
+            serde_json::from_slice::<Memo>(&std::fs::read(path).unwrap()).unwrap()
+        );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }

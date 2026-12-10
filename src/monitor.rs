@@ -1,4 +1,8 @@
-use crate::collectors::{cpu, memory::{Memory, GIB}, network, storage, Detail};
+use crate::collectors::{
+    cpu,
+    memory::{Memory, GIB},
+    network, storage, Detail,
+};
 use crate::config::Config;
 use crate::renderer::sparkline::History;
 use crate::{App, CardData, DetailRow, InterfaceRow, Theme};
@@ -21,39 +25,65 @@ pub struct Monitor {
 
 pub fn detail(key: &str) -> Option<Detail> {
     match key {
-        "cpu" => Some(Detail::Cpu), "memory" => Some(Detail::Memory),
-        "storage" => Some(Detail::Storage), _ => None,
+        "cpu" => Some(Detail::Cpu),
+        "memory" => Some(Detail::Memory),
+        "storage" => Some(Detail::Storage),
+        _ => None,
     }
 }
 
 pub fn format_rows(kind: Detail, rows: Vec<(String, f64)>) -> Vec<DetailRow> {
-    rows.into_iter().map(|(name, value)| {
-        let value = match kind {
-            Detail::Cpu => format!("{value:.1}%"),
-            _ if value >= GIB => format!("{:.2} GiB", value / GIB),
-            _ => format!("{:.1} MiB", value / 1_048_576.),
-        };
-        DetailRow { label: name.into(), value: value.into() }
-    }).collect()
+    rows.into_iter()
+        .map(|(name, value)| {
+            let value = match kind {
+                Detail::Cpu => format!("{value:.1}%"),
+                _ if value >= GIB => format!("{:.2} GiB", value / GIB),
+                _ => format!("{:.1} MiB", value / 1_048_576.),
+            };
+            DetailRow {
+                label: name.into(),
+                value: value.into(),
+            }
+        })
+        .collect()
 }
 
 fn warning(ok: Color, amber: Color, red: Color, warn: bool, critical: bool) -> Color {
-    if critical { red } else if warn { amber } else { ok }
+    if critical {
+        red
+    } else if warn {
+        amber
+    } else {
+        ok
+    }
 }
 
 impl Monitor {
     pub fn new(ui: &App) -> Self {
         let theme = ui.global::<Theme>();
         let cards = [
-            ("cpu", "CPU", theme.get_cpu()), ("memory", "MEMORY", theme.get_memory()),
-            ("storage", "STORAGE  /", theme.get_storage()), ("network", "NETWORK", theme.get_upload()),
-        ].map(|(key, title, accent)| CardData {
-            key: key.into(), title: title.into(), accent, shown: true, primary: "--".into(), ..Default::default()
+            ("cpu", "CPU", theme.get_cpu()),
+            ("memory", "MEMORY", theme.get_memory()),
+            ("storage", "STORAGE  /", theme.get_storage()),
+            ("network", "NETWORK", theme.get_upload()),
+        ]
+        .map(|(key, title, accent)| CardData {
+            key: key.into(),
+            title: title.into(),
+            accent,
+            shown: true,
+            primary: "--".into(),
+            ..Default::default()
         });
         Self {
-            cards, cpu: Default::default(), net: Default::default(), rates: Vec::new(),
-            history: Default::default(), sensors: cpu::temperature_paths(Path::new("/sys/class/hwmon")),
-            last_disk: None, net_history: HashMap::new(),
+            cards,
+            cpu: Default::default(),
+            net: Default::default(),
+            rates: Vec::new(),
+            history: Default::default(),
+            sensors: cpu::temperature_paths(Path::new("/sys/class/hwmon")),
+            last_disk: None,
+            net_history: HashMap::new(),
         }
     }
 
@@ -73,35 +103,74 @@ impl Monitor {
             let (total, peak) = self.cpu.update(&stat);
             let temp = cpu::temperature(&self.sensors);
             let heat = temp.unwrap_or(0.);
-            c.accent = warning(theme.get_cpu(), theme.get_amber(), theme.get_red(), heat > 80., heat > 90.);
-            c.primary = total.map(|p| format!("{p:.1}%")).unwrap_or_else(|| "--".into()).into();
-            let peak = peak.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "--".into());
-            let temp = temp.map(|t| format!("{t:.0}°C")).unwrap_or_else(|| "--".into());
+            c.accent = warning(
+                theme.get_cpu(),
+                theme.get_amber(),
+                theme.get_red(),
+                heat > 80.,
+                heat > 90.,
+            );
+            c.primary = total
+                .map(|p| format!("{p:.1}%"))
+                .unwrap_or_else(|| "--".into())
+                .into();
+            let peak = peak
+                .map(|p| format!("{p:.0}%"))
+                .unwrap_or_else(|| "--".into());
+            let temp = temp
+                .map(|t| format!("{t:.0}°C"))
+                .unwrap_or_else(|| "--".into());
             c.secondary = format!("{temp}  ·  单核 {peak}").into();
-            if let Some(p) = total { self.history[0].push(now, p); }
+            if let Some(p) = total {
+                self.history[0].push(now, p);
+            }
             c.chart = self.history[0].image(now, Some(100.), c.accent);
         }
         if show("memory") {
             let c = &mut self.cards[1];
-            if let Some(m) = fs::read_to_string("/proc/meminfo").ok().and_then(|s| Memory::parse(&s)) {
-                c.primary = format!("{:.1} / {:.1} GiB", m.used as f64 / GIB, m.total as f64 / GIB).into();
+            if let Some(m) = fs::read_to_string("/proc/meminfo")
+                .ok()
+                .and_then(|s| Memory::parse(&s))
+            {
+                c.primary = format!(
+                    "{:.1} / {:.1} GiB",
+                    m.used as f64 / GIB,
+                    m.total as f64 / GIB
+                )
+                .into();
                 c.secondary = format!("{:.1}% 已用", m.percent()).into();
                 c.swap = m.warn();
                 self.history[1].push(now, m.percent());
                 c.chart = self.history[1].image(now, Some(100.), c.accent);
             } else {
-                c.primary = "--".into(); c.secondary = Default::default(); c.swap = false;
+                c.primary = "--".into();
+                c.secondary = Default::default();
+                c.swap = false;
             }
         }
-        if show("storage") && self.last_disk.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10)) {
+        if show("storage")
+            && self
+                .last_disk
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
+        {
             self.last_disk = Some(now);
             let c = &mut self.cards[2];
             if let Some(s) = storage::capacity() {
                 c.primary = format!("{:.1} GiB", s.available / GIB).into();
                 c.secondary = format!("可用  ·  {:.1}% 已用", s.used_percent).into();
                 c.amount = s.used_percent as f32;
-                c.accent = warning(theme.get_storage(), theme.get_amber(), theme.get_red(), s.free_percent < 15., s.free_percent < 8.);
-            } else { c.primary = "--".into(); c.secondary = Default::default(); c.amount = 0.; }
+                c.accent = warning(
+                    theme.get_storage(),
+                    theme.get_amber(),
+                    theme.get_red(),
+                    s.free_percent < 15.,
+                    s.free_percent < 8.,
+                );
+            } else {
+                c.primary = "--".into();
+                c.secondary = Default::default();
+                c.amount = 0.;
+            }
         }
         if show("network") {
             let text = fs::read_to_string("/proc/net/dev").unwrap_or_default();
@@ -120,23 +189,36 @@ impl Monitor {
                 c.secondary = format!("↓ {}", network::speed(r.down)).into();
                 c.chart = self.net_history[&r.name].image(now, None, theme.get_download());
             } else {
-                c.title = "NETWORK".into(); c.primary = "--".into(); c.secondary = "无可见接口".into(); c.chart = Default::default();
+                c.title = "NETWORK".into();
+                c.primary = "--".into();
+                c.secondary = "无可见接口".into();
+                c.chart = Default::default();
             }
         }
     }
 
     pub fn interfaces(&self, cfg: &Config) -> Vec<InterfaceRow> {
-        let mut rows: Vec<_> = self.rates.iter().map(|r| InterfaceRow {
-            name: r.name.clone().into(), label: cfg.network.label(&r.name).into(), shown: cfg.network.visible(&r.name),
-        }).collect();
-        rows.sort_by(|a,b| a.name.as_str().cmp(b.name.as_str()));
+        let mut rows: Vec<_> = self
+            .rates
+            .iter()
+            .map(|r| InterfaceRow {
+                name: r.name.clone().into(),
+                label: cfg.network.label(&r.name).into(),
+                shown: cfg.network.visible(&r.name),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         rows
     }
 
     pub fn network_rows(&self, cfg: &Config) -> Vec<DetailRow> {
-        self.rates.iter().filter(|r| cfg.network.visible(&r.name)).map(|r| DetailRow {
-            label: cfg.network.label(&r.name).into(),
-            value: format!("↑{} ↓{}", network::speed(r.up), network::speed(r.down)).into(),
-        }).collect()
+        self.rates
+            .iter()
+            .filter(|r| cfg.network.visible(&r.name))
+            .map(|r| DetailRow {
+                label: cfg.network.label(&r.name).into(),
+                value: format!("↑{} ↓{}", network::speed(r.up), network::speed(r.down)).into(),
+            })
+            .collect()
     }
 }

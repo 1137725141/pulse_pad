@@ -76,8 +76,14 @@ impl Config {
     pub fn normalize(&mut self) {
         self.refresh_seconds = self.refresh_seconds.clamp(1, 2);
         let mut seen = HashSet::new();
-        self.order.retain(|s| CARDS.contains(&s.as_str()) && seen.insert(s.clone()));
-        self.order.extend(CARDS.iter().filter(|s| !seen.contains(**s)).map(|s| s.to_string()));
+        self.order
+            .retain(|s| CARDS.contains(&s.as_str()) && seen.insert(s.clone()));
+        self.order.extend(
+            CARDS
+                .iter()
+                .filter(|s| !seen.contains(**s))
+                .map(|s| s.to_string()),
+        );
         self.hidden.retain(|s| CARDS.contains(&s.as_str()));
         self.hidden.sort();
         self.hidden.dedup();
@@ -102,10 +108,14 @@ impl Config {
 }
 
 pub fn directory() -> io::Result<PathBuf> {
-    if let Some(base) = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+    if let Some(base) = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
         return Ok(base.join("pulse-pad"));
     }
-    std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config/pulse-pad"))
+    std::env::var_os("HOME")
+        .map(|p| PathBuf::from(p).join(".config/pulse-pad"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is unset"))
 }
 
@@ -124,12 +134,23 @@ pub fn invalid(e: impl std::fmt::Display) -> io::Error {
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = path.parent().ok_or_else(|| invalid("missing parent directory"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| invalid("missing parent directory"))?;
     fs::create_dir_all(dir)?;
     let (tmp, mut file) = loop {
-        let name = format!(".pulse-pad-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let name = format!(
+            ".pulse-pad-{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
         let tmp = dir.join(name);
-        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -154,7 +175,8 @@ mod tests {
 
     #[test]
     fn defaults_and_partial_config_preserve_all_cards() {
-        let mut c: Config = toml::from_str("order = ['memory', 'bad', 'memory']\nrefresh_seconds = 99").unwrap();
+        let mut c: Config =
+            toml::from_str("order = ['memory', 'bad', 'memory']\nrefresh_seconds = 99").unwrap();
         c.normalize();
         assert_eq!(c.order, ["memory", "cpu", "storage", "network"]);
         assert_eq!(c.refresh_seconds, 2);
