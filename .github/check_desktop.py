@@ -94,6 +94,13 @@ def verify(binary, temp):
     def height(px):
         wait_for(lambda: int(geometry()["HEIGHT"]) == px, f"expected window height {px}, got {geometry()}")
 
+    def tenth_row(card_center):
+        # Sample both text columns in row ten, below the segmented control.
+        y = card_center - 34 + 68 + 23 + 9 * 20
+        pixel = capture(win)
+        return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
+                   for x, width in [(21, 184), (224, 75)])
+
     def click(x, y):
         output("xdotool", "mousemove", "--window", win, x, y, "click", 1)
 
@@ -199,11 +206,14 @@ def verify(binary, temp):
         print("Native drag, pin, settings and live opacity passed.", flush=True)
         for y in (76, 152, 228, 304):
             click(297, y - 17)
-            height(470)
+            height(578 if y in (76, 152) else 470)
             observe(2.3)
             if y in (76, 152):
+                assert tenth_row(y), "tenth application name or value is missing"
                 click(278, y + 44)
                 setting("group_processes_by_app", "false")
+                height(578)
+                wait_for(lambda: tenth_row(y), "tenth process name or value is missing")
                 click(233, y + 44)
                 setting("group_processes_by_app", "true")
             if y == 228:
@@ -256,13 +266,13 @@ def verify(binary, temp):
         key("ctrl+1")
         height(348)
         click(297, 59)
-        height(470)
+        height(578)
         output("xdotool", "mousemove", 795, 796)
         observe(3)
         def cpu_ticks():
             fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")", 1)[1].split()
             return int(fields[11]) + int(fields[12])
-        print("Sampling CPU Top 5 at the 1 s interval for 60 s.", flush=True)
+        print("Sampling CPU Top 10 at the 1 s interval for 60 s.", flush=True)
         start, ticks = time.monotonic(), cpu_ticks()
         observe(60)
         cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))

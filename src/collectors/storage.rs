@@ -156,6 +156,22 @@ pub fn largest(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(String,
 mod tests {
     use super::*;
     #[test]
+    fn directory_ranking_keeps_five_entries() {
+        let root = tempfile::tempdir().unwrap();
+        for n in 1..=8 {
+            let path = root.path().join(n.to_string());
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("data"), vec![1; n * 16_384]).unwrap();
+        }
+        let top = largest(root.path(), || false).unwrap();
+        let names: Vec<_> = top
+            .iter()
+            .map(|(p, _)| Path::new(p).file_name().unwrap())
+            .collect();
+        assert_eq!(names, ["8", "7", "6", "5", "4"]);
+    }
+
+    #[test]
     fn traversal_counts_allocated_blocks_and_skips_links() {
         let root =
             std::env::temp_dir().join(format!("pulsepad-storage-test-{}", std::process::id()));

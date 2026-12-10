@@ -34,7 +34,7 @@ Run `./install.sh` for a per-user desktop installation, or `./uninstall.sh` to r
 
 The pad supports starred tasks, completion, cleanup and multiline notes. Chart generation stops in the pad and settings. Settings continues to discover network interfaces. CPU and RSS process scans run only while the corresponding drawer is open. Directory scans run in a cancellable worker, skip other mounts and cache the result.
 
-**CPU 与内存 Top 5** 默认按应用合并。展开后点「进程」可看单个进程；两个抽屉共享此偏好。分组依次采用 systemd 应用 scope、可执行文件名和进程名。CPU 为组内单核百分比之和，多核应用可超过 100%。内存从 `statm` 按页估算：组内私有页之和，加上最大的单进程共享页数。单进程视图显示 RSS。
+**CPU 与内存 Top 10** 默认按应用合并。展开后点「进程」可看单个进程；两个抽屉共享此偏好。分组依次采用 systemd 应用 scope、可执行文件名和进程名。CPU 为组内单核百分比之和，多核应用可超过 100%。内存从 `statm` 按页估算：组内私有页之和，加上最大的单进程共享页数。单进程视图显示 RSS。最多展示 10 行，抽屉随实际条数调整高度。根目录排名保留前 5。
 
 ## 数据与配置 · Settings and data
 
@@ -86,10 +86,10 @@ sudo apt install xvfb xauth xdotool x11-apps x11-utils jwm xcompmgr
 xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py
 ```
 
-单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU Top 5 展开、1 秒刷新时连续测量 60 秒。验收上限为单核 CPU 3%、VmRSS 和 VmHWM 各 50,000,000 字节。
+单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU Top 10 展开、1 秒刷新时连续测量 60 秒。验收上限为单核 CPU 3%、VmRSS 和 VmHWM 各 50,000,000 字节。
 
 v1.0 单进程视图在 Ubuntu 22.04.5 的 QEMU/Xvfb 对照测试中，运行 JWM 与 xcompmgr，显示全部四张卡片并保持 233 个可见进程。相同条件下，优化前后 PulsePad 单核 CPU 从 20.98% 降至 2.73%，实测重绘从 19.13 降至 1.00 帧/秒。优化后展开态 VmRSS 为 15.21 MB。
 
-v1.1.0 的按应用视图在相同的 233 进程场景下，各按 1 秒间隔采样 60 秒。启动 VmRSS 为 15.20 MB，展开 CPU 时为 16.34 MB、单核占用 2.93%，展开内存时为 16.38 MB、单核占用 2.48%。数值来自未启用调试输出的 Release 程序。另一次完整桌面交互回归实测峰值 VmRSS 为 18.42 MB。
+Top 10 在 Ubuntu 22.04.5 的 QEMU/Xvfb 环境实测，启用 X11 共享内存，保留 233 个可见进程、全部四张卡片与 1 秒采样。每种视图连续测量 60 秒。CPU 抽屉按应用和按进程时分别占单核 2.93% 和 2.56%，内存抽屉分别为 2.10% 和 2.38%，展开态 VmRSS 为 16.62–16.84 MB。满 10 行时窗口为 320 × 578 px，收起后为 320 × 348 px。相同虚拟机缺少 `/dev/shm` 时，软件后端回退到整窗传输，实测最高单核占用为 3.35%。
 
 The X11 regression also checks the desktop window class, per-user autostart file, update settings, grouped and individual views, and save-on-SIGTERM. Offline update tests cover valid and tampered downloads, executable replacement, successful launch and rollback. The workflow builds and tests with two Cargo jobs. Bundled Noto glyphs are distributed under the [SIL Open Font License](ui/assets/OFL.txt).

@@ -47,12 +47,43 @@ impl<'a> Record<'a> {
     }
 }
 
+#[derive(Default)]
+struct CpuDelta {
+    previous: Option<(u64, u64)>,
+    unchanged_line: Vec<u8>,
+    name: Vec<u8>,
+}
+
+impl CpuDelta {
+    fn update<'a>(&'a mut self, line: &'a [u8], cache: bool) -> Option<(&'a [u8], u64)> {
+        // A sleeping process often returns byte-identical stat records. Its
+        // contribution is zero, but its name and application count still matter.
+        if cache && !self.unchanged_line.is_empty() && self.unchanged_line == line {
+            return Some((&self.name, 0));
+        }
+        let stat = Record::parse(line)?;
+        let (start, ticks) = stat.cpu()?;
+        let old = self
+            .previous
+            .replace((start, ticks))
+            .filter(|&(id, _)| id == start)
+            .map_or(ticks, |(_, v)| v);
+        self.unchanged_line.clear();
+        if cache {
+            self.unchanged_line.extend_from_slice(line);
+            self.name.clear();
+            self.name.extend_from_slice(stat.name);
+        }
+        Some((stat.name, ticks.saturating_sub(old)))
+    }
+}
+
 // Keep frequently sampled procfs handles while the drawer is open. A cached
 // proc inode never refers to a new process that later receives the same PID.
 #[derive(Default)]
 struct CachedPid {
     inode: u64,
-    cpu_ticks: Option<(u64, u64)>,
+    cpu: CpuDelta,
     file: Option<File>,
     app: Option<Rc<Cell<Usage>>>,
     seen: bool,
@@ -77,12 +108,23 @@ impl CachedPid {
     }
 }
 
+fn process_name(comm: &[u8]) -> String {
+    String::from_utf8_lossy(comm).replace(char::is_control, " ")
+}
+
+const TOP_PROCESSES: usize = 10;
+
 fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce() -> String) {
-    if top.len() < 5 || value > top.last().unwrap().1 {
-        top.push((label(), value));
-        top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        top.truncate(5);
+    if top.len() == TOP_PROCESSES {
+        if value <= top[TOP_PROCESSES - 1].1 {
+            return;
+        }
+        top.pop();
     }
+    let label = label();
+    let index =
+        top.partition_point(|(name, score)| *score > value || (*score == value && name <= &label));
+    top.insert(index, (label, value));
 }
 
 #[derive(Default)]
@@ -134,7 +176,7 @@ impl Processes {
         // Only the short prefix through field 24 is needed.
         let mut bytes = [0u8; 4096];
         let mut path = PathBuf::from(root);
-        let mut top = Vec::with_capacity(6);
+        let mut top = Vec::with_capacity(TOP_PROCESSES);
         let memory_group = grouped && !cpu;
         let field = if memory_group { "statm" } else { "stat" };
         self.round = self.round.wrapping_add(1);
@@ -184,23 +226,19 @@ impl Processes {
                     if let Some((resident, shared)) = apps::statm(line) {
                         accumulate(b"", &|u| u.add_memory(resident, shared));
                     }
-                } else if let Some(stat) = Record::parse(line) {
-                    let label =
-                        || String::from_utf8_lossy(stat.name).replace(char::is_control, " ");
-                    if cpu {
-                        if let Some((start, ticks)) = stat.cpu() {
-                            let previous = cached.cpu_ticks.replace((start, ticks));
-                            if elapsed > 0. {
-                                let old = previous
-                                    .filter(|&(id, _)| id == start)
-                                    .map_or(ticks, |(_, v)| v);
-                                let delta = ticks.saturating_sub(old);
-                                accumulate(stat.name, &|u| u.ticks += delta);
-                                rank(&mut self.individual, delta as f64, label);
-                            }
+                } else if cpu {
+                    // Limit retained stat snapshots to the bounded descriptor cache.
+                    if let Some((name, delta)) = cached.cpu.update(line, cached.file.is_some()) {
+                        if elapsed > 0. {
+                            accumulate(name, &|u| u.ticks += delta);
+                            rank(&mut self.individual, delta as f64, || process_name(name));
                         }
-                    } else if let Some(pages) = stat.rss_pages() {
-                        rank(&mut top, pages as f64 * unit as f64, label);
+                    }
+                } else if let Some(stat) = Record::parse(line) {
+                    if let Some(pages) = stat.rss_pages() {
+                        rank(&mut top, pages as f64 * unit as f64, || {
+                            process_name(stat.name)
+                        });
                     }
                 }
             }
@@ -283,6 +321,90 @@ mod tests {
                 .sample_at(tmp.path(), now, false, true, || false)
                 .unwrap(),
             [("Firefox (2)".into(), 130. * page)]
+        );
+    }
+
+    #[test]
+    fn top_ten_per_process_and_per_app_for_both_drawers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as u64;
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as f64;
+        let mut cpu = Processes::default();
+        // 24 processes with distinct scores, two per application.
+        for baseline in [true, false] {
+            for score in 2..=25 {
+                let group = score / 2;
+                let pid = 100 + score;
+                let dir = tmp.path().join(pid.to_string());
+                if baseline {
+                    fs::create_dir(&dir).unwrap();
+                    fs::write(dir.join("cgroup"), format!("0::/app-tool{group}-1.scope")).unwrap();
+                    fs::write(dir.join("statm"), format!("100 {score} {group}")).unwrap();
+                }
+                let ticks = if baseline { 0 } else { score * hz };
+                fs::write(dir.join("stat"), format!(
+                    "{pid} (worker-{score}) S 1 2 3 4 5 6 7 8 9 10 {ticks} 0 0 0 0 0 0 0 455 0 {score}"
+                )).unwrap();
+            }
+            if baseline {
+                assert!(cpu
+                    .sample_at(tmp.path(), now, true, true, || false)
+                    .unwrap()
+                    .is_empty());
+            }
+        }
+        let later = now + std::time::Duration::from_secs(1);
+        let apps = cpu
+            .sample_at(tmp.path(), later, true, true, || false)
+            .unwrap();
+        let expected_apps = |factor, unit| {
+            (3..=12)
+                .rev()
+                .map(|g| (format!("Tool{g} (2)"), f64::from(factor * g + 1) * unit))
+                .collect::<Vec<_>>()
+        };
+        let expected_processes = |unit| {
+            (16..=25)
+                .rev()
+                .map(|v| (format!("worker-{v}"), f64::from(v) * unit))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(apps, expected_apps(4, 100.));
+        assert_eq!(cpu.individual, expected_processes(100.));
+        for (grouped, expected) in [
+            (true, expected_apps(3, page)),
+            (false, expected_processes(page)),
+        ] {
+            assert_eq!(
+                Processes::default()
+                    .sample_at(tmp.path(), now, false, grouped, || false)
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn cached_cpu_delta_preserves_idle_names_and_resets_on_pid_reuse() {
+        let mut cpu = CpuDelta::default();
+        let stat = |name, ticks, born| {
+            format!("72 ({name}) S 1 2 3 4 5 6 7 8 9 10 {ticks} 0 0 0 0 0 0 0 {born}")
+        };
+        let first = stat("task (1)", 200, 80);
+        for _ in 0..2 {
+            assert_eq!(
+                cpu.update(first.as_bytes(), true),
+                Some((&b"task (1)"[..], 0))
+            );
+        }
+        assert_eq!(
+            cpu.update(stat("task (2)", 205, 80).as_bytes(), true),
+            Some((&b"task (2)"[..], 5))
+        );
+        assert_eq!(
+            cpu.update(stat("new", 600, 90).as_bytes(), true),
+            Some((&b"new"[..], 0))
         );
     }
 

@@ -54,9 +54,16 @@ export component App inherits Window {
     callback worker-ready(); callback update-ready();
     callback resize-frame(float);
 
+    // The window and card layout share the same two animated lengths. Sampling
+    // stops as soon as a drawer closes, independently of the short transition.
+    property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
+    property <length> cpu-drawer: root.drawer-key == "cpu" ? root.ranked-height : 0px;
+    property <length> memory-drawer: root.drawer-key == "memory" ? root.ranked-height : 0px;
+    animate cpu-drawer, memory-drawer { duration: 130ms; easing: ease-out; }
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
-        + (root.drawer-key != "" ? Theme.drawer-height : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
+        + root.cpu-drawer + root.memory-drawer
+        + (root.drawer-key == "storage" || root.drawer-key == "network" ? Theme.drawer-height : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
     property <length> frame-height: 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
@@ -107,6 +114,7 @@ export component App inherits Window {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
             cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values; interfaces: root.interfaces;
             grouped: root.grouped; grouping(g) => {root.grouping(g);}
+            cpu-drawer: root.cpu-drawer; memory-drawer: root.memory-drawer;
             active: root.drawer-key; editing: root.editing; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); } toggle(k) => { root.toggle(k); } shift(k, d) => { root.shift(k, d); }
             refresh => { root.refresh(); } interface-toggle(n) => { root.interface-toggle(n); }

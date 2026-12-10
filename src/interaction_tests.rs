@@ -221,6 +221,35 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
 }
 
 #[test]
+fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
+    let d = Desktop::new();
+    let height = || d.ui.window().size().height;
+    for key in ["cpu", "memory"] {
+        d.ui.invoke_activate(key.into());
+        d.session.cancel(&d.ui);
+        for count in [3, 10] {
+            d.session.update_rows(
+                (0..count)
+                    .map(|i| DetailRow {
+                        label: format!("worker-{i}").into(),
+                        value: "10.0%".into(),
+                    })
+                    .collect(),
+            );
+            d.advance(1);
+            d.advance(150);
+            assert_eq!(height(), 348 + 30 + 20 * count);
+        }
+        d.ui.invoke_activate(key.into());
+        d.advance(1);
+        d.advance(60);
+        assert!((349..578).contains(&height()));
+        d.advance(100);
+        assert_eq!(height(), 348);
+    }
+}
+
+#[test]
 fn storage_refresh_discards_cache_and_collapse_cancels_work() {
     let d = Desktop::new();
     d.session.disk_cache.replace(Some(vec![DetailRow {
