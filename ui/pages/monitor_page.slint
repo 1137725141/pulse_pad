@@ -10,6 +10,8 @@ export component MonitorPage inherits VerticalLayout {
     in property <[string]> detail-values;
     in property <[InterfaceRow]> interfaces;
     in property <string> active;
+    in property <length> cpu-drawer;
+    in property <length> memory-drawer;
     in property <bool> editing;
     in property <bool> grouped;
     callback grouping(bool);
@@ -21,6 +23,8 @@ export component MonitorPage inherits VerticalLayout {
     for card[i] in root.cards: MetricCard {
         grouped: root.grouped; grouping(g) => {root.grouping(g);}
         slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key; editing: root.editing;
+        drawer-height: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
+            self.expanded ? Theme.drawer-height : 0px;
         first: i == 0; last: i + 1 == root.cards.length;
         detail-labels: root.detail-labels; detail-values: root.detail-values; interfaces: root.interfaces;
         detail-status: root.detail-status; loading: root.loading;
