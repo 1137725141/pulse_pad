@@ -19,7 +19,7 @@ export component MetricCard inherits Rectangle {
     height: root.natural-height;
     animate height { duration: 150ms; easing: ease-out; }
     clip: true; border-radius: 12px;
-    background: root.expanded ? Theme.open : hit.has-hover ? Theme.hover : Theme.card;
+    background: hit.pressed ? Theme.edge : root.expanded ? Theme.open : hit.has-hover ? Theme.hover : Theme.card;
     border-width: 1px; border-color: root.expanded ? Theme.edge : transparent;
 
     property <bool> net: root.data.key == "network";
@@ -85,7 +85,7 @@ export component MetricCard inherits Rectangle {
         clicked => { root.activate(); }
     }
     if root.editing: Rectangle {
-        y: Theme.card-height - 2px; x: 10px; width: parent.width - 20px; height: 28px;
+        y: Theme.card-height; x: 10px; width: parent.width - 20px; height: 28px;
         Action { x: 0px; width: 65px; height: 25px; label: root.data.shown ? "● 显示" : "○ 隐藏";
             ink: root.data.shown ? root.data.accent : Theme.muted; triggered => { root.toggle(); } }
         Action { x: parent.width - 60px; width: 28px; height: 25px; label: "↑";
@@ -104,10 +104,10 @@ export component MetricCard inherits Rectangle {
         }
     }
     if root.expanded: Rectangle {
-        x: 11px; y: Theme.card-height - 1px; width: parent.width - 22px; height: 143px;
+        x: 11px; y: Theme.card-height; width: parent.width - 22px; height: 143px;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
         Text { x: 0px; y: 5px; height: 21px; text: root.data.key == "storage" ? "根目录  /  TOP 5" :
-                root.data.key == "network" ? "网络接口" : "进程  /  TOP 5";
+                root.data.key == "network" ? "网络详情" : "进程  /  TOP 5";
             font-size: 11px; color: Theme.label; }
         if root.data.key == "storage": Action {
             x: parent.width - 48px; y: 3px; width: 48px; height: 24px;

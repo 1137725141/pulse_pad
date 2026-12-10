@@ -3,6 +3,8 @@ use std::{collections::BTreeMap, time::Instant};
 #[derive(Clone, Default)]
 pub struct Rate {
     pub name: String,
+    pub received: u64,
+    pub sent: u64,
     pub down: f64,
     pub up: f64,
 }
@@ -36,6 +38,8 @@ impl Network {
             };
             let mut rate = Rate {
                 name: name.into(),
+                received: rx,
+                sent: tx,
                 ..Rate::default()
             };
             if let Some(&(old_rx, old_tx)) = self.previous.get(name) {

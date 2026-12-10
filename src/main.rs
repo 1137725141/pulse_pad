@@ -32,6 +32,7 @@ struct Session {
     paused: Cell<bool>,
     dirty: Cell<bool>,
     config_dirty: Cell<bool>,
+    config_saver: Timer,
     clock: Timer,
     saver: Timer,
 }
@@ -60,6 +61,7 @@ impl Session {
             occluded: Cell::new(false),
             dirty: Cell::new(false),
             config_dirty: Cell::new(false),
+            config_saver: Timer::default(),
             clock: Timer::default(),
             saver: Timer::default(),
         }))
@@ -71,7 +73,7 @@ impl Session {
         let mut count = 0;
         for name in &cfg.order {
             let shown = !cfg.hidden.contains(name);
-            if !ui.get_editing() && !shown {
+            if !ui.get_settings() && !ui.get_editing() && !shown {
                 continue;
             }
             let Some(idx) = CARDS.iter().position(|id| *id == name.as_str()) else {
@@ -89,8 +91,11 @@ impl Session {
         while self.cards.row_count() > count {
             self.cards.remove(self.cards.row_count() - 1);
         }
-        if ui.get_editing() {
-            ui.set_interfaces(model(monitor.interfaces(&cfg)));
+        if ui.get_editing() || ui.get_settings() {
+            let interfaces = monitor.interfaces(&cfg);
+            if !ui.get_interfaces().iter().eq(interfaces.iter().cloned()) {
+                ui.set_interfaces(model(interfaces));
+            }
         }
         if ui.get_drawer_key().as_str() == "network" {
             let rows = monitor.network_rows(&cfg);
@@ -118,6 +123,7 @@ impl Session {
                 }
             })
             .collect();
+        ui.set_completed(memo.tasks.iter().filter(|t| t.done).count() as i32);
         ui.set_tasks(model(rows));
     }
 
@@ -198,8 +204,14 @@ impl Session {
             .window()
             .with_winit_window(|w| w.is_minimized() == Some(true) || w.is_visible() == Some(false))
             .unwrap_or(false);
-        if ui.get_pad() || self.occluded.get() || invisible {
+        if self.occluded.get() || invisible || (ui.get_pad() && !ui.get_settings()) {
             self.pause(ui);
+            return;
+        }
+        if ui.get_settings() {
+            self.pause(ui);
+            self.monitor.borrow_mut().discover_interfaces();
+            self.render_cards(ui);
             return;
         }
         let resumed = self.paused.replace(false);
@@ -214,7 +226,7 @@ impl Session {
 
     fn start_clock(self: &Rc<Self>, ui: &App) {
         self.clock.stop();
-        if ui.get_pad() {
+        if ui.get_pad() && !ui.get_settings() {
             self.pause(ui);
             return;
         }
@@ -231,7 +243,7 @@ impl Session {
     }
 
     fn toggle_drawer(&self, ui: &App, key: &str) {
-        if ui.get_pad() || ui.get_editing() {
+        if ui.get_pad() || ui.get_settings() || ui.get_editing() || !CARDS.contains(&key) {
             return;
         }
         let closing = ui.get_drawer_key().as_str() == key;
@@ -248,25 +260,17 @@ impl Session {
     }
 
     fn save_config(&self, ui: &App) -> bool {
+        self.config_saver.stop();
         let result = toml::to_string_pretty(&*self.cfg.borrow())
             .map_err(config::invalid)
             .and_then(|s| config::atomic_write(&self.dir.join("config.toml"), s.as_bytes()));
         self.config_dirty.set(result.is_err());
-        self.report(ui, result, "配置已保存")
-    }
-
-    fn report(&self, ui: &App, result: io::Result<()>, success: &str) -> bool {
-        match result {
-            Ok(()) => {
-                ui.set_status(success.into());
-                true
-            }
-            Err(e) => {
-                eprintln!("PulsePad: {e}");
-                ui.set_status("保存失败".into());
-                false
-            }
+        ui.set_config_error(result.is_err());
+        if let Err(e) = result {
+            eprintln!("PulsePad config: {e}");
+            return false;
         }
+        true
     }
 
     fn save_memo(&self, ui: &App) -> bool {
@@ -275,7 +279,13 @@ impl Session {
         }
         let result = self.memo.borrow().save(&self.dir.join("memos.json"));
         self.dirty.set(result.is_err());
-        self.report(ui, result, "已保存")
+        if let Err(e) = result {
+            eprintln!("PulsePad memos: {e}");
+            ui.set_status("保存失败".into());
+            return false;
+        }
+        ui.set_status("已保存".into());
+        true
     }
 
     fn schedule_save(self: &Rc<Self>, ui: &App) {
@@ -284,7 +294,7 @@ impl Session {
         let weak = Rc::downgrade(self);
         self.saver.start(
             TimerMode::SingleShot,
-            Duration::from_millis(500),
+            Duration::from_millis(400),
             move || {
                 if let Some(s) = weak.upgrade() {
                     if let Some(ui) = s.ui.upgrade() {
@@ -297,39 +307,76 @@ impl Session {
 
     fn flush(&self, ui: &App) -> bool {
         self.saver.stop();
+        self.config_saver.stop();
         let memo_ok = self.save_memo(ui);
         let config_ok = !self.config_dirty.get() || self.save_config(ui);
         memo_ok && config_ok
     }
 
     fn page(self: &Rc<Self>, ui: &App, pad: bool) {
-        if ui.get_pad() == pad {
-            return;
-        }
-        if self.config_dirty.get() && !self.save_config(ui) {
+        if !ui.get_settings() && ui.get_pad() == pad {
             return;
         }
         self.reset_drawer(ui);
+        ui.set_settings(false);
         ui.set_editing(false);
         ui.set_pad(pad);
-        ui.set_status("".into());
+        self.render_tasks(ui);
         self.start_clock(ui);
     }
 
-    fn edit(&self, ui: &App) {
-        let entering = !ui.get_editing();
-        if !ui.get_pad() && !entering && self.config_dirty.get() && !self.save_config(ui) {
-            return;
+    fn toggle_settings(self: &Rc<Self>, ui: &App) {
+        let entering = !ui.get_settings();
+        self.reset_drawer(ui);
+        ui.set_editing(false);
+        ui.set_settings(entering);
+        self.render_tasks(ui);
+        self.start_clock(ui);
+    }
+
+    fn edit(self: &Rc<Self>, ui: &App) {
+        if ui.get_settings() {
+            self.toggle_settings(ui);
         }
         self.reset_drawer(ui);
-        ui.set_editing(entering);
-        if !ui.get_pad() {
+        ui.set_editing(!ui.get_editing());
+        if ui.get_pad() {
+            self.render_tasks(ui);
+        } else {
             self.tick(ui);
         }
     }
 
-    fn set_interval(&self, ui: &App) {
-        ui.set_interval(format!("{}s", self.cfg.borrow().refresh_seconds).into());
+    fn apply_pin(ui: &App) {
+        let level = if ui.get_pinned() {
+            winit::window::WindowLevel::AlwaysOnTop
+        } else {
+            winit::window::WindowLevel::Normal
+        };
+        ui.window()
+            .with_winit_window(|win| win.set_window_level(level));
+    }
+
+    fn change_opacity(self: &Rc<Self>, ui: &App, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = f64::from((value.clamp(0.45, 1.) * 100.).round()) / 100.;
+        self.cfg.borrow_mut().window_opacity = value;
+        ui.global::<Theme>().set_panel_opacity(value as f32);
+        self.config_dirty.set(true);
+        let weak = Rc::downgrade(self);
+        self.config_saver.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(160),
+            move || {
+                if let Some(s) = weak.upgrade() {
+                    if let Some(ui) = s.ui.upgrade() {
+                        s.save_config(&ui);
+                    }
+                }
+            },
+        );
     }
 
     fn task_action(self: &Rc<Self>, ui: &App, idx: i32, action: &str) {
@@ -340,7 +387,7 @@ impl Session {
         match action {
             "done" => task.done = !task.done,
             "star" => task.starred = !task.starred,
-            "delete" if ui.get_editing() => {
+            "delete" => {
                 memo.tasks.remove(idx as usize);
             }
             _ => return,
@@ -372,6 +419,12 @@ impl Session {
         bind!(on_page, |s, w, pad| {
             s.page(&w, pad);
         });
+        bind!(on_open_settings, |s, w| {
+            s.toggle_settings(&w);
+        });
+        bind!(on_opacity_change, |s, w, value| {
+            s.change_opacity(&w, value);
+        });
         bind!(on_edit, |s, w| {
             s.edit(&w);
         });
@@ -390,40 +443,47 @@ impl Session {
         });
         bind!(on_toggle, |s, w, key| {
             s.cfg.borrow_mut().toggle(key.as_str());
-            s.config_dirty.set(true);
+            s.save_config(&w);
             s.render_cards(&w);
         });
         bind!(on_shift, |s, w, key, dir| {
             s.cfg.borrow_mut().shift(key.as_str(), dir);
-            s.config_dirty.set(true);
+            s.save_config(&w);
             s.render_cards(&w);
         });
         bind!(on_interface_toggle, |s, w, name| {
             let mut cfg = s.cfg.borrow_mut();
             let shown = cfg.network.visible(name.as_str());
             cfg.network.overrides.insert(name.to_string(), !shown);
+            if shown && cfg.network.selected.as_deref() == Some(name.as_str()) {
+                cfg.network.selected = None;
+                w.set_selected_interface("".into());
+            }
             drop(cfg);
-            s.config_dirty.set(true);
+            s.save_config(&w);
             s.render_cards(&w);
         });
-        bind!(on_frequency, |s, w| {
-            let current = s.cfg.borrow().refresh_seconds;
-            s.cfg.borrow_mut().refresh_seconds = if current == 1 { 2 } else { 1 };
-            s.set_interval(&w);
+        bind!(on_select_interface, |s, w, name| {
+            let mut cfg = s.cfg.borrow_mut();
+            cfg.network.select(Some(name.to_string()));
+            w.set_selected_interface(name);
+            drop(cfg);
+            s.save_config(&w);
+            s.render_cards(&w);
+        });
+        bind!(on_frequency, |s, w, seconds| {
+            let seconds = seconds.clamp(1, 3);
+            s.cfg.borrow_mut().refresh_seconds = seconds as u64;
+            w.set_interval(seconds);
             s.save_config(&w);
             s.start_clock(&w);
         });
         bind!(on_pin, |s, w| {
-            s.cfg.borrow_mut().pinned = !w.get_pinned();
-            w.set_pinned(s.cfg.borrow().pinned);
+            let pinned = !w.get_pinned();
+            s.cfg.borrow_mut().always_on_top = pinned;
+            w.set_pinned(pinned);
+            Self::apply_pin(&w);
             s.save_config(&w);
-        });
-        bind!(on_drag, |s, w| {
-            if s.cfg.borrow().frameless {
-                w.window().with_winit_window(|win| {
-                    let _ = win.drag_window();
-                });
-            }
         });
         bind!(on_add, |s, w, text| {
             if s.memo.borrow_mut().add(text.as_str()) {
@@ -436,9 +496,15 @@ impl Session {
             s.task_action(&w, i, action.as_str());
         });
         bind!(on_clear_done, |s, w| {
-            if w.get_editing() {
+            if w.get_completed() > 0 {
                 s.memo.borrow_mut().tasks.retain(|t| !t.done);
                 s.render_tasks(&w);
+                s.schedule_save(&w);
+            }
+        });
+        bind!(on_rename_task, |s, w, index, text| {
+            if let Some(task) = s.memo.borrow_mut().tasks.get_mut(index as usize) {
+                task.text = text.to_string();
                 s.schedule_save(&w);
             }
         });
@@ -464,6 +530,8 @@ impl Session {
         });
         let weak = Rc::downgrade(self);
         let mut ctrl = false;
+        let mut pointer = None;
+        let mut native_drag = false;
         // Winit can defer native window creation until the event loop starts.
         let mut probe_glass = true;
         ui.window().on_winit_window_event(move |window, event| {
@@ -472,6 +540,33 @@ impl Session {
                 keyboard::Key,
             };
             match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    pointer = Some(position.to_logical::<f32>(f64::from(window.scale_factor())));
+                }
+                WindowEvent::CursorLeft { .. } => pointer = None,
+                WindowEvent::MouseInput {
+                    state,
+                    button: winit::event::MouseButton::Left,
+                    ..
+                } => {
+                    if *state == ElementState::Pressed {
+                        native_drag = false;
+                        if let (Some(pos), Some(ui)) =
+                            (pointer, weak.upgrade().and_then(|s| s.ui.upgrade()))
+                        {
+                            if ui.invoke_drag_at(pos.x, pos.y) {
+                                // The WM can consume the release. Start the move before Slint's
+                                // TouchArea receives the press, so it cannot retain a pointer grab.
+                                native_drag = window
+                                    .with_winit_window(|win| win.drag_window().is_ok())
+                                    .unwrap_or(false);
+                                return EventResult::PreventDefault;
+                            }
+                        }
+                    } else if std::mem::take(&mut native_drag) {
+                        return EventResult::PreventDefault;
+                    }
+                }
                 WindowEvent::RedrawRequested if probe_glass => {
                     if let Some(alpha) = window.with_winit_window(renderer::supports_alpha) {
                         probe_glass = false;
@@ -534,6 +629,26 @@ fn load(dir: &Path) -> io::Result<(Config, Memo)> {
     Ok((cfg, memo))
 }
 
+fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<Session>> {
+    ui.global::<Theme>()
+        .set_panel_opacity(cfg.window_opacity as f32);
+    ui.set_pinned(cfg.always_on_top);
+    ui.set_interval(cfg.refresh_seconds as i32);
+    ui.set_selected_interface(cfg.network.selected.as_deref().unwrap_or("").into());
+    ui.set_frameless(cfg.frameless);
+    ui.set_scratch(memo.scratch.as_str().into());
+    ui.set_status("已保存".into());
+    let s = Session::new(ui, dir, cfg, memo)?;
+    s.connect(ui);
+    ui.set_cards(s.cards.clone().into());
+    s.render_tasks(ui);
+    s.render_cards(ui);
+    if !s.dir.join("config.toml").exists() {
+        s.save_config(ui);
+    }
+    Ok(s)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = config::directory()?;
     let (cfg, memo) = load(&dir)?;
@@ -543,20 +658,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
     let ui = App::new()?;
     renderer::notes_font::register(ui.window());
-    ui.set_window_opacity(cfg.window_opacity);
-    ui.set_pinned(cfg.pinned);
-    ui.set_frameless(cfg.frameless);
-    ui.set_scratch(memo.scratch.as_str().into());
-    let s = Session::new(&ui, dir, cfg, memo)?;
-    ui.set_cards(s.cards.clone().into());
-    s.set_interval(&ui);
-    s.render_tasks(&ui);
-    s.render_cards(&ui);
-    if !s.dir.join("config.toml").exists() && s.save_config(&ui) {
-        ui.set_status("".into());
-    }
+    let s = initialize(&ui, dir, cfg, memo)?;
     ui.show()?;
-    s.connect(&ui);
+    Session::apply_pin(&ui);
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_millis(100), move || {
+        if let Some(ui) = weak.upgrade() {
+            Session::apply_pin(&ui);
+        }
+    });
     s.start_clock(&ui);
     slint::run_event_loop()?;
     s.cancel(&ui);
@@ -565,3 +675,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod interaction_tests;

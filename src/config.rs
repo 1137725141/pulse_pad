@@ -11,6 +11,7 @@ pub const CARDS: [&str; 4] = ["cpu", "memory", "storage", "network"];
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Network {
+    pub selected: Option<String>,
     pub include: Vec<String>,
     pub exclude: Vec<String>,
     pub aliases: BTreeMap<String, String>,
@@ -20,6 +21,7 @@ pub struct Network {
 impl Default for Network {
     fn default() -> Self {
         Self {
+            selected: None,
             include: vec!["*".into()],
             exclude: ["lo", "veth*", "br-*"].map(String::from).to_vec(),
             aliases: BTreeMap::new(),
@@ -43,6 +45,15 @@ impl Network {
         })
     }
 
+    pub fn select(&mut self, name: Option<String>) {
+        self.selected = name.filter(|n| !n.is_empty());
+        if let Some(n) = &self.selected {
+            if !self.visible(n) {
+                self.overrides.insert(n.clone(), true);
+            }
+        }
+    }
+
     pub fn label<'a>(&'a self, name: &'a str) -> &'a str {
         self.aliases
             .get(name)
@@ -56,8 +67,9 @@ impl Network {
 #[serde(default)]
 pub struct Config {
     pub frameless: bool,
-    pub window_opacity: f32,
-    pub pinned: bool,
+    pub window_opacity: f64,
+    #[serde(alias = "pinned")]
+    pub always_on_top: bool,
     pub refresh_seconds: u64,
     pub order: Vec<String>,
     pub hidden: Vec<String>,
@@ -68,8 +80,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             frameless: true,
-            window_opacity: 0.84,
-            pinned: false,
+            window_opacity: 0.86,
+            always_on_top: true,
             refresh_seconds: 1,
             order: CARDS.map(String::from).to_vec(),
             hidden: Vec::new(),
@@ -81,11 +93,13 @@ impl Default for Config {
 impl Config {
     pub fn normalize(&mut self) {
         self.window_opacity = if self.window_opacity.is_finite() {
-            self.window_opacity.clamp(0.65, 1.)
+            self.window_opacity.clamp(0.45, 1.)
         } else {
             Self::default().window_opacity
         };
-        self.refresh_seconds = self.refresh_seconds.clamp(1, 2);
+        self.refresh_seconds = self.refresh_seconds.clamp(1, 3);
+        let selected = self.network.selected.take();
+        self.network.select(selected);
         let mut seen = HashSet::new();
         self.order
             .retain(|s| CARDS.contains(&s.as_str()) && seen.insert(s.clone()));
@@ -190,7 +204,7 @@ mod tests {
             toml::from_str("order = ['memory', 'bad', 'memory']\nrefresh_seconds = 99").unwrap();
         c.normalize();
         assert_eq!(c.order, ["memory", "cpu", "storage", "network"]);
-        assert_eq!(c.refresh_seconds, 2);
+        assert_eq!(c.refresh_seconds, 3);
         c.shift("cpu", -1);
         c.shift("cpu", -1);
         assert_eq!(c.order[0], "cpu");
@@ -198,7 +212,7 @@ mod tests {
 
     #[test]
     fn opacity_bounds_and_blank_alias() {
-        for (input, expected) in [(0.2, 0.65), (2., 1.), (f32::NAN, 0.84), (0.78, 0.78)] {
+        for (input, expected) in [(0.2, 0.45), (2., 1.), (f64::NAN, 0.86), (0.78, 0.78)] {
             let mut cfg = Config {
                 window_opacity: input,
                 ..Config::default()

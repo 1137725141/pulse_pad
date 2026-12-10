@@ -2,9 +2,10 @@ export global Theme {
     out property <color> glass-top: #1c202b;
     out property <color> glass-bottom: #101219;
     out property <color> frame: #ffffff20;
-    out property <color> card: #ffffff0a;
-    out property <color> hover: #ffffff12;
-    out property <color> open: #ffffff16;
+    in-out property <float> panel-opacity: 0.86;
+    out property <color> card: #ffffff.with-alpha(0.0392 * panel-opacity / 0.86);
+    out property <color> hover: #ffffff.with-alpha(0.0706 * panel-opacity / 0.86);
+    out property <color> open: #ffffff.with-alpha(0.0863 * panel-opacity / 0.86);
     out property <color> edge: #ffffff24;
     out property <color> divider: #ffffff12;
     out property <color> field: #090b132e;
@@ -42,16 +43,17 @@ export component Action inherits Rectangle {
     in property <string> description: root.label;
     in property <bool> selected;
     in property <bool> available: true;
-    in property <color> ink: root.selected ? Theme.bright : Theme.tool;
+    in property <color> ink: root.selected ? Theme.cpu : Theme.tool;
     in property <string> family: Theme.ui-font;
     in property <length> type-size: 13px;
+    out property <bool> hovered: hit.has-hover;
     callback triggered();
     border-radius: 7px;
-    background: hit.has-hover && root.available ? Theme.open : root.selected ? Theme.hover : transparent;
+    background: hit.pressed ? Theme.edge : hit.has-hover && root.available ? Theme.open : root.selected ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.description;
     accessible-action-default => { if root.available { root.triggered(); } }
-    property <color> foreground: !root.available ? Theme.muted : hit.has-hover ? Theme.bright : root.ink;
+    property <color> foreground: !root.available ? Theme.muted : root.selected ? Theme.cpu : hit.has-hover ? Theme.bright : root.ink;
     if root.use-icon: Image {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         width: 14px; height: 14px; source: root.icon; colorize: root.foreground;
@@ -62,4 +64,24 @@ export component Action inherits Rectangle {
         font-size: root.type-size; horizontal-alignment: center; vertical-alignment: center;
     }
     hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.triggered(); } }
+}
+
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback triggered();
+    accessible-role: checkbox; accessible-checked: root.checked; accessible-label: root.label;
+    accessible-action-default => { root.triggered(); }
+    Text { x: 0px; width: parent.width - 42px; height: parent.height; text: root.label;
+        color: Theme.text; font-size: 12px; vertical-alignment: center; }
+    Rectangle {
+        x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
+        background: root.checked ? (hit.pressed ? Theme.cpu.darker(0.15) : Theme.cpu) : hit.has-hover ? Theme.edge : Theme.open;
+        border-width: 1px; border-color: hit.has-hover ? Theme.label : Theme.frame;
+        Rectangle { x: root.checked ? 16px : 2px; y: 2px; width: 14px; height: 14px;
+            border-radius: 7px; background: hit.pressed ? Theme.label : Theme.text;
+            animate x { duration: 90ms; } }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
 }

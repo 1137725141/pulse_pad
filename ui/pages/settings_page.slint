@@ -1,0 +1,71 @@
+import { Slider, ScrollView } from "std-widgets.slint";
+import { Theme, Action, Toggle, CardData, InterfaceRow } from "../theme.slint";
+
+component Group inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.divider; background: Theme.card;
+}
+component Caption inherits Text {
+    font-size: 12px; color: Theme.label; vertical-alignment: center;
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <bool> pinned;
+    in property <int> interval;
+    in property <[CardData]> cards;
+    in property <[InterfaceRow]> interfaces;
+    in property <string> selected-interface;
+    callback back(); callback pin(); callback frequency(int); callback opacity-change(float);
+    callback toggle(string); callback select-interface(string);
+
+    Text { x: 8px; y: 0px; height: 25px; text: "设置"; color: Theme.text; font-size: 16px; }
+    Action { x: parent.width - 50px; y: 0px; width: 48px; height: 24px; label: "返回"; triggered => { root.back(); } }
+    Group {
+        x: 0px; y: 30px; width: parent.width; height: 125px;
+        Caption { x: 12px; y: 6px; height: 22px; text: "窗口不透明度"; }
+        Text { x: parent.width - 62px; y: 6px; width: 50px; height: 22px; color: Theme.text;
+            font-family: Theme.numbers; font-size: 12px; horizontal-alignment: right;
+            vertical-alignment: center; text: round(100 * Theme.panel-opacity) + "%"; }
+        Slider {
+            x: 12px; y: 27px; width: parent.width - 24px; height: 22px;
+            minimum: 45; maximum: 100; step: 1; value: round(100 * Theme.panel-opacity);
+            accessible-label: "窗口不透明度";
+            changed(v) => { root.opacity-change(round(v) / 100); }
+        }
+        Toggle { x: 12px; y: 53px; width: parent.width - 24px; height: 32px; label: "始终置顶";
+            checked: root.pinned; triggered => { root.pin(); } }
+        Rectangle { x: 12px; y: 87px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
+        Caption { x: 12px; y: 93px; height: 26px; text: "刷新间隔"; }
+        for n[i] in [1, 2, 3]: Action {
+            x: parent.width - 116px + i * 35px; y: 93px; width: 33px; height: 25px;
+            label: n + "s"; selected: root.interval == n; triggered => { root.frequency(n); }
+        }
+    }
+    Group {
+        x: 0px; y: 163px; width: parent.width; height: 93px;
+        Caption { x: 12px; y: 4px; height: 22px; text: "监控卡片"; }
+        for card[i] in root.cards: Toggle {
+            x: 12px + mod(i, 2) * 145px; y: 26px + floor(i / 2) * 30px; width: 130px; height: 30px;
+            label: card.key == "cpu" ? "CPU" : card.key == "memory" ? "Memory" :
+                card.key == "storage" ? "Storage  /" : "Network";
+            checked: card.shown; triggered => { root.toggle(card.key); }
+        }
+    }
+    Group {
+        x: 0px; y: 264px; width: parent.width; height: 112px;
+        Caption { x: 12px; y: 4px; height: 22px; text: "网络监测接口"; }
+        list := ScrollView {
+            x: 8px; y: 28px; width: parent.width - 16px; height: 77px; viewport-width: self.visible-width;
+            VerticalLayout {
+                width: list.visible-width; alignment: start;
+                Action { height: 25px; label: "自动选择活跃网卡"; selected: root.selected-interface == "";
+                    triggered => { root.select-interface(""); } }
+                for iface in root.interfaces: Action {
+                    height: 25px; family: Theme.notes-font;
+                    label: iface.name == iface.label ? iface.name : iface.label + "  ·  " + iface.name;
+                    selected: root.selected-interface == iface.name;
+                    triggered => { root.select-interface(iface.name); }
+                }
+            }
+        }
+    }
+}
