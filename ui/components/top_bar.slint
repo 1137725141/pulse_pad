@@ -5,6 +5,7 @@ export component TopBar inherits Rectangle {
     in property <bool> editing;
     in property <bool> pinned;
     in property <bool> settings;
+    in property <bool> update-available;
     callback page(bool); callback pin(); callback open-settings(); callback edit(); callback close();
     height: 38px;
     // The native drag gesture owns only the gap between the two control groups.
@@ -37,7 +38,10 @@ export component TopBar inherits Rectangle {
         if !root.pad && !root.settings: Action { width: 28px; selected: root.editing; use-icon: true; icon: @image-url("../assets/edit.png");
             description: "编辑模式"; triggered => { root.edit(); } }
         Action { width: 26px; selected: root.settings; use-icon: true; icon: @image-url("../assets/settings.png");
-            description: "设置"; triggered => { root.open-settings(); } }
+            description: "设置"; triggered => { root.open-settings(); }
+            if root.update-available: Rectangle { x: 18px; y: 3px; width: 5px; height: 5px;
+                border-radius: 3px; background: Theme.cpu; }
+        }
         Action { width: 26px; label: "×"; type-size: 14px; description: "关闭"; triggered => { root.close(); } }
     }
 }

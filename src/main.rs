@@ -1,8 +1,11 @@
 mod collectors;
 mod config;
+mod desktop;
 mod memo;
 mod monitor;
 mod renderer;
+mod repository;
+mod update;
 
 use collectors::{Detail, Workers};
 use config::{Config, CARDS};
@@ -18,6 +21,12 @@ use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
+enum UpdateReply {
+    Checked(Option<String>),
+    Downloaded(tempfile::NamedTempFile, PathBuf),
+}
+type UpdateResult = (String, Result<UpdateReply, String>);
+
 struct Session {
     ui: slint::Weak<App>,
     dir: PathBuf,
@@ -26,9 +35,15 @@ struct Session {
     monitor: RefCell<Monitor>,
     cards: Rc<VecModel<CardSlot>>,
     readings: Rc<VecModel<CardData>>,
+    values: Rc<VecModel<CardValues>>,
     charts: Rc<VecModel<slint::Image>>,
-    rows: Rc<VecModel<DetailRow>>,
+    detail_labels: Rc<VecModel<slint::SharedString>>,
+    detail_values: Rc<VecModel<slint::SharedString>>,
     workers: Workers,
+    cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
+    update_tag: RefCell<Option<String>>,
+    update_tx: std::sync::mpsc::Sender<UpdateResult>,
+    update_rx: std::sync::mpsc::Receiver<UpdateResult>,
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
     busy: Cell<bool>,
     occluded: Cell<bool>,
@@ -59,6 +74,7 @@ impl Session {
         let workers = Workers::new(move || {
             let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_worker_ready());
         })?;
+        let (update_tx, update_rx) = std::sync::mpsc::channel();
         Ok(Rc::new(Self {
             ui: ui.as_weak(),
             dir,
@@ -67,9 +83,15 @@ impl Session {
             monitor: RefCell::new(Monitor::new(ui)),
             cards: Default::default(),
             readings: Default::default(),
+            values: Default::default(),
             charts: Default::default(),
-            rows: Default::default(),
+            detail_labels: Default::default(),
+            detail_values: Default::default(),
             workers,
+            cpu_cache: Default::default(),
+            update_tag: Default::default(),
+            update_tx,
+            update_rx,
             disk_cache: Default::default(),
             busy: Cell::new(false),
             paused: Cell::new(false),
@@ -89,6 +111,7 @@ impl Session {
         // invalidate the small plot without invalidating the card layout.
         for (i, reading) in monitor.cards.iter().enumerate() {
             update_row(&self.readings, i, reading.clone());
+            update_row(&self.values, i, monitor.values[i].clone());
             let chart = &monitor.charts[i];
             // Slint 1.12 compares two empty images as unequal.
             if chart.size().width != 0
@@ -140,10 +163,14 @@ impl Session {
     fn update_rows(&self, rows: Vec<DetailRow>) {
         let len = rows.len();
         for (i, row) in rows.into_iter().enumerate() {
-            update_row(&self.rows, i, row);
+            update_row(&self.detail_labels, i, row.label);
+            update_row(&self.detail_values, i, row.value);
         }
-        while self.rows.row_count() > len {
-            self.rows.remove(self.rows.row_count() - 1);
+        while self.detail_labels.row_count() > len {
+            self.detail_labels
+                .remove(self.detail_labels.row_count() - 1);
+            self.detail_values
+                .remove(self.detail_values.row_count() - 1);
         }
     }
 
@@ -174,6 +201,7 @@ impl Session {
 
     fn reset_drawer(&self, ui: &App) {
         self.cancel(ui);
+        self.cpu_cache.take();
         ui.set_drawer_key("".into());
         self.update_rows(Vec::new());
         ui.set_detail_status("".into());
@@ -195,7 +223,7 @@ impl Session {
         };
         if kind == Detail::Storage {
             if let Some(cache) = self.disk_cache.borrow().as_ref() {
-                if ui.get_rows().row_count() == 0 {
+                if ui.get_detail_labels().row_count() == 0 {
                     ui.set_detail_status(if cache.is_empty() {
                         "无可读目录".into()
                     } else {
@@ -207,7 +235,10 @@ impl Session {
             }
             ui.set_detail_status("正在统计根目录…".into());
         }
-        if self.workers.request(kind) {
+        if self
+            .workers
+            .request(kind, self.cfg.borrow().group_processes_by_app)
+        {
             self.busy.set(true);
             ui.set_loading(kind == Detail::Storage);
         }
@@ -227,7 +258,15 @@ impl Session {
                 ui.set_detail_status("无法读取".into());
                 continue;
             };
-            let rows = monitor::format_rows(reply.detail, rows);
+            let mut rows = monitor::format_rows(reply.detail, rows);
+            if reply.detail == Detail::Cpu {
+                let individual = monitor::format_rows(Detail::Cpu, reply.individual);
+                self.cpu_cache
+                    .replace(Some((rows.clone(), individual.clone())));
+                if !ui.get_grouped() {
+                    rows = individual;
+                }
+            }
             if reply.detail == Detail::Storage {
                 self.disk_cache.replace(Some(rows.clone()));
             }
@@ -381,6 +420,9 @@ impl Session {
         self.reset_drawer(ui);
         ui.set_editing(false);
         ui.set_settings(entering);
+        if entering {
+            ui.set_autostart(self.autostart_path().is_file());
+        }
         self.render_tasks(ui);
         self.start_clock(ui);
     }
@@ -411,6 +453,10 @@ impl Session {
         let value = f64::from((value.clamp(0.50, 1.) * 100.).round()) / 100.;
         self.cfg.borrow_mut().window_opacity = value;
         ui.global::<Theme>().set_panel_opacity(value as f32);
+        self.schedule_config_save();
+    }
+
+    fn schedule_config_save(self: &Rc<Self>) {
         self.config_dirty.set(true);
         let weak = Rc::downgrade(self);
         self.config_saver.start(
@@ -444,6 +490,123 @@ impl Session {
         self.schedule_save(ui);
     }
 
+    fn group(&self, ui: &App, grouped: bool) {
+        if ui.get_grouped() == grouped {
+            return;
+        }
+        ui.set_grouped(grouped);
+        self.cfg.borrow_mut().group_processes_by_app = grouped;
+        self.save_config(ui);
+        match ui.get_drawer_key().as_str() {
+            "cpu" => {
+                if let Some((apps, individual)) = self.cpu_cache.borrow().as_ref() {
+                    self.update_rows(if grouped { apps } else { individual }.clone());
+                }
+            }
+            "memory" => {
+                self.cancel(ui);
+                self.update_rows(Vec::new());
+                ui.set_detail_status("正在采样…".into());
+                self.request(ui);
+            }
+            _ => {}
+        }
+    }
+
+    fn autostart_path(&self) -> PathBuf {
+        self.dir
+            .with_file_name("autostart")
+            .join("pulse_pad.desktop")
+    }
+
+    fn start_update(&self, ui: &App, install: bool) {
+        if ui.get_updating() {
+            return;
+        }
+        let repo = self.cfg.borrow().github_repo.trim().to_owned();
+        if repository::slug(&repo).is_none() {
+            ui.set_update_status("请填写 GitHub 的 owner/repo".into());
+            return;
+        }
+        let tag = if install {
+            let Some(tag) = self.update_tag.borrow().clone() else {
+                return;
+            };
+            Some(tag)
+        } else {
+            None
+        };
+        ui.set_updating(true);
+        ui.set_update_status(
+            if install {
+                "正在下载并校验…"
+            } else {
+                "正在检查…"
+            }
+            .into(),
+        );
+        let weak = ui.as_weak();
+        let tx = self.update_tx.clone();
+        let job = std::thread::Builder::new()
+            .name("pulse-update".into())
+            .spawn(move || {
+                let result = if let Some(tag) = tag {
+                    std::env::current_exe()
+                        .map_err(|e| e.to_string())
+                        .and_then(|exe| {
+                            update::download(&repo, &tag, &exe)
+                                .map(|tmp| UpdateReply::Downloaded(tmp, exe))
+                        })
+                } else {
+                    update::check(&repo).map(UpdateReply::Checked)
+                };
+                if tx.send((repo, result)).is_ok() {
+                    let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_update_ready());
+                }
+            });
+        if let Err(e) = job {
+            ui.set_updating(false);
+            ui.set_update_status(format!("无法启动更新任务 ({e})").into());
+        }
+    }
+
+    fn finish_update(&self, ui: &App) {
+        let Ok((repo, result)) = self.update_rx.try_recv() else {
+            return;
+        };
+        ui.set_updating(false);
+        if repo != self.cfg.borrow().github_repo.trim() {
+            return;
+        }
+        match result {
+            Ok(UpdateReply::Checked(tag)) => {
+                let status = tag
+                    .as_ref()
+                    .map(|t| format!("发现新版本 {t}"))
+                    .unwrap_or_else(|| "已是最新版本".into());
+                ui.set_update_available(tag.is_some());
+                self.update_tag.replace(tag);
+                ui.set_update_status(status.into());
+            }
+            Ok(UpdateReply::Downloaded(tmp, exe)) => {
+                // Save both snapshots, including edits made during the download.
+                self.config_dirty.set(true);
+                self.dirty.set(true);
+                if !self.flush(ui) {
+                    ui.set_update_status("保存数据失败，更新已中止".into());
+                    return;
+                }
+                match update::replace_and_restart(tmp, &exe) {
+                    Ok(()) => {
+                        let _ = slint::quit_event_loop();
+                    }
+                    Err(e) => ui.set_update_status(e.into()),
+                }
+            }
+            Err(e) => ui.set_update_status(e.into()),
+        }
+    }
+
     fn connect(self: &Rc<Self>, ui: &App) {
         // Each callback only holds a weak reference to the session. A closed
         // window can consequently release its timers, models and worker queues.
@@ -462,6 +625,45 @@ impl Session {
             if let Some(ui) = window.upgrade() {
                 ui.window().set_size(slint::LogicalSize::new(320., height));
             }
+        });
+        bind!(on_grouping, |s, w, value| {
+            s.group(&w, value);
+        });
+        bind!(on_repo_change, |s, w, text| {
+            s.cfg.borrow_mut().github_repo = text.to_string();
+            w.set_github_repo(text);
+            s.update_tag.take();
+            w.set_update_available(false);
+            w.set_update_status("".into());
+            s.schedule_config_save();
+        });
+        bind!(on_toggle_auto_check, |s, w| {
+            let enabled = !w.get_auto_check();
+            w.set_auto_check(enabled);
+            s.cfg.borrow_mut().auto_check_updates = enabled;
+            s.save_config(&w);
+        });
+        bind!(on_check_updates, |s, w| {
+            s.start_update(&w, false);
+        });
+        bind!(on_install_update, |s, w| {
+            s.start_update(&w, true);
+        });
+        bind!(on_update_ready, |s, w| {
+            s.finish_update(&w);
+        });
+        bind!(on_toggle_autostart, |s, w| {
+            let file = s.autostart_path();
+            let result = std::env::current_exe()
+                .and_then(|exe| desktop::set_autostart(&file, !w.get_autostart(), &exe));
+            w.set_autostart(file.is_file());
+            w.set_desktop_status(
+                result
+                    .err()
+                    .map(|e| format!("自启设置失败 ({e})"))
+                    .unwrap_or_default()
+                    .into(),
+            );
         });
         bind!(on_page, |s, w, pad| {
             s.page(&w, pad);
@@ -683,14 +885,29 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
     ui.set_interval(cfg.refresh_seconds as i32);
     ui.set_selected_interface(cfg.network.selected.as_deref().unwrap_or("").into());
     ui.set_frameless(cfg.frameless);
+    ui.set_grouped(cfg.group_processes_by_app);
+    ui.set_github_repo(cfg.github_repo.as_str().into());
+    ui.set_update_status(
+        if cfg.github_repo.is_empty() {
+            "请填写 GitHub 的 owner/repo"
+        } else {
+            ""
+        }
+        .into(),
+    );
+    ui.set_auto_check(cfg.auto_check_updates);
+    ui.set_version(format!("v{}", update::VERSION).into());
     ui.set_scratch(memo.scratch.as_str().into());
     ui.set_status("已保存".into());
     let s = Session::new(ui, dir, cfg, memo)?;
+    ui.set_autostart(s.autostart_path().is_file());
     s.connect(ui);
     ui.set_readings(s.readings.clone().into());
+    ui.set_values(s.values.clone().into());
     ui.set_charts(s.charts.clone().into());
     ui.set_cards(s.cards.clone().into());
-    ui.set_rows(s.rows.clone().into());
+    ui.set_detail_labels(s.detail_labels.clone().into());
+    ui.set_detail_values(s.detail_values.clone().into());
     s.render_tasks(ui);
     s.render_cards(ui);
     if !s.dir.join("config.toml").exists() {
@@ -700,15 +917,32 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--desktop-entry")) {
+        let path = args
+            .next()
+            .ok_or("--desktop-entry requires an absolute executable path")?;
+        print!("{}", desktop::entry(Path::new(&path))?);
+        return Ok(());
+    }
+    let term = desktop::block_termination()?;
     let dir = config::directory()?;
     let (cfg, memo) = load(&dir)?;
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
+        .with_winit_window_attributes_hook(|attrs| {
+            use winit::platform::{
+                wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11,
+            };
+            let attrs = WindowAttributesExtWayland::with_name(attrs, "pulse_pad", "pulse_pad");
+            WindowAttributesExtX11::with_name(attrs, "pulse_pad", "pulse_pad")
+        })
         .select()?;
     let ui = App::new()?;
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, cfg, memo)?;
+    desktop::watch_termination(term, ui.as_weak())?;
     ui.show()?;
     Session::apply_pin(&ui);
     let weak = ui.as_weak();
@@ -718,6 +952,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     s.start_clock(&ui);
+    if ui.get_auto_check() && !ui.get_github_repo().is_empty() {
+        s.start_update(&ui, false);
+    }
     slint::run_event_loop()?;
     s.cancel(&ui);
     if !s.flush(&ui) {

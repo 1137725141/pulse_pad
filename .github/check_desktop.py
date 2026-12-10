@@ -75,7 +75,7 @@ def verify(binary, temp):
     config = temp / "pulse_pad"
     config.mkdir()
     settings, notes = config / "config.toml", config / "memos.json"
-    settings.write_text('[network.aliases]\nlo = "本地回环"\n')
+    settings.write_text('auto_check_updates = false\n[network.aliases]\nlo = "本地回环"\n')
     notes.write_text(json.dumps({"tasks": [], "scratch": "桥梁温度\n"}, ensure_ascii=False))
     env = dict(os.environ, XDG_CONFIG_HOME=str(temp), WINIT_X11_SCALE_FACTOR="1")
     env.pop("WAYLAND_DISPLAY", None)
@@ -85,6 +85,7 @@ def verify(binary, temp):
     def window(app):
         win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid", app.pid, "--name", "^PulsePad$").splitlines()[0]
         output("xdotool", "windowactivate", "--sync", win)
+        assert '"pulse_pad", "pulse_pad"' in output("xprop", "-id", win, "WM_CLASS")
         return win
 
     def geometry():
@@ -169,6 +170,29 @@ def verify(binary, temp):
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
         click(150, 345)
         wait_for(lambda: "selected = " not in settings.read_text(), "automatic interface selection failed")
+        # Scroll the outer settings view, clear of the nested interface list.
+        output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
+        time.sleep(.3)
+        autostart = temp / "autostart" / "pulse_pad.desktop"
+        click(281, 231)
+        wait_for(autostart.exists, "autostart toggle failed")
+        assert 'StartupWMClass=pulse_pad' in autostart.read_text()
+        click(281, 231)
+        wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
+        click(281, 295)
+        setting("auto_check_updates", "true")
+        click(281, 295)
+        setting("auto_check_updates", "false")
+        click(105, 326)
+        key("ctrl+a")
+        entered("invalid-repository")
+        setting("github_repo", '"invalid-repository"')
+        def status_pixels():
+            pixel = capture(win)
+            return tuple(pixel(x, y) for y in range(343, 364) for x in range(23, 216))
+        before_check = status_pixels()
+        click(61, 378)
+        wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
         height(348)
         assert alpha(win, 151, 50) < initial_card - 20
@@ -177,6 +201,11 @@ def verify(binary, temp):
             click(297, y - 17)
             height(470)
             observe(2.3)
+            if y in (76, 152):
+                click(278, y + 44)
+                setting("group_processes_by_app", "false")
+                click(233, y + 44)
+                setting("group_processes_by_app", "true")
             if y == 228:
                 click(275, 278)
                 observe(0.3)
@@ -259,6 +288,16 @@ def verify(binary, temp):
         key("ctrl+w")
         assert app.wait(timeout=5) == 0
         assert read_memo()["scratch"] == "桥梁温度\nnotes. restored"
+    with process([binary], env=env) as app:
+        win = window(app)
+        key("ctrl+2")
+        height(391)
+        click(65, 304)
+        key("ctrl+End")
+        entered("!")
+        app.terminate()
+        assert app.wait(timeout=5) == 0
+        assert read_memo()["scratch"].endswith(" restored!")
     print(f"Peak VmRSS {peak_rss / 1e6:.2f} MB; kernel VmHWM {peak_hwm / 1e6:.2f} MB")
     assert max(peak_rss, peak_hwm) < 50_000_000
 

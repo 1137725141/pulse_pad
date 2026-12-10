@@ -1,16 +1,20 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, CardSlot, CardData, DetailRow, InterfaceRow, Action } from "../theme.slint";
+import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, Action } from "../theme.slint";
 
 
 export component MetricCard inherits Rectangle {
     in property <CardSlot> slot;
     in property <CardData> data;
+    in property <CardValues> values;
     in property <image> chart;
     in property <bool> expanded;
     in property <bool> editing;
+    in property <bool> grouped;
+    callback grouping(bool);
     in property <bool> first;
     in property <bool> last;
-    in property <[DetailRow]> rows;
+    in property <[string]> detail-labels;
+    in property <[string]> detail-values;
     in property <[InterfaceRow]> interfaces;
     in property <string> detail-status;
     in property <bool> loading;
@@ -19,13 +23,13 @@ export component MetricCard inherits Rectangle {
     callback activate(); callback toggle(); callback shift(int);
     callback refresh(); callback interface-toggle(string);
     height: root.natural-height;
-    clip: true; border-radius: 12px;
+    border-radius: 12px;
     background: hit.pressed ? Theme.edge : root.expanded ? Theme.open : hit.has-hover ? Theme.hover : Theme.card;
     border-width: 1px; border-color: root.expanded ? Theme.edge : transparent;
 
     property <bool> net: root.slot.key == "network";
     property <bool> disk: root.slot.key == "storage";
-    Image { x: 9px; y: 13px; width: 80px; height: 42px; source: root.chart; }
+    Image { x: 9px; y: 55px - self.height; width: 80px; height: root.chart.height * 1px; source: root.chart; }
     if root.disk: Text {
         x: 9px; y: 13px; width: 80px; height: 42px; text: root.data.gauge-label;
         font-family: Theme.numbers; font-size: 10px; color: Theme.text;
@@ -55,20 +59,20 @@ export component MetricCard inherits Rectangle {
         x: 99px; y: 28px; width: parent.width - 110px; height: 30px;
         value := Text {
             x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
-            height: parent.height; text: root.data.primary; font-family: Theme.numbers;
-            font-size: root.data.primary.character-count > 17 ? 15px : 18px;
+            height: parent.height; text: root.values.primary; font-family: Theme.numbers;
+            font-size: root.values.primary.character-count > 17 ? 15px : 18px;
             color: Theme.text; vertical-alignment: center;
         }
         extra := Text {
             x: root.disk ? value.width + 5px : parent.width - self.preferred-width;
             y: 3px; height: parent.height - 3px; text: root.disk ? "可用" :
-                root.slot.key == "cpu" ? "峰值 " + root.data.secondary : root.data.secondary;
+                root.slot.key == "cpu" ? "峰值 " + root.values.secondary : root.values.secondary;
             color: Theme.label; font-size: 11px; vertical-alignment: center;
         }
     }
     if root.net: HorizontalLayout {
         x: 99px; y: 28px; height: 30px; width: parent.width - 108px; spacing: 4px;
-        for rate[i] in [root.data.primary, root.data.secondary]: Text {
+        for rate[i] in [root.values.primary, root.values.secondary]: Text {
             horizontal-stretch: 1; min-width: 0px;
             text: rate; font-family: Theme.numbers; font-size: rate.character-count > 11 ? 11px : 13px;
             color: i == 0 ? Theme.upload : Theme.download; vertical-alignment: center;
@@ -108,8 +112,17 @@ export component MetricCard inherits Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: Theme.drawer-height - 1px;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
         Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
-                root.slot.key == "network" ? "网络详情" : "进程  /  TOP 5";
-            font-size: 11px; color: Theme.label; }
+                root.slot.key == "network" ? "网络详情" : root.grouped ? "应用  /  TOP 5" : "进程  /  TOP 5";
+            font-size: 11px; font-family: Theme.notes-font; color: Theme.label; }
+        if root.slot.key == "cpu" || root.slot.key == "memory": Rectangle {
+            x: parent.width - 88px; y: 2px; width: 88px; height: 19px; border-radius: 9px;
+            background: Theme.field;
+            for label[i] in ["按应用", "进程"]: Action {
+                x: i * 46px; width: i == 0 ? 46px : 42px; height: 19px;
+                family: Theme.notes-font; label: label; type-size: 10px; selected: root.grouped == (i == 0);
+                triggered => { root.grouping(i == 0); }
+            }
+        }
         if root.slot.key == "storage": Action {
             x: parent.width - 48px; y: 3px; width: 48px; height: 19px;
             label: "刷新"; type-size: 11px; available: !root.loading; triggered => { root.refresh(); }
@@ -121,14 +134,15 @@ export component MetricCard inherits Rectangle {
         if root.detail-status != "": Text {
             x: 4px; y: 48px; text: root.detail-status; font-family: Theme.notes-font; color: Theme.label; font-size: 12px;
         }
-        if root.detail-status == "": VerticalLayout {
-            x: 0px; y: 23px; width: parent.width; height: 90px; alignment: start;
-            for row in root.rows: Rectangle {
-                height: 18px;
-                Text { x: 0px; width: parent.width - 86px; text: row.label;
-                    font-family: Theme.notes-font; color: Theme.text; font-size: 11px; overflow: elide; }
-                Text { width: parent.width; horizontal-alignment: right; text: row.value;
-                    color: root.data.accent; font-size: 11px; font-family: Theme.numbers; }
+        if root.detail-status == "": Rectangle {
+            x: 0px; y: 23px; width: parent.width; height: 90px;
+            for label[i] in root.detail-labels: Text {
+                x: 0px; y: i * 18px; width: parent.width - 76px; height: 18px; text: label;
+                font-family: Theme.notes-font; color: Theme.text; font-size: 11px; overflow: elide;
+            }
+            for value[i] in root.detail-values: Text {
+                x: parent.width - 64px; y: i * 18px; width: 64px; height: 18px; text: value;
+                horizontal-alignment: right; color: root.data.accent; font-size: 11px; font-family: Theme.numbers;
             }
         }
     }

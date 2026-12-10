@@ -1,13 +1,13 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
-import { Theme, CardSlot, CardData, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
+import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, CardSlot, CardData, DetailRow, InterfaceRow, TaskRow }
+export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow }
 
 export component App inherits Window {
     in-out property <bool> pad;
@@ -21,8 +21,10 @@ export component App inherits Window {
     in property <int> interval: 1;
     in property <[CardSlot]> cards;
     in property <[CardData]> readings;
+    in property <[CardValues]> values;
     in property <[image]> charts;
-    in property <[DetailRow]> rows;
+    in property <[string]> detail-labels;
+    in property <[string]> detail-values;
     in property <[InterfaceRow]> interfaces;
     in property <[TaskRow]> tasks;
     in property <string> drawer-key;
@@ -32,12 +34,24 @@ export component App inherits Window {
     in property <bool> config-error;
     in-out property <string> scratch;
     in-out property <string> draft;
+    in property <bool> autostart;
+    in property <string> desktop-status;
+    in property <bool> auto-check;
+    in property <string> github-repo;
+    in property <string> version;
+    in property <string> update-status;
+    in property <bool> updating;
+    in property <bool> update-available;
+    callback toggle-autostart(); callback toggle-auto-check(); callback repo-change(string);
+    callback check-updates(); callback install-update();
+    in property <bool> grouped;
+    callback grouping(bool);
     callback page(bool); callback edit(); callback pin(); callback frequency(int); callback open-settings(); callback opacity-change(float); callback select-interface(string); callback close-app();
     callback activate(string); callback toggle(string); callback shift(string, int);
     callback refresh(); callback interface-toggle(string);
     callback add(string); callback task-action(int, string); callback clear-done();
     callback changed-text(string); callback rename-task(int, string);
-    callback worker-ready();
+    callback worker-ready(); callback update-ready();
     callback resize-frame(float);
 
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
@@ -80,7 +94,7 @@ export component App inherits Window {
             Rectangle { border-radius: 16px; border-width: 1px; border-color: Theme.frame; }
         }
         toolbar := TopBar {
-            x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; pinned: root.pinned; editing: root.editing;
+            x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned; editing: root.editing;
             page(p) => { root.page(p); } edit => { root.edit(); } pin => { root.pin(); }
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
@@ -91,7 +105,8 @@ export component App inherits Window {
         }
         if !root.pad && !root.settings: MonitorPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
-            cards: root.cards; readings: root.readings; charts: root.charts; rows: root.rows; interfaces: root.interfaces;
+            cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values; interfaces: root.interfaces;
+            grouped: root.grouped; grouping(g) => {root.grouping(g);}
             active: root.drawer-key; editing: root.editing; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); } toggle(k) => { root.toggle(k); } shift(k, d) => { root.shift(k, d); }
             refresh => { root.refresh(); } interface-toggle(n) => { root.interface-toggle(n); }
@@ -107,6 +122,12 @@ export component App inherits Window {
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
             pinned: root.pinned; interval: root.interval; cards: root.cards;
             interfaces: root.interfaces; selected-interface: root.selected-interface;
+            autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;
+            github-repo: root.github-repo; version: root.version; update-status: root.update-status;
+            updating: root.updating; update-available: root.update-available;
+            toggle-autostart => { root.toggle-autostart(); } toggle-auto-check => { root.toggle-auto-check(); }
+            repo-change(s) => { root.repo-change(s); }
+            check-updates => { root.check-updates(); } install-update => { root.install-update(); }
             back => { root.open-settings(); } pin => { root.pin(); }
             frequency(s) => { root.frequency(s); } opacity-change(v) => { root.opacity-change(v); }
             toggle(key) => { root.toggle(key); } select-interface(name) => { root.select-interface(name); }

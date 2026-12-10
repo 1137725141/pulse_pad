@@ -34,7 +34,8 @@ impl Desktop {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = dir.join("pulse_pad");
+        std::fs::create_dir_all(&dir).unwrap();
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         let time = Rc::new(Cell::new(Duration::ZERO));
         platform::set_platform(Box::new(TestPlatform {
@@ -84,7 +85,7 @@ impl Desktop {
 impl Drop for Desktop {
     fn drop(&mut self) {
         self.session.cancel(&self.ui);
-        std::fs::remove_dir_all(&self.dir).unwrap();
+        std::fs::remove_dir_all(self.dir.parent().unwrap()).unwrap();
     }
 }
 
@@ -178,8 +179,8 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert!(d.config().network.visible("lo"));
     d.ui.invoke_open_settings();
     d.ui.invoke_activate("network".into());
-    assert_eq!(d.ui.get_rows().row_data(0).unwrap().value, "lo");
-    assert_eq!(d.ui.get_rows().row_data(2).unwrap().label, "累计下载");
+    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "lo");
+    assert_eq!(d.ui.get_detail_labels().row_data(2).unwrap(), "累计下载");
     d.ui.invoke_opacity_change(0.50);
     d.ui.invoke_close_app();
     assert_eq!(d.config().window_opacity, 0.50);
@@ -227,7 +228,7 @@ fn storage_refresh_discards_cache_and_collapse_cancels_work() {
         value: "1 GiB".into(),
     }]));
     d.ui.invoke_activate("storage".into());
-    assert_eq!(d.ui.get_rows().row_data(0).unwrap().label, "/cached");
+    assert_eq!(d.ui.get_detail_labels().row_data(0).unwrap(), "/cached");
     d.advance(200);
     d.click(275., 278.);
     assert!(d.session.disk_cache.borrow().is_none());
@@ -237,7 +238,7 @@ fn storage_refresh_discards_cache_and_collapse_cancels_work() {
     assert!(d.session.workers.current() > generation);
     assert!(!d.ui.get_loading());
     d.ui.invoke_worker_ready();
-    assert_eq!(d.ui.get_rows().row_count(), 0);
+    assert_eq!(d.ui.get_detail_labels().row_count(), 0);
 }
 
 #[test]
@@ -260,4 +261,49 @@ fn charts_pause_off_monitor_and_disk_image_survives_summary_ticks() {
     d.ui.invoke_page(true);
     d.session.tick(&d.ui);
     assert_eq!(images(), snapshot);
+}
+
+#[test]
+fn grouping_autostart_repository_and_update_state() {
+    let d = Desktop::new();
+    assert!(d.ui.get_grouped());
+    d.click(145., 72.);
+    d.click(277., 121.);
+    assert!(!d.ui.get_grouped() && !d.config().group_processes_by_app);
+    d.click(231., 121.);
+    assert!(d.config().group_processes_by_app);
+    d.ui.invoke_open_settings();
+    let file = d.session.autostart_path();
+    d.ui.invoke_toggle_autostart();
+    assert!(d.ui.get_autostart() && file.exists());
+    d.ui.invoke_toggle_autostart();
+    assert!(!file.exists());
+    d.ui.invoke_repo_change("bad repo".into());
+    d.ui.invoke_check_updates();
+    assert!(!d.ui.get_updating() && d.ui.get_update_status().contains("owner/repo"));
+    d.ui.invoke_repo_change("owner/repo".into());
+    d.advance(200);
+    assert_eq!(d.config().github_repo, "owner/repo");
+    d.ui.invoke_toggle_auto_check();
+    assert!(!d.config().auto_check_updates);
+    d.session
+        .update_tx
+        .send((
+            "owner/repo".into(),
+            Ok(UpdateReply::Checked(Some("v2.0.0".into()))),
+        ))
+        .unwrap();
+    d.ui.invoke_update_ready();
+    assert!(d.ui.get_update_available());
+    d.ui.invoke_repo_change("owner/other".into());
+    assert!(!d.ui.get_update_available());
+    d.session
+        .update_tx
+        .send((
+            "owner/repo".into(),
+            Ok(UpdateReply::Checked(Some("v9.0.0".into()))),
+        ))
+        .unwrap();
+    d.ui.invoke_update_ready();
+    assert!(!d.ui.get_update_available());
 }

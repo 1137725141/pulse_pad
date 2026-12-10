@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>PulsePad</title>
+  <defs>
+    <linearGradient id="glass" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#262f40"/><stop offset="1" stop-color="#0e111a"/>
+    </linearGradient>
+    <linearGradient id="wave">
+      <stop stop-color="#52d8c3"/><stop offset=".55" stop-color="#71c9ff"/><stop offset="1" stop-color="#a79cff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="29" fill="url(#glass)" stroke="#515d71" stroke-width="2"/>
+  <path d="M31 16Q34 14 43 14H88" stroke="#fff" stroke-opacity=".16" stroke-linecap="round" fill="none"/>
+  <path d="M19 69H108" stroke="#92b3d6" stroke-opacity=".12"/>
+  <path d="M22 69H41L49 57 58 88 70 37 79 69H104" fill="none" stroke="url(#wave)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="104" cy="69" r="3" fill="#d5c9ff"/>
+</svg>

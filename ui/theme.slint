@@ -31,9 +31,10 @@ export global Theme {
 
 export struct CardSlot { key: string, index: int, shown: bool }
 export struct CardData {
-    title: string, primary: string, secondary: string, badge: string,
+    title: string, badge: string,
     accent: color, gauge-label: string,
 }
+export struct CardValues { primary: string, secondary: string }
 export struct DetailRow { label: string, value: string }
 export struct InterfaceRow { name: string, label: string, shown: bool }
 export struct TaskRow { index-key: int, title: string, done: bool, starred: bool }
@@ -70,12 +71,13 @@ export component Action inherits Rectangle {
 
 
 export component Toggle inherits Rectangle {
+    in property <string> family: Theme.ui-font;
     in property <bool> checked;
     in property <string> label;
     callback triggered();
     accessible-role: checkbox; accessible-checked: root.checked; accessible-label: root.label;
     accessible-action-default => { root.triggered(); }
-    Text { x: 0px; width: parent.width - 42px; height: parent.height; text: root.label;
+    Text { x: 0px; width: parent.width - 42px; height: parent.height; text: root.label; font-family: root.family;
         color: Theme.text; font-size: 12px; vertical-alignment: center; }
     Rectangle {
         x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
