@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PulsePad
+Comment=System monitor and scratchpad
+Comment[zh_CN]=桌面系统监控与速记
+Exec=@EXEC@
+Icon=pulse_pad
+Terminal=false
+StartupNotify=false
+StartupWMClass=pulse_pad
+Categories=System;Monitor;Utility;

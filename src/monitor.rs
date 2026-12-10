@@ -4,8 +4,11 @@ use crate::collectors::{
     network, storage, Detail,
 };
 use crate::config::Config;
-use crate::renderer::{gauge, sparkline::History};
-use crate::{App, CardData, DetailRow, InterfaceRow, Theme};
+use crate::renderer::{
+    gauge,
+    sparkline::{History, Plot},
+};
+use crate::{App, CardData, CardValues, DetailRow, InterfaceRow, Theme};
 use slint::{Color, ComponentHandle};
 use std::collections::HashMap;
 use std::fs;
@@ -18,10 +21,12 @@ pub struct Monitor {
     net: network::Network,
     last_disk: Option<Instant>,
     history: [History; 2],
+    plots: [Plot; 3],
     interfaces: InterfaceTraces,
     last_gauge: Option<(u8, Color)>,
     rates: Vec<network::Rate>,
     pub cards: [CardData; 4],
+    pub values: [CardValues; 4],
     pub charts: [slint::Image; 4],
 }
 
@@ -129,16 +134,20 @@ impl Monitor {
         .map(|(title, accent)| CardData {
             title: title.into(),
             accent,
-            primary: "--".into(),
             ..Default::default()
         });
         Self {
             cards,
+            values: std::array::from_fn(|_| CardValues {
+                primary: "--".into(),
+                ..Default::default()
+            }),
             charts: Default::default(),
             cpu: Default::default(),
             net: Default::default(),
             rates: Vec::new(),
             history: Default::default(),
+            plots: Default::default(),
             sensors: cpu::temperature_paths(Path::new("/sys/class/hwmon")),
             last_disk: None,
             interfaces: Default::default(),
@@ -158,6 +167,7 @@ impl Monitor {
         let theme = ui.global::<Theme>();
         if show("cpu") {
             let c = &mut self.cards[0];
+            let values = &mut self.values[0];
             let stat = fs::read_to_string("/proc/stat").unwrap_or_default();
             let (total, peak) = self.cpu.update(&stat);
             let temp = cpu::temperature(&self.sensors);
@@ -169,7 +179,7 @@ impl Monitor {
                 heat > 80.,
                 heat > 90.,
             );
-            c.primary = total
+            values.primary = total
                 .map(|p| format!("{p:.1}%"))
                 .unwrap_or_else(|| "--".into())
                 .into();
@@ -180,33 +190,34 @@ impl Monitor {
                 .map(|t| format!("{t:.0}"))
                 .unwrap_or_else(|| "--".into());
             c.badge = temp.into();
-            c.secondary = peak.into();
+            values.secondary = peak.into();
             if let Some(p) = total {
                 self.history[0].push(now, p);
-                self.history[0].percent(&mut self.charts[0], now, c.accent);
+                self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent);
             } else {
                 self.charts[0] = Default::default();
             }
         }
         if show("memory") {
             let c = &mut self.cards[1];
+            let values = &mut self.values[1];
             if let Some(m) = fs::read_to_string("/proc/meminfo")
                 .ok()
                 .and_then(|s| Memory::parse(&s))
             {
-                c.primary = format!(
+                values.primary = format!(
                     "{:.1} / {:.1} GiB",
                     m.used as f64 / GIB,
                     m.total as f64 / GIB
                 )
                 .into();
-                c.secondary = format!("{:.0}%", m.percent()).into();
+                values.secondary = format!("{:.0}%", m.percent()).into();
                 c.badge = if m.warn() { "SWAP" } else { "" }.into();
                 self.history[1].push(now, m.percent());
-                self.history[1].percent(&mut self.charts[1], now, c.accent);
+                self.plots[1].percent(&self.history[1], &mut self.charts[1], now, c.accent);
             } else {
-                c.primary = "--".into();
-                c.secondary = Default::default();
+                values.primary = "--".into();
+                values.secondary = Default::default();
                 c.badge = Default::default();
             }
         }
@@ -217,8 +228,9 @@ impl Monitor {
         {
             self.last_disk = Some(now);
             let c = &mut self.cards[2];
+            let values = &mut self.values[2];
             let used = if let Some(s) = storage::capacity() {
-                c.primary = format!("{:.1} GiB", s.available / GIB).into();
+                values.primary = format!("{:.1} GiB", s.available / GIB).into();
                 let percent = s.used_percent.round() as u8;
                 c.gauge_label = format!("{percent}%").into();
                 c.accent = warning(
@@ -230,8 +242,8 @@ impl Monitor {
                 );
                 percent
             } else {
-                c.primary = "--".into();
-                c.secondary = Default::default();
+                values.primary = "--".into();
+                values.secondary = Default::default();
                 c.gauge_label = "--".into();
                 0
             };
@@ -249,11 +261,12 @@ impl Monitor {
                 .iter()
                 .find(|r| Some(&r.name) == self.interfaces.active.as_ref());
             let c = &mut self.cards[3];
+            let values = &mut self.values[3];
             if let Some(r) = picked {
                 c.title = cfg.network.label(&r.name).into();
-                c.primary = format!("↑ {}", network::speed(r.up)).into();
-                c.secondary = format!("↓ {}", network::speed(r.down)).into();
-                History::network(
+                values.primary = format!("↑ {}", network::speed(r.up)).into();
+                values.secondary = format!("↓ {}", network::speed(r.down)).into();
+                self.plots[2].network(
                     &self.interfaces.history[&r.name],
                     &mut self.charts[3],
                     now,
@@ -268,8 +281,8 @@ impl Monitor {
                     .map(|n| format!("{}（离线）", cfg.network.label(n)))
                     .unwrap_or_else(|| "无可见接口".into())
                     .into();
-                c.primary = "↑ --".into();
-                c.secondary = "↓ --".into();
+                values.primary = "↑ --".into();
+                values.secondary = "↓ --".into();
                 self.charts[3] = Default::default();
             }
         } else if !self.interfaces.history.is_empty() {

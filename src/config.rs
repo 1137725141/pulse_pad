@@ -66,6 +66,9 @@ impl Network {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub group_processes_by_app: bool,
+    pub github_repo: String,
+    pub auto_check_updates: bool,
     pub frameless: bool,
     pub window_opacity: f64,
     #[serde(alias = "pinned")]
@@ -79,6 +82,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            group_processes_by_app: true,
+            github_repo: env!("PULSE_PAD_REPO").to_owned(),
+            auto_check_updates: true,
             frameless: true,
             window_opacity: 0.90,
             always_on_top: true,
@@ -92,6 +98,9 @@ impl Default for Config {
 
 impl Config {
     pub fn normalize(&mut self) {
+        if let Some(repo) = crate::repository::from_origin(&self.github_repo) {
+            self.github_repo = repo.to_owned();
+        }
         self.window_opacity = if self.window_opacity.is_finite() {
             self.window_opacity.clamp(0.50, 1.)
         } else {

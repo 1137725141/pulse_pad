@@ -1,9 +1,11 @@
-use std::collections::HashMap;
-use std::ffi::OsStr;
+use super::apps::{self, Usage};
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
+use std::os::unix::fs::{DirEntryExt, FileExt};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Instant;
 
 struct Record<'a> {
@@ -48,56 +50,71 @@ impl<'a> Record<'a> {
 // Keep frequently sampled procfs handles while the drawer is open. A cached
 // proc inode never refers to a new process that later receives the same PID.
 #[derive(Default)]
-struct StatFiles(HashMap<u32, (File, bool)>);
+struct CachedPid {
+    inode: u64,
+    cpu_ticks: Option<(u64, u64)>,
+    file: Option<File>,
+    app: Option<Rc<Cell<Usage>>>,
+    seen: bool,
+}
 
-impl StatFiles {
-    fn read(
-        &mut self,
-        pid: u32,
-        name: &OsStr,
-        path: &mut PathBuf,
-        bytes: &mut [u8],
-        limit: usize,
-    ) -> Option<usize> {
-        if let Some((file, seen)) = self.0.get_mut(&pid) {
+impl CachedPid {
+    fn read(&mut self, dir: &Path, field: &str, bytes: &mut [u8], cache_fd: bool) -> Option<usize> {
+        self.seen = true;
+        if let Some(file) = &self.file {
             if let Ok(n @ 1..) = file.read_at(bytes, 0) {
-                *seen = true;
                 return Some(n);
             }
+            self.app = None;
         }
-        self.0.remove(&pid);
-        path.push(name);
-        path.push("stat");
-        let file = File::open(&*path);
-        path.pop();
-        path.pop();
-        let file = file.ok()?;
+        self.file = None;
+        let file = File::open(dir.join(field)).ok()?;
         let n = file.read_at(bytes, 0).ok()?;
-        if n > 0 && self.0.len() < limit {
-            self.0.insert(pid, (file, true));
+        if cache_fd {
+            self.file = Some(file);
         }
         Some(n)
     }
 }
 
+fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce() -> String) {
+    if top.len() < 5 || value > top.last().unwrap().1 {
+        top.push((label(), value));
+        top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        top.truncate(5);
+    }
+}
+
 #[derive(Default)]
 pub struct Processes {
-    ticks: HashMap<(u32, u64), u64>,
-    next_ticks: HashMap<(u32, u64), u64>,
     time: Option<Instant>,
-    files: StatFiles,
+    files: HashMap<u32, CachedPid>,
+    groups: BTreeMap<String, Rc<Cell<Usage>>>,
+    round: u32,
+    pub individual: Vec<(String, f64)>,
 }
 
 impl Processes {
     pub fn sample(
         &mut self,
         cpu: bool,
+        grouped: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Vec<(String, f64)>> {
+        self.sample_at(Path::new("/proc"), Instant::now(), cpu, grouped, cancelled)
+    }
+
+    fn sample_at(
+        &mut self,
+        root: &Path,
+        now: Instant,
+        cpu: bool,
+        grouped: bool,
         cancelled: impl Fn() -> bool,
     ) -> Option<Vec<(String, f64)>> {
         if cancelled() {
             return None;
         }
-        let now = Instant::now();
         let elapsed = self
             .time
             .map_or(0., |t| now.duration_since(t).as_secs_f64());
@@ -111,15 +128,19 @@ impl Processes {
         if unit <= 0 {
             return None;
         }
-        self.next_ticks.clear();
         // Leave descriptors for the window, persistence and other libraries.
         let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.max(0) as usize / 4;
         let limit = limit.min(512);
         // Only the short prefix through field 24 is needed.
         let mut bytes = [0u8; 4096];
-        let mut path = PathBuf::from("/proc");
+        let mut path = PathBuf::from(root);
         let mut top = Vec::with_capacity(6);
-        for entry in fs::read_dir("/proc").ok()?.flatten() {
+        let memory_group = grouped && !cpu;
+        let field = if memory_group { "statm" } else { "stat" };
+        self.round = self.round.wrapping_add(1);
+        self.individual.clear();
+        let mut descriptors = self.files.values().filter(|p| p.file.is_some()).count();
+        for entry in fs::read_dir(root).ok()?.flatten() {
             if cancelled() {
                 return None;
             }
@@ -127,37 +148,86 @@ impl Processes {
             let Some(pid) = number(name.as_bytes()).and_then(|v| u32::try_from(v).ok()) else {
                 continue;
             };
-            let Some(n) = self.files.read(pid, &name, &mut path, &mut bytes, limit) else {
-                continue;
-            };
-            let Some(stat) = Record::parse(&bytes[..n]) else {
-                continue;
-            };
-            let value = if cpu {
-                let Some((start, ticks)) = stat.cpu() else {
-                    continue;
+            path.push(name);
+            let cached = self.files.entry(pid).or_default();
+            descriptors -= usize::from(cached.file.is_some());
+            if cached.inode != entry.ino() {
+                *cached = CachedPid {
+                    inode: entry.ino(),
+                    ..Default::default()
                 };
-                let key = (pid, start);
-                self.next_ticks.insert(key, ticks);
-                let Some(old) = self.ticks.get(&key).filter(|_| elapsed > 0.) else {
-                    continue;
-                };
-                ticks.saturating_sub(*old) as f64 * 100. / (unit as f64 * elapsed)
-            } else {
-                let Some(pages) = stat.rss_pages() else {
-                    continue;
-                };
-                pages as f64 * unit as f64
-            };
-            if top.len() < 5 || top.last().is_some_and(|r: &(String, f64)| value > r.1) {
-                let name = String::from_utf8_lossy(stat.name).replace(['\n', '\r', '\t'], " ");
-                top.push((name, value));
-                top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                top.truncate(5);
             }
+            let n = cached.read(&path, field, &mut bytes, descriptors < limit);
+            descriptors += usize::from(cached.file.is_some());
+            if let Some(n) = n {
+                let line = &bytes[..n];
+                // Resolve on first sight and after PID replacement. Stagger
+                // refreshes to catch exec and cgroup moves of long-lived PIDs.
+                if self.round % 60 == pid % 60 {
+                    cached.app = None;
+                }
+                // Resolve the group once per identity, including its accumulator.
+                // Idle browser children then need no per-tick string hashing.
+                let mut accumulate = |comm: &[u8], add: &dyn Fn(&mut Usage)| {
+                    let group = cached.app.get_or_insert_with(|| {
+                        self.groups
+                            .entry(apps::identify(&path, comm))
+                            .or_default()
+                            .clone()
+                    });
+                    let mut usage = group.get();
+                    usage.count += 1;
+                    add(&mut usage);
+                    group.set(usage);
+                };
+                if memory_group {
+                    if let Some((resident, shared)) = apps::statm(line) {
+                        accumulate(b"", &|u| u.add_memory(resident, shared));
+                    }
+                } else if let Some(stat) = Record::parse(line) {
+                    let label =
+                        || String::from_utf8_lossy(stat.name).replace(char::is_control, " ");
+                    if cpu {
+                        if let Some((start, ticks)) = stat.cpu() {
+                            let previous = cached.cpu_ticks.replace((start, ticks));
+                            if elapsed > 0. {
+                                let old = previous
+                                    .filter(|&(id, _)| id == start)
+                                    .map_or(ticks, |(_, v)| v);
+                                let delta = ticks.saturating_sub(old);
+                                accumulate(stat.name, &|u| u.ticks += delta);
+                                rank(&mut self.individual, delta as f64, label);
+                            }
+                        }
+                    } else if let Some(pages) = stat.rss_pages() {
+                        rank(&mut top, pages as f64 * unit as f64, label);
+                    }
+                }
+            }
+            path.pop();
         }
-        self.files.0.retain(|_, (_, seen)| std::mem::take(seen));
-        std::mem::swap(&mut self.ticks, &mut self.next_ticks);
+        self.files
+            .retain(|_, cached| std::mem::take(&mut cached.seen));
+        let cpu_scale = if elapsed > 0. {
+            100. / (unit as f64 * elapsed)
+        } else {
+            0.
+        };
+        for (_, ticks) in &mut self.individual {
+            *ticks *= cpu_scale;
+        }
+        self.groups.retain(|app, group| {
+            let usage = group.take();
+            if usage.count > 0 {
+                let value = if cpu {
+                    usage.ticks as f64 * cpu_scale
+                } else {
+                    usage.pages() as f64 * unit as f64
+                };
+                rank(&mut top, value, || usage.label(app));
+            }
+            Rc::strong_count(group) > 1
+        });
         self.time = Some(now);
         Some(top)
     }
@@ -166,6 +236,55 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_sum_cpu_deltas_and_memory_across_pids() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as u64;
+        let write_stat = |pid, ticks| {
+            fs::write(
+                tmp.path().join(format!("{pid}/stat")),
+                format!(
+                    "{pid} (Isolated Web Co) S 1 2 3 4 5 6 7 8 9 10 {ticks} 0 0 0 0 0 0 0 455 0 80"
+                ),
+            )
+            .unwrap();
+        };
+        for pid in [100, 101] {
+            let dir = tmp.path().join(pid.to_string());
+            fs::create_dir(&dir).unwrap();
+            std::os::unix::fs::symlink("/bin/firefox", dir.join("exe")).unwrap();
+            write_stat(pid, 0);
+            fs::write(dir.join("statm"), "987 80 30").unwrap();
+        }
+        let mut cpu = Processes::default();
+        assert!(cpu
+            .sample_at(tmp.path(), now, true, true, || false)
+            .unwrap()
+            .is_empty());
+        write_stat(100, hz);
+        write_stat(101, hz * 2);
+        assert_eq!(
+            cpu.sample_at(
+                tmp.path(),
+                now + std::time::Duration::from_secs(2),
+                true,
+                true,
+                || false
+            )
+            .unwrap(),
+            [("Firefox (2)".into(), 150.)]
+        );
+        assert_eq!(cpu.individual[0], ("Isolated Web Co".into(), 100.));
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as f64;
+        assert_eq!(
+            Processes::default()
+                .sample_at(tmp.path(), now, false, true, || false)
+                .unwrap(),
+            [("Firefox (2)".into(), 130. * page)]
+        );
+    }
 
     #[test]
     fn each_drawer_only_parses_its_own_stat_fields() {

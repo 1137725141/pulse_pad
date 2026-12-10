@@ -1,3 +1,4 @@
+mod apps;
 pub mod cpu;
 pub mod memory;
 pub mod network;
@@ -22,10 +23,11 @@ pub enum Detail {
 pub struct Reply {
     pub generation: u64,
     pub detail: Detail,
+    pub individual: Vec<(String, f64)>,
     pub rows: Option<Vec<(String, f64)>>,
 }
 
-type Job = (u64, Option<Detail>);
+type Job = (u64, Option<Detail>, bool);
 
 pub struct Workers {
     generation: Arc<AtomicU64>,
@@ -50,7 +52,7 @@ impl Workers {
                 .spawn(move || {
                     let mut last_gen = None;
                     let mut proc = process::Processes::default();
-                    for (id, detail) in jobs {
+                    for (id, detail, grouped) in jobs {
                         let cancelled = || generation.load(Ordering::Acquire) != id;
                         if cancelled() {
                             continue;
@@ -62,7 +64,7 @@ impl Workers {
                         let Some(detail) = detail else { continue };
                         let rows = match detail {
                             Detail::Cpu | Detail::Memory => {
-                                proc.sample(detail == Detail::Cpu, cancelled)
+                                proc.sample(detail == Detail::Cpu, grouped, cancelled)
                             }
                             Detail::Storage => {
                                 storage::largest(Path::new("/"), cancelled).map(|entries| {
@@ -76,6 +78,7 @@ impl Workers {
                                     generation: id,
                                     detail,
                                     rows,
+                                    individual: std::mem::take(&mut proc.individual),
                                 })
                                 .is_ok()
                         {
@@ -95,18 +98,18 @@ impl Workers {
     pub fn cancel(&self) {
         let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         // Drop the process drawer’s descriptors even when no new scan follows.
-        let _ = self.processes.send((id, None));
+        let _ = self.processes.send((id, None, false));
     }
     pub fn current(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
-    pub fn request(&self, detail: Detail) -> bool {
+    pub fn request(&self, detail: Detail, grouped: bool) -> bool {
         let tx = if detail == Detail::Storage {
             &self.disk
         } else {
             &self.processes
         };
-        tx.send((self.current(), Some(detail))).is_ok()
+        tx.send((self.current(), Some(detail), grouped)).is_ok()
     }
 }
 
