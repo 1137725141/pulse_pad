@@ -24,7 +24,10 @@ struct Session {
     cfg: RefCell<Config>,
     memo: RefCell<Memo>,
     monitor: RefCell<Monitor>,
-    cards: Rc<VecModel<CardData>>,
+    cards: Rc<VecModel<CardSlot>>,
+    readings: Rc<VecModel<CardData>>,
+    charts: Rc<VecModel<slint::Image>>,
+    rows: Rc<VecModel<DetailRow>>,
     workers: Workers,
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
     busy: Cell<bool>,
@@ -41,6 +44,15 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     Rc::new(VecModel::from(rows)).into()
 }
 
+// Keep delegate instances (and their layout/input state) across samples.
+fn update_row<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value: T) {
+    match model.row_data(i) {
+        None => model.push(value),
+        Some(old) if old != value => model.set_row_data(i, value),
+        _ => {}
+    }
+}
+
 impl Session {
     fn new(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<Self>> {
         let weak = ui.as_weak();
@@ -54,6 +66,9 @@ impl Session {
             memo: RefCell::new(memo),
             monitor: RefCell::new(Monitor::new(ui)),
             cards: Default::default(),
+            readings: Default::default(),
+            charts: Default::default(),
+            rows: Default::default(),
             workers,
             disk_cache: Default::default(),
             busy: Cell::new(false),
@@ -70,6 +85,21 @@ impl Session {
     fn render_cards(&self, ui: &App) {
         let cfg = self.cfg.borrow();
         let monitor = self.monitor.borrow();
+        // Slot geometry depends only on card identity/order. Image updates can
+        // invalidate the small plot without invalidating the card layout.
+        for (i, reading) in monitor.cards.iter().enumerate() {
+            update_row(&self.readings, i, reading.clone());
+            let chart = &monitor.charts[i];
+            // Slint 1.12 compares two empty images as unequal.
+            if chart.size().width != 0
+                || self
+                    .charts
+                    .row_data(i)
+                    .is_none_or(|old| old.size().width != 0)
+            {
+                update_row(&self.charts, i, chart.clone());
+            }
+        }
         let mut count = 0;
         for name in &cfg.order {
             let shown = !cfg.hidden.contains(name);
@@ -79,13 +109,12 @@ impl Session {
             let Some(idx) = CARDS.iter().position(|id| *id == name.as_str()) else {
                 continue;
             };
-            let mut card = monitor.cards[idx].clone();
-            card.shown = shown;
-            if count < self.cards.row_count() {
-                self.cards.set_row_data(count, card);
-            } else {
-                self.cards.push(card);
-            }
+            let card = CardSlot {
+                key: name.as_str().into(),
+                index: idx as i32,
+                shown,
+            };
+            update_row(&self.cards, count, card);
             count += 1;
         }
         while self.cards.row_count() > count {
@@ -98,13 +127,23 @@ impl Session {
             }
         }
         if ui.get_drawer_key().as_str() == "network" {
-            let rows = monitor.network_rows(&cfg);
+            let rows = monitor.network_rows();
             ui.set_detail_status(if rows.is_empty() {
                 "无可见接口".into()
             } else {
                 "".into()
             });
-            ui.set_rows(model(rows));
+            self.update_rows(rows);
+        }
+    }
+
+    fn update_rows(&self, rows: Vec<DetailRow>) {
+        let len = rows.len();
+        for (i, row) in rows.into_iter().enumerate() {
+            update_row(&self.rows, i, row);
+        }
+        while self.rows.row_count() > len {
+            self.rows.remove(self.rows.row_count() - 1);
         }
     }
 
@@ -136,7 +175,7 @@ impl Session {
     fn reset_drawer(&self, ui: &App) {
         self.cancel(ui);
         ui.set_drawer_key("".into());
-        ui.set_rows(Default::default());
+        self.update_rows(Vec::new());
         ui.set_detail_status("".into());
     }
 
@@ -162,7 +201,7 @@ impl Session {
                     } else {
                         "".into()
                     });
-                    ui.set_rows(model(cache.clone()));
+                    self.update_rows(cache.clone());
                 }
                 return;
             }
@@ -170,7 +209,7 @@ impl Session {
         }
         if self.workers.request(kind) {
             self.busy.set(true);
-            ui.set_loading(true);
+            ui.set_loading(kind == Detail::Storage);
         }
     }
 
@@ -181,6 +220,9 @@ impl Session {
             }
             self.busy.set(false);
             ui.set_loading(false);
+            if reply.detail != Detail::Storage {
+                self.render_cards(ui);
+            }
             let Some(rows) = reply.rows else {
                 ui.set_detail_status("无法读取".into());
                 continue;
@@ -195,7 +237,7 @@ impl Session {
                 _ => "",
             };
             ui.set_detail_status(status.into());
-            ui.set_rows(model(rows));
+            self.update_rows(rows);
         }
     }
 
@@ -218,8 +260,17 @@ impl Session {
         self.monitor
             .borrow_mut()
             .tick(ui, &self.cfg.borrow(), ui.get_editing(), Instant::now());
+        // Publish summary and process rows together when the worker completes.
+        // A slow or busy worker must not stall subsequent summary samples.
+        let drawer = ui.get_drawer_key();
+        if matches!(drawer.as_str(), "memory" | "cpu") && !self.busy.get() {
+            self.request(ui);
+            if self.busy.get() {
+                return;
+            }
+        }
         self.render_cards(ui);
-        if resumed || ui.get_drawer_key().as_str() != "storage" {
+        if resumed && drawer == "storage" {
             self.request(ui);
         }
     }
@@ -335,16 +386,12 @@ impl Session {
     }
 
     fn edit(self: &Rc<Self>, ui: &App) {
-        if ui.get_settings() {
-            self.toggle_settings(ui);
+        if ui.get_settings() || ui.get_pad() {
+            return;
         }
         self.reset_drawer(ui);
         ui.set_editing(!ui.get_editing());
-        if ui.get_pad() {
-            self.render_tasks(ui);
-        } else {
-            self.tick(ui);
-        }
+        self.render_cards(ui);
     }
 
     fn apply_pin(ui: &App) {
@@ -361,7 +408,7 @@ impl Session {
         if !value.is_finite() {
             return;
         }
-        let value = f64::from((value.clamp(0.45, 1.) * 100.).round()) / 100.;
+        let value = f64::from((value.clamp(0.50, 1.) * 100.).round()) / 100.;
         self.cfg.borrow_mut().window_opacity = value;
         ui.global::<Theme>().set_panel_opacity(value as f32);
         self.config_dirty.set(true);
@@ -434,7 +481,7 @@ impl Session {
         bind!(on_refresh, |s, w| {
             if w.get_drawer_key().as_str() == "storage" && !s.busy.get() {
                 s.disk_cache.replace(None);
-                w.set_rows(Default::default());
+                s.update_rows(Vec::new());
                 s.request(&w);
             }
         });
@@ -640,7 +687,10 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
     ui.set_status("已保存".into());
     let s = Session::new(ui, dir, cfg, memo)?;
     s.connect(ui);
+    ui.set_readings(s.readings.clone().into());
+    ui.set_charts(s.charts.clone().into());
     ui.set_cards(s.cards.clone().into());
+    ui.set_rows(s.rows.clone().into());
     s.render_tasks(ui);
     s.render_cards(ui);
     if !s.dir.join("config.toml").exists() {

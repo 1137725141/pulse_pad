@@ -1,13 +1,13 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
-import { Theme, CardData, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
+import { Theme, CardSlot, CardData, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, CardData, DetailRow, InterfaceRow, TaskRow }
+export { Theme, CardSlot, CardData, DetailRow, InterfaceRow, TaskRow }
 
 export component App inherits Window {
     in-out property <bool> pad;
@@ -19,7 +19,9 @@ export component App inherits Window {
     in property <int> completed;
     in property <bool> supports-alpha;
     in property <int> interval: 1;
-    in property <[CardData]> cards;
+    in property <[CardSlot]> cards;
+    in property <[CardData]> readings;
+    in property <[image]> charts;
     in property <[DetailRow]> rows;
     in property <[InterfaceRow]> interfaces;
     in property <[TaskRow]> tasks;
@@ -40,10 +42,9 @@ export component App inherits Window {
 
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
-        + (root.drawer-key != "" ? 144px : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
+        + (root.drawer-key != "" ? Theme.drawer-height : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
     property <length> frame-height: 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
-    animate frame-height { duration: 150ms; easing: ease-out; }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
     preferred-height: root.frame-height; min-height: root.frame-height; max-height: root.frame-height;
     title: "PulsePad"; no-frame: root.frameless; always-on-top: root.pinned;
@@ -90,14 +91,14 @@ export component App inherits Window {
         }
         if !root.pad && !root.settings: MonitorPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
-            cards: root.cards; rows: root.rows; interfaces: root.interfaces;
+            cards: root.cards; readings: root.readings; charts: root.charts; rows: root.rows; interfaces: root.interfaces;
             active: root.drawer-key; editing: root.editing; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); } toggle(k) => { root.toggle(k); } shift(k, d) => { root.shift(k, d); }
             refresh => { root.refresh(); } interface-toggle(n) => { root.interface-toggle(n); }
         }
         if root.pad && !root.settings: MemoPage {
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
-            editing: root.editing; status: root.status; tasks: root.tasks; scratch <=> root.scratch; draft <=> root.draft;
+            status: root.status; tasks: root.tasks; scratch <=> root.scratch; draft <=> root.draft;
             add(s) => { root.add(s); } task-action(i,s) => { root.task-action(i,s); }
             rename-task(i,s) => { root.rename-task(i,s); }
             clear-done => { root.clear-done(); } changed-text(s) => { root.changed-text(s); }

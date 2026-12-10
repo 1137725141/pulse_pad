@@ -1,8 +1,10 @@
-import { Theme, CardData, DetailRow, InterfaceRow } from "../theme.slint";
+import { Theme, CardSlot, CardData, DetailRow, InterfaceRow } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 
 export component MonitorPage inherits VerticalLayout {
-    in property <[CardData]> cards;
+    in property <[CardSlot]> cards;
+    in property <[CardData]> readings;
+    in property <[image]> charts;
     in property <[DetailRow]> rows;
     in property <[InterfaceRow]> interfaces;
     in property <string> active;
@@ -13,7 +15,7 @@ export component MonitorPage inherits VerticalLayout {
     callback refresh(); callback interface-toggle(string);
     spacing: Theme.gap; alignment: start;
     for card[i] in root.cards: MetricCard {
-        data: card; expanded: root.active == card.key; editing: root.editing;
+        slot: card; data: root.readings[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key; editing: root.editing;
         first: i == 0; last: i + 1 == root.cards.length;
         rows: root.rows; interfaces: root.interfaces;
         detail-status: root.detail-status; loading: root.loading;

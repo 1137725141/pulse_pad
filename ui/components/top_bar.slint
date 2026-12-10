@@ -18,7 +18,7 @@ export component TopBar inherits Rectangle {
     segments := Rectangle {
         x: 11px; y: 7px; width: 95px; height: 24px;
         border-radius: 12px; background: Theme.card; border-width: 1px; border-color: #ffffff0f;
-        Rectangle {
+        if !root.settings: Rectangle {
             x: root.pad ? 48px : 2px; y: 2px; width: 45px; height: 20px;
             border-radius: 10px; background: #ffffff22;
             animate x { duration: 125ms; easing: ease-out; }
@@ -26,15 +26,15 @@ export component TopBar inherits Rectangle {
         }
         for title[i] in ["监控", "备忘"]: Action {
             x: 2px + i * 46px; y: 2px; width: 45px; height: 20px; border-radius: 10px;
-            label: title; ink: (i == 1) == root.pad ? Theme.text : Theme.label; type-size: 12px;
+            label: title; ink: !root.settings && (i == 1) == root.pad ? Theme.text : Theme.label; type-size: 12px;
             triggered => { root.page(i == 1); }
         }
     }
     tools := HorizontalLayout {
-        x: parent.width - 122px; y: 6px; width: 112px; height: 26px; spacing: 2px;
+        x: parent.width - self.width - 10px; y: 6px; width: root.pad || root.settings ? 82px : 112px; height: 26px; spacing: 2px;
         Action { width: 26px; selected: root.pinned; use-icon: true; icon: @image-url("../assets/pin.png");
             description: "窗口置顶"; triggered => { root.pin(); } }
-        Action { width: 28px; selected: root.editing && !root.settings; use-icon: true; icon: @image-url("../assets/edit.png");
+        if !root.pad && !root.settings: Action { width: 28px; selected: root.editing; use-icon: true; icon: @image-url("../assets/edit.png");
             description: "编辑模式"; triggered => { root.edit(); } }
         Action { width: 26px; selected: root.settings; use-icon: true; icon: @image-url("../assets/settings.png");
             description: "设置"; triggered => { root.open-settings(); } }

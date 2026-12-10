@@ -18,9 +18,68 @@ pub struct Monitor {
     net: network::Network,
     last_disk: Option<Instant>,
     history: [History; 2],
-    net_history: HashMap<String, [History; 2]>,
+    interfaces: InterfaceTraces,
+    last_gauge: Option<(u8, Color)>,
     rates: Vec<network::Rate>,
     pub cards: [CardData; 4],
+    pub charts: [slint::Image; 4],
+}
+
+#[derive(Default)]
+struct InterfaceTraces {
+    history: HashMap<String, [History; 2]>,
+    active: Option<String>,
+    challenger: Option<(String, Instant)>,
+}
+
+impl InterfaceTraces {
+    fn update(&mut self, rates: &[network::Rate], cfg: &crate::config::Network, now: Instant) {
+        for r in rates {
+            let history = match self.history.get_mut(&r.name) {
+                Some(history) => history,
+                None => self.history.entry(r.name.clone()).or_default(),
+            };
+            history[0].push(now, r.up);
+            history[1].push(now, r.down);
+        }
+        if self.history.len() > rates.len() {
+            self.history
+                .retain(|name, _| rates.iter().any(|r| r.name == *name));
+        }
+        // Rates are sorted by combined throughput. Explicit selection and link
+        // loss take effect immediately; short bursts on another link do not.
+        let visible = || rates.iter().filter(|r| cfg.visible(&r.name));
+        let best = visible().next();
+        let current = visible().find(|r| Some(&r.name) == self.active.as_ref());
+        let next = if let Some(name) = &cfg.selected {
+            visible().find(|r| r.name == *name)
+        } else if let (Some(best), Some(current)) = (best, current) {
+            if best.name != current.name && best.up + best.down > (current.up + current.down) * 1.2
+            {
+                match &self.challenger {
+                    Some((name, since)) if name == &best.name => {
+                        if now.duration_since(*since) < Duration::from_secs(4) {
+                            return;
+                        }
+                    }
+                    _ => {
+                        self.challenger = Some((best.name.clone(), now));
+                        return;
+                    }
+                }
+            } else {
+                self.challenger = None;
+                return;
+            }
+            Some(best)
+        } else {
+            best
+        };
+        self.challenger = None;
+        if self.active.as_ref() != next.map(|r| &r.name) {
+            self.active = next.map(|r| r.name.clone());
+        }
+    }
 }
 
 pub fn detail(key: &str) -> Option<Detail> {
@@ -62,28 +121,28 @@ impl Monitor {
     pub fn new(ui: &App) -> Self {
         let theme = ui.global::<Theme>();
         let cards = [
-            ("cpu", "CPU", theme.get_cpu()),
-            ("memory", "MEMORY", theme.get_memory()),
-            ("storage", "STORAGE  /", theme.get_storage()),
-            ("network", "NETWORK", theme.get_upload()),
+            ("CPU", theme.get_cpu()),
+            ("MEMORY", theme.get_memory()),
+            ("STORAGE  /", theme.get_storage()),
+            ("NETWORK", theme.get_upload()),
         ]
-        .map(|(key, title, accent)| CardData {
-            key: key.into(),
+        .map(|(title, accent)| CardData {
             title: title.into(),
             accent,
-            shown: true,
             primary: "--".into(),
             ..Default::default()
         });
         Self {
             cards,
+            charts: Default::default(),
             cpu: Default::default(),
             net: Default::default(),
             rates: Vec::new(),
             history: Default::default(),
             sensors: cpu::temperature_paths(Path::new("/sys/class/hwmon")),
             last_disk: None,
-            net_history: HashMap::new(),
+            interfaces: Default::default(),
+            last_gauge: None,
         }
     }
 
@@ -91,7 +150,7 @@ impl Monitor {
         self.cpu = Default::default();
         self.net = Default::default();
         self.history = Default::default();
-        self.net_history.clear();
+        self.interfaces = Default::default();
     }
 
     pub fn tick(&mut self, ui: &App, cfg: &Config, editing: bool, now: Instant) {
@@ -124,8 +183,10 @@ impl Monitor {
             c.secondary = peak.into();
             if let Some(p) = total {
                 self.history[0].push(now, p);
+                self.history[0].percent(&mut self.charts[0], now, c.accent);
+            } else {
+                self.charts[0] = Default::default();
             }
-            c.chart = self.history[0].percent(now, c.accent);
         }
         if show("memory") {
             let c = &mut self.cards[1];
@@ -142,7 +203,7 @@ impl Monitor {
                 c.secondary = format!("{:.0}%", m.percent()).into();
                 c.badge = if m.warn() { "SWAP" } else { "" }.into();
                 self.history[1].push(now, m.percent());
-                c.chart = self.history[1].percent(now, c.accent);
+                self.history[1].percent(&mut self.charts[1], now, c.accent);
             } else {
                 c.primary = "--".into();
                 c.secondary = Default::default();
@@ -156,9 +217,10 @@ impl Monitor {
         {
             self.last_disk = Some(now);
             let c = &mut self.cards[2];
-            if let Some(s) = storage::capacity() {
+            let used = if let Some(s) = storage::capacity() {
                 c.primary = format!("{:.1} GiB", s.available / GIB).into();
-                c.gauge_label = format!("{:.0}%", s.used_percent).into();
+                let percent = s.used_percent.round() as u8;
+                c.gauge_label = format!("{percent}%").into();
                 c.accent = warning(
                     theme.get_storage(),
                     theme.get_amber(),
@@ -166,32 +228,34 @@ impl Monitor {
                     s.free_percent < 15.,
                     s.free_percent < 8.,
                 );
-                c.chart = gauge::image(s.used_percent as f32, c.accent);
+                percent
             } else {
                 c.primary = "--".into();
                 c.secondary = Default::default();
                 c.gauge_label = "--".into();
-                c.chart = gauge::image(0., c.accent);
+                0
+            };
+            if self.last_gauge != Some((used, c.accent)) {
+                self.charts[2] = gauge::image(f32::from(used), c.accent);
+                self.last_gauge = Some((used, c.accent));
             }
         }
         if show("network") {
             let text = fs::read_to_string("/proc/net/dev").unwrap_or_default();
             self.rates = self.net.update(&text, now);
-            let mut previous = std::mem::take(&mut self.net_history);
-            for r in self.rates.iter().filter(|r| cfg.network.visible(&r.name)) {
-                let mut history = previous.remove(&r.name).unwrap_or_default();
-                history[0].push(now, r.up);
-                history[1].push(now, r.down);
-                self.net_history.insert(r.name.clone(), history);
-            }
-            let picked = Self::selected_rate(&self.rates, cfg);
+            self.interfaces.update(&self.rates, &cfg.network, now);
+            let picked = self
+                .rates
+                .iter()
+                .find(|r| Some(&r.name) == self.interfaces.active.as_ref());
             let c = &mut self.cards[3];
             if let Some(r) = picked {
                 c.title = cfg.network.label(&r.name).into();
                 c.primary = format!("↑ {}", network::speed(r.up)).into();
                 c.secondary = format!("↓ {}", network::speed(r.down)).into();
-                c.chart = History::network(
-                    &self.net_history[&r.name],
+                History::network(
+                    &self.interfaces.history[&r.name],
+                    &mut self.charts[3],
                     now,
                     theme.get_upload(),
                     theme.get_download(),
@@ -206,21 +270,12 @@ impl Monitor {
                     .into();
                 c.primary = "↑ --".into();
                 c.secondary = "↓ --".into();
-                c.chart = Default::default();
+                self.charts[3] = Default::default();
             }
+        } else if !self.interfaces.history.is_empty() {
+            self.interfaces = Default::default();
+            self.net = Default::default();
         }
-    }
-
-    fn selected_rate<'a>(rates: &'a [network::Rate], cfg: &Config) -> Option<&'a network::Rate> {
-        rates
-            .iter()
-            .filter(|r| cfg.network.visible(&r.name))
-            .find(|r| {
-                cfg.network
-                    .selected
-                    .as_ref()
-                    .is_none_or(|name| *name == r.name)
-            })
     }
 
     pub fn discover_interfaces(&mut self) {
@@ -242,8 +297,12 @@ impl Monitor {
         rows
     }
 
-    pub fn network_rows(&self, cfg: &Config) -> Vec<DetailRow> {
-        let Some(rate) = Self::selected_rate(&self.rates, cfg) else {
+    pub fn network_rows(&self) -> Vec<DetailRow> {
+        let Some(rate) = self
+            .rates
+            .iter()
+            .find(|r| Some(&r.name) == self.interfaces.active.as_ref())
+        else {
             return Vec::new();
         };
         let volume = |bytes: u64| {
@@ -264,5 +323,83 @@ impl Monitor {
             value: value.into(),
         })
         .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(
+        state: &mut InterfaceTraces,
+        cfg: &crate::config::Network,
+        now: Instant,
+        a: f64,
+        b: f64,
+    ) {
+        let rate = |name: &str, up| network::Rate {
+            name: name.into(),
+            up,
+            ..Default::default()
+        };
+        let rates = if a >= b {
+            [rate("eth0", a), rate("tun0", b)]
+        } else {
+            [rate("tun0", b), rate("eth0", a)]
+        };
+        state.update(&rates, cfg, now);
+    }
+
+    #[test]
+    fn auto_interface_requires_four_continuous_seconds_above_margin() {
+        let t = Instant::now();
+        let mut state = InterfaceTraces::default();
+        let mut config = crate::config::Network::default();
+        for (secs, b, expected) in [
+            (0, 2., "eth0"),
+            (1, 20., "eth0"),
+            (4, 11., "eth0"),
+            (5, 20., "eth0"),
+            (8, 20., "eth0"),
+            (9, 20., "tun0"),
+            (10, 2., "tun0"),
+        ] {
+            sample(&mut state, &config, t + Duration::from_secs(secs), 10., b);
+            assert_eq!(state.active.as_deref(), Some(expected));
+        }
+        config.select(Some("eth0".into()));
+        sample(&mut state, &config, t + Duration::from_secs(11), 10., 200.);
+        assert_eq!(state.active.as_deref(), Some("eth0"));
+        config.select(None);
+        config.overrides.insert("eth0".into(), false);
+        sample(&mut state, &config, t + Duration::from_secs(12), 100., 2.);
+        assert_eq!(state.active.as_deref(), Some("tun0"));
+        state.update(&[], &config, t + Duration::from_secs(13));
+        assert!(state.active.is_none() && state.history.is_empty());
+    }
+
+    #[test]
+    fn interfaces_keep_independent_bounded_traces_even_while_filtered() {
+        let t = Instant::now();
+        let mut state = InterfaceTraces::default();
+        let mut config = crate::config::Network::default();
+        config.overrides.insert("tun0".into(), false);
+        for i in 0..65 {
+            sample(
+                &mut state,
+                &config,
+                t + Duration::from_secs(i),
+                i as f64,
+                1000. + i as f64,
+            );
+        }
+        for (name, base) in [("eth0", 0.), ("tun0", 1000.)] {
+            let traces = &state.history[name];
+            assert_eq!(
+                traces[0].samples(),
+                (5..65).map(|i| base + f64::from(i)).collect::<Vec<_>>()
+            );
+            assert_eq!(traces[1].samples(), vec![0.; 60]);
+        }
     }
 }

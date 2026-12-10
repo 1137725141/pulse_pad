@@ -16,7 +16,9 @@ pub struct History(VecDeque<(Instant, f64)>);
 
 impl History {
     pub fn push(&mut self, now: Instant, value: f64) {
-        self.0.push_back((now, value.max(0.)));
+        if self.0.len() == 60 {
+            self.0.pop_front();
+        }
         while self
             .0
             .front()
@@ -24,6 +26,12 @@ impl History {
         {
             self.0.pop_front();
         }
+        self.0.push_back((now, value.max(0.)));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn samples(&self) -> Vec<f64> {
+        self.0.iter().map(|v| v.1).collect()
     }
 
     fn draw(&self, pixels: &mut [Rgba8Pixel], now: Instant, ceiling: f64, color: Color) {
@@ -58,7 +66,8 @@ impl History {
                 for y in top..bottom {
                     let (qx, qy) = (px - last.0, y as f32 + 0.5 - last.1);
                     let t = ((qx * dx + qy * dy) / length_squared).clamp(0., 1.);
-                    let coverage = (1.25 - (qx - t * dx).hypot(qy - t * dy)).clamp(0., 1.);
+                    let (ex, ey) = (qx - t * dx, qy - t * dy);
+                    let coverage = (1.25 - (ex * ex + ey * ey).sqrt()).clamp(0., 1.);
                     let cell = &mut mask[y * WIDTH + x];
                     *cell = cell.max(coverage);
                 }
@@ -73,19 +82,26 @@ impl History {
         let tip = Color::from_rgb_u8(255, 255, 255).mix(&color, 0.42);
         for y in (last.1 - 3.).max(0.) as usize..((last.1 + 3.).ceil() as usize).min(HEIGHT) {
             for x in (last.0 - 3.).max(0.) as usize..((last.0 + 3.).ceil() as usize).min(WIDTH) {
-                let d = (x as f32 + 0.5 - last.0).hypot(y as f32 + 0.5 - last.1);
+                let (dx, dy) = (x as f32 + 0.5 - last.0, y as f32 + 0.5 - last.1);
+                let d = (dx * dx + dy * dy).sqrt();
                 over(&mut pixels[y * WIDTH + x], tip, (2.25 - d).clamp(0., 1.));
             }
         }
     }
 
-    pub fn percent(&self, now: Instant, color: Color) -> Image {
+    pub fn percent(&self, image: &mut Image, now: Instant, color: Color) {
         let mut buffer = SharedPixelBuffer::new(WIDTH as u32, HEIGHT as u32);
         self.draw(buffer.make_mut_slice(), now, 100., color);
-        Image::from_rgba8_premultiplied(buffer)
+        publish(image, buffer);
     }
 
-    pub fn network(series: &[History; 2], now: Instant, upload: Color, download: Color) -> Image {
+    pub fn network(
+        series: &[History; 2],
+        image: &mut Image,
+        now: Instant,
+        upload: Color,
+        download: Color,
+    ) {
         let ceiling = series
             .iter()
             .flat_map(|h| h.0.iter().map(|v| v.1))
@@ -95,8 +111,20 @@ impl History {
         for (history, color) in series.iter().zip([upload, download]) {
             history.draw(buffer.make_mut_slice(), now, ceiling, color);
         }
-        Image::from_rgba8_premultiplied(buffer)
+        publish(image, buffer);
     }
+}
+
+// Idle links and nearly flat memory usage often rasterize to exactly the
+// previous pixels. Preserve image identity to avoid dirtying the window.
+fn publish(image: &mut Image, buffer: SharedPixelBuffer<Rgba8Pixel>) {
+    if image
+        .to_rgba8_premultiplied()
+        .is_some_and(|old| old.as_bytes() == buffer.as_bytes())
+    {
+        return;
+    }
+    *image = Image::from_rgba8_premultiplied(buffer);
 }
 
 #[cfg(test)]

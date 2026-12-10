@@ -25,7 +25,7 @@ pub struct Reply {
     pub rows: Option<Vec<(String, f64)>>,
 }
 
-type Job = (u64, Detail);
+type Job = (u64, Option<Detail>);
 
 pub struct Workers {
     generation: Arc<AtomicU64>,
@@ -59,6 +59,7 @@ impl Workers {
                             proc = process::Processes::default();
                             last_gen = Some(id);
                         }
+                        let Some(detail) = detail else { continue };
                         let rows = match detail {
                             Detail::Cpu | Detail::Memory => {
                                 proc.sample(detail == Detail::Cpu, cancelled)
@@ -92,7 +93,9 @@ impl Workers {
     }
 
     pub fn cancel(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
+        let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        // Drop the process drawer’s descriptors even when no new scan follows.
+        let _ = self.processes.send((id, None));
     }
     pub fn current(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
@@ -103,7 +106,7 @@ impl Workers {
         } else {
             &self.processes
         };
-        tx.send((self.current(), detail)).is_ok()
+        tx.send((self.current(), Some(detail))).is_ok()
     }
 }
 

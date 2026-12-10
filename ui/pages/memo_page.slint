@@ -2,7 +2,6 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, TaskRow, Action } from "../theme.slint";
 
 export component MemoPage inherits Rectangle {
-    in property <bool> editing;
     in property <string> status;
     in property <[TaskRow]> tasks;
     in-out property <string> scratch;
@@ -44,7 +43,7 @@ export component MemoPage inherits Rectangle {
                 width: task-view.visible-width; alignment: start;
                 for task in root.tasks: Rectangle {
                     height: 31px; border-radius: 6px;
-                    property <bool> show-actions: root.editing || body-hit.has-hover || star.hovered || remove.hovered;
+                    property <bool> show-actions: body.has-focus || body-hit.has-hover || star.hovered || remove.hovered;
                     background: body-hit.pressed ? Theme.open : task.starred ? Theme.cpu.with-alpha(0.045) : transparent;
                     Rectangle { x: 28px; y: 30px; width: parent.width - 32px; height: 1px; background: Theme.divider; }
                     Rectangle {
@@ -55,30 +54,26 @@ export component MemoPage inherits Rectangle {
                             vertical-alignment: center; horizontal-alignment: center; }
                     }
                     body-hit := TouchArea {
-                        x: 0px; y: 0px; height: parent.height; width: root.editing ? 26px : parent.width;
+                        x: 0px; y: 0px; height: parent.height; width: 26px;
                         mouse-cursor: pointer; accessible-role: checkbox; accessible-label: task.title; accessible-checked: task.done;
                         accessible-action-default => { root.task-action(task.index-key, "done"); }
                         clicked => { root.task-action(task.index-key, "done"); }
                     }
-                    if !root.editing: body := Text {
-                        x: 28px; y: 0px; width: parent.width - (parent.show-actions ? 84px : 55px); height: 30px;
-                        text: task.title; color: task.done ? Theme.muted : Theme.text;
-                        font-family: Theme.notes-font; font-size: 13px; overflow: elide; vertical-alignment: center;
-                        if task.done: Rectangle {
-                            x: 0px; y: 16px; width: min(parent.preferred-width, parent.width); height: 1px; background: Theme.muted;
-                        }
-                    }
-                    if root.editing: TextInput {
-                        x: 28px; y: 0px; width: parent.width - 86px; height: 30px; font-family: Theme.notes-font;
-                        single-line: true; vertical-alignment: center; font-size: 13px; color: Theme.text;
+                    body := TextInput {
+                        x: 28px; y: 0px; width: parent.width - 84px; height: 30px; font-family: Theme.notes-font;
+                        single-line: true; vertical-alignment: center; font-size: 13px;
+                        color: task.done ? Theme.muted : Theme.text;
                         text: task.title; edited => { root.rename-task(task.index-key, self.text); }
                     }
+                    if task.done && !body.has-focus: Rectangle {
+                        x: body.x; y: 16px; width: min(body.preferred-width, body.width); height: 1px; background: Theme.muted;
+                    }
                     star := Action { x: parent.width - 54px; y: 2px; width: 26px; height: 27px;
-                        opacity: parent.show-actions || task.starred ? 1 : 0;
+                        opacity: parent.show-actions || task.starred ? 1 : 0.55;
                         label: task.starred ? "★" : "☆"; description: "置顶待办"; ink: task.starred ? Theme.amber : Theme.label;
                         triggered => { root.task-action(task.index-key, "star"); } }
                     remove := Action { x: parent.width - 27px; y: 2px; width: 26px; height: 27px;
-                        opacity: parent.show-actions ? 1 : 0;
+                        opacity: parent.show-actions ? 1 : 0.55;
                         label: "×"; description: "删除待办"; ink: Theme.label;
                         triggered => { root.task-action(task.index-key, "delete"); } }
                 }

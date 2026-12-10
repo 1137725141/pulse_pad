@@ -105,14 +105,30 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
             "native drag overlaps a control at {x},{y}"
         );
     }
+    d.click(239., 19.);
+    assert!(d.ui.get_editing());
     d.click(81., 18.);
-    assert!(d.ui.get_pad());
+    assert!(d.ui.get_pad() && !d.ui.get_editing());
+    assert!(d.ui.invoke_drag_at(211., 19.));
+    d.ui.invoke_edit();
+    assert!(!d.ui.get_editing());
     d.click(268., 18.);
     assert!(d.ui.get_settings());
     d.click(282., 54.);
     assert!(d.ui.get_pad() && !d.ui.get_settings());
     d.click(36., 18.);
     assert!(!d.ui.get_pad());
+    d.click(239., 19.);
+    d.click(268., 18.);
+    assert!(d.ui.get_settings() && !d.ui.get_editing());
+    assert!(d.ui.invoke_drag_at(211., 19.));
+    d.ui.invoke_edit();
+    assert!(!d.ui.get_editing());
+    d.click(81., 18.);
+    assert!(d.ui.get_pad() && !d.ui.get_settings());
+    d.click(268., 18.);
+    d.click(36., 18.);
+    assert!(!d.ui.get_pad() && !d.ui.get_settings());
     d.click(297., 60.);
     assert_eq!(d.ui.get_drawer_key(), "cpu");
     d.click(297., 60.);
@@ -135,7 +151,7 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
 fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     let d = Desktop::new();
     assert!(d.ui.get_pinned() && d.config().always_on_top);
-    assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.86);
+    assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.90);
     assert_eq!(d.session.clock.interval(), Duration::from_secs(1));
     d.click(211., 19.);
     assert!(!d.config().always_on_top);
@@ -164,9 +180,9 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     d.ui.invoke_activate("network".into());
     assert_eq!(d.ui.get_rows().row_data(0).unwrap().value, "lo");
     assert_eq!(d.ui.get_rows().row_data(2).unwrap().label, "累计下载");
-    d.ui.invoke_opacity_change(0.45);
+    d.ui.invoke_opacity_change(0.50);
     d.ui.invoke_close_app();
-    assert_eq!(d.config().window_opacity, 0.45);
+    assert_eq!(d.config().window_opacity, 0.50);
     let legacy: Config = toml::from_str("pinned = false").unwrap();
     assert!(!legacy.always_on_top);
 }
@@ -190,7 +206,7 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     let saved = load(&d.dir).unwrap().1;
     assert!(saved.tasks[1].done && saved.tasks[1].starred);
     assert_eq!(saved.scratch, "命令\n第二行");
-    d.ui.invoke_edit();
+    assert!(!d.ui.get_editing());
     d.ui.invoke_rename_task(0, "改名".into());
     d.ui.invoke_task_action(2, "delete".into());
     d.ui.invoke_clear_done();
@@ -222,4 +238,26 @@ fn storage_refresh_discards_cache_and_collapse_cancels_work() {
     assert!(!d.ui.get_loading());
     d.ui.invoke_worker_ready();
     assert_eq!(d.ui.get_rows().row_count(), 0);
+}
+
+#[test]
+fn charts_pause_off_monitor_and_disk_image_survives_summary_ticks() {
+    let d = Desktop::new();
+    let images = || {
+        d.ui.get_charts()
+            .iter()
+            .map(|img| img.to_rgba8_premultiplied().map(|b| b.as_bytes().as_ptr()))
+            .collect::<Vec<_>>()
+    };
+    let disk = images()[2];
+    assert!(disk.is_some());
+    d.session.tick(&d.ui);
+    assert_eq!(images()[2], disk);
+    let snapshot = images();
+    d.ui.invoke_open_settings();
+    d.session.tick(&d.ui);
+    assert_eq!(images(), snapshot);
+    d.ui.invoke_page(true);
+    d.session.tick(&d.ui);
+    assert_eq!(images(), snapshot);
 }

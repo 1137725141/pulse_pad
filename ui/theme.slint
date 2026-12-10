@@ -1,17 +1,17 @@
 export global Theme {
-    out property <color> glass-top: #1c202b;
-    out property <color> glass-bottom: #101219;
+    out property <color> glass-top: #0e1016;
+    out property <color> glass-bottom: #090b10;
     out property <color> frame: #ffffff20;
-    in-out property <float> panel-opacity: 0.86;
-    out property <color> card: #ffffff.with-alpha(0.0392 * panel-opacity / 0.86);
-    out property <color> hover: #ffffff.with-alpha(0.0706 * panel-opacity / 0.86);
-    out property <color> open: #ffffff.with-alpha(0.0863 * panel-opacity / 0.86);
+    in-out property <float> panel-opacity: 0.90;
+    out property <color> card: #191d27.with-alpha(0.71 * panel-opacity);
+    out property <color> hover: #252b38.with-alpha(0.82 * panel-opacity);
+    out property <color> open: #222733.with-alpha(0.89 * panel-opacity);
     out property <color> edge: #ffffff24;
     out property <color> divider: #ffffff12;
     out property <color> field: #090b132e;
     out property <color> text: #f3f5f8;
-    out property <color> label: #ffffff85;
-    out property <color> muted: #ffffff66;
+    out property <color> label: #b5bdcb;
+    out property <color> muted: #929cae;
     out property <color> tool: #ffffff78;
     out property <color> bright: #ffffffef;
     out property <color> cpu: #66adff;
@@ -25,12 +25,14 @@ export global Theme {
     out property <string> numbers: "PulsePad Medium";
     out property <string> notes-font: "PulsePad Notes";
     out property <length> card-height: 68px;
+    out property <length> drawer-height: 122px;
     out property <length> gap: 8px;
 }
 
+export struct CardSlot { key: string, index: int, shown: bool }
 export struct CardData {
-    key: string, title: string, primary: string, secondary: string, badge: string,
-    chart: image, accent: color, gauge-label: string, shown: bool,
+    title: string, primary: string, secondary: string, badge: string,
+    accent: color, gauge-label: string,
 }
 export struct DetailRow { label: string, value: string }
 export struct InterfaceRow { name: string, label: string, shown: bool }
