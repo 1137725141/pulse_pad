@@ -1,6 +1,10 @@
 pub const GIB: f64 = 1_073_741_824.0;
 
-pub struct Memory { pub total: u64, pub used: u64, pub swap_used: u64 }
+pub struct Memory {
+    pub total: u64,
+    pub used: u64,
+    pub swap_used: u64,
+}
 
 impl Memory {
     pub fn parse(text: &str) -> Option<Self> {
@@ -8,8 +12,16 @@ impl Memory {
         let mut available = None;
         let (mut swap, mut swap_free) = (0u64, 0u64);
         for line in text.lines() {
-            let Some((key, rest)) = line.split_once(':') else { continue };
-            let value = || rest.split_whitespace().next()?.parse::<u64>().ok()?.checked_mul(1024);
+            let Some((key, rest)) = line.split_once(':') else {
+                continue;
+            };
+            let value = || {
+                rest.split_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()?
+                    .checked_mul(1024)
+            };
             match key {
                 "MemTotal" => total = value(),
                 "MemAvailable" => available = value(),
@@ -19,11 +31,19 @@ impl Memory {
             }
         }
         let total = total.filter(|&t| t > 0)?;
-        Some(Self { total, used: total.saturating_sub(available?), swap_used: swap.saturating_sub(swap_free) })
+        Some(Self {
+            total,
+            used: total.saturating_sub(available?),
+            swap_used: swap.saturating_sub(swap_free),
+        })
     }
 
-    pub fn percent(&self) -> f64 { self.used as f64 * 100.0 / self.total as f64 }
-    pub fn warn(&self) -> bool { self.swap_used > 0 || self.percent() > 85.0 }
+    pub fn percent(&self) -> f64 {
+        self.used as f64 * 100.0 / self.total as f64
+    }
+    pub fn warn(&self) -> bool {
+        self.swap_used > 0 || self.percent() > 85.0
+    }
 }
 
 #[cfg(test)]

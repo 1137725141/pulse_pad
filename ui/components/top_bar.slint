@@ -10,15 +10,9 @@ component ToolIcon inherits Rectangle {
     accessible-label: root.pencil ? "编辑模式" : "窗口置顶";
     accessible-action-default => { root.triggered(); }
     property <color> ink: root.selected ? Theme.cpu : Theme.label;
-    if root.pencil: Path {
-        x: (parent.width - 16px) / 2; y: (parent.height - 16px) / 2; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-        commands: "M 3 10.8 L 10.9 2.9 L 13.3 5.3 L 5.4 13.2 L 2.5 13.6 Z M 9.4 4.4 L 11.8 6.8";
-        stroke: root.ink; stroke-width: 1.35px; fill: transparent;
-    }
-    if !root.pencil: Path {
-        x: (parent.width - 16px) / 2; y: (parent.height - 16px) / 2; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-        commands: "M 5 2.5 L 11 2.5 M 6 2.5 L 6 6.7 L 3.8 9.4 L 12.2 9.4 L 10 6.7 L 10 2.5 M 8 9.4 L 8 14";
-        stroke: root.ink; stroke-width: 1.35px; fill: transparent;
+    Image {
+        width: 16px; height: 16px; colorize: root.ink;
+        source: root.pencil ? @image-url("../assets/edit.png") : @image-url("../assets/pin.png");
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
 }

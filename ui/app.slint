@@ -1,4 +1,5 @@
 import "assets/pulse-pad-ui.ttf";
+import "assets/digits.ttf";
 import { Theme, Action, CardData, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
@@ -38,7 +39,7 @@ export component App inherits Window {
     animate frame-height { duration: 150ms; easing: ease-out; }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
     preferred-height: root.frame-height; min-height: root.frame-height; max-height: root.frame-height;
-    title: "PulsePad"; no-frame: root.frameless;
+    title: "PulsePad"; no-frame: root.frameless; always-on-top: root.pinned;
     background: Theme.base; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
     forward-focus: keys;
@@ -52,7 +53,7 @@ export component App inherits Window {
         }
         Rectangle { width: parent.width; height: parent.height; border-width: 1px; border-color: Theme.frame; }
         TopBar {
-            height: 44px; width: parent.width;
+            x: 0px; y: 0px; height: 44px; width: parent.width;
             pad: root.pad; interval: root.interval; pinned: root.pinned; editing: root.editing;
             page(p) => { root.page(p); } edit => { root.edit(); } pin => { root.pin(); } drag => { root.drag(); }
             context-action => { if root.pad { memo.focus-input(); } else { root.frequency(); } }
@@ -60,17 +61,14 @@ export component App inherits Window {
         Rectangle { y: 44px; x: 1px; height: 1px; width: parent.width - 2px; background: Theme.frame; }
         Rectangle {
             x: 11px; y: 46px; width: parent.width - 22px; height: 26px;
-            Path {
-                x: 0px; y: 6px; width: 18px; height: 14px; viewbox-width: 18; viewbox-height: 14;
-                commands: "M 0.5 8 L 4.5 8 L 7.1 2 L 10.2 12 L 12.7 6.8 L 17.5 6.8";
-                stroke: Theme.cpu; stroke-width: 1.6px; fill: transparent;
-            }
-            Text { x: 24px; height: parent.height; text: "PulsePad"; font-family: "DejaVu Sans"; font-size: 13px; font-weight: 600;
+            Image { x: 0px; y: 6px; width: 18px; height: 14px;
+                source: @image-url("assets/pulse.png"); colorize: Theme.cpu; }
+            Text { x: 24px; height: parent.height; text: "PulsePad"; font-family: "PulsePad UI"; font-size: 13px; font-weight: 600;
                 vertical-alignment: center; color: Theme.text; }
             TouchArea { width: parent.width - 24px; pointer-event(e) => {
                 if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.drag(); }
             } }
-            Text { x: 116px; width: parent.width - 146px; height: parent.height; text: root.status;
+            Text { x: 116px; width: parent.width - 146px; height: parent.height; text: root.status; font-family: Theme.notes-font;
                 font-size: 10px; color: Theme.label; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             if root.frameless: Action { x: parent.width - 22px; width: 22px; height: parent.height;
                 label: "×"; description: "关闭"; ink: Theme.muted; triggered => { root.close-app(); } }

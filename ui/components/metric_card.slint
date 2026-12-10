@@ -30,7 +30,7 @@ export component MetricCard inherits Rectangle {
     }
     Text {
         x: 97px; y: 8px; width: parent.width - 125px; height: 15px;
-        text: root.data.title; font-family: Theme.mono; font-size: 10px;
+        text: root.data.title; font-family: root.data.key == "network" ? Theme.notes-font : Theme.mono; font-size: 10px;
         letter-spacing: 0.7px; color: Theme.label; overflow: elide;
     }
     if root.data.swap: Rectangle {
@@ -47,22 +47,22 @@ export component MetricCard inherits Rectangle {
     Text {
         x: 97px; y: 49px; width: parent.width - 103px; height: 17px;
         text: root.data.secondary; color: root.data.key == "network" ? Theme.download : root.data.accent;
-        font-family: "PulsePad UI"; font-size: 11px; overflow: elide;
+        font-family: Theme.notes-font; font-size: 11px; overflow: elide;
     }
-    if !root.editing: Path {
-        x: parent.width - 21px; y: 12px; width: 9px; height: 6px; viewbox-width: 9; viewbox-height: 6;
-        commands: "M 1 1 L 4.5 4.5 L 8 1"; fill: transparent; stroke: Theme.muted; stroke-width: 1px;
+    if !root.editing: Image {
+        x: parent.width - 21px; y: 12px; width: 10px; height: 6px;
+        source: @image-url("../assets/disclose.png"); colorize: Theme.muted;
         rotation-angle: root.expanded ? 180deg : 0deg;
     }
     hit := TouchArea {
-        height: 74px; enabled: !root.editing; mouse-cursor: pointer;
+        x: 0px; y: 0px; width: parent.width; height: 74px; enabled: !root.editing; mouse-cursor: pointer;
         accessible-role: button; accessible-label: root.data.title;
         accessible-action-default => { root.activate(); }
         clicked => { root.activate(); }
     }
     if root.editing: Rectangle {
         y: 71px; x: 10px; width: parent.width - 20px; height: 28px;
-        Action { width: 65px; height: 25px; label: root.data.shown ? "● 显示" : "○ 隐藏";
+        Action { x: 0px; width: 65px; height: 25px; label: root.data.shown ? "● 显示" : "○ 隐藏";
             ink: root.data.shown ? root.data.accent : Theme.muted; triggered => { root.toggle(); } }
         Action { x: parent.width - 60px; width: 28px; height: 25px; label: "↑";
             description: "上移"; available: !root.first; triggered => { root.shift(-1); } }
@@ -73,7 +73,7 @@ export component MetricCard inherits Rectangle {
         x: 12px; y: 101px; width: parent.width - 24px; height: 78px;
         VerticalLayout {
             for iface in root.interfaces: Action {
-                height: 23px; label: (iface.shown ? "●  " : "○  ") + iface.label;
+                height: 23px; family: Theme.notes-font; label: (iface.shown ? "●  " : "○  ") + iface.label;
                 ink: iface.shown ? Theme.upload : Theme.label;
                 triggered => { root.interface-toggle(iface.name); }
             }
@@ -81,31 +81,31 @@ export component MetricCard inherits Rectangle {
     }
     if root.expanded: Rectangle {
         x: 11px; y: 72px; width: parent.width - 22px; height: 143px;
-        Rectangle { width: parent.width; height: 1px; background: Theme.edge; }
-        Text { y: 5px; height: 21px; text: root.data.key == "storage" ? "根目录  /  TOP 5" :
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
+        Text { x: 0px; y: 5px; height: 21px; text: root.data.key == "storage" ? "根目录  /  TOP 5" :
                 root.data.key == "network" ? "网络接口" : "进程  /  TOP 5";
             font-size: 11px; color: Theme.label; }
         if root.data.key == "storage": Action {
             x: parent.width - 48px; y: 3px; width: 48px; height: 24px;
             label: "刷新"; type-size: 11px; available: !root.loading; triggered => { root.refresh(); }
-            Path {
-                x: 0px; y: 7px; width: 10px; height: 10px; viewbox-width: 12; viewbox-height: 12;
-                commands: "M 10 5 C 9 1 4 0.8 2.4 4 C 0.8 7 3.2 10.9 6.8 10.2 L 9 9 M 10 1.4 L 10 5.6 L 6 5.6";
-                fill: transparent; stroke: Theme.label; stroke-width: 1.2px;
+            Image {
+                x: 0px; y: 7px; width: 10px; height: 10px;
+                source: @image-url("../assets/refresh.png"); colorize: Theme.label;
             }
         }
         if root.detail-status != "": Text {
-            x: 4px; y: 48px; text: root.detail-status; color: Theme.label; font-size: 12px;
+            x: 4px; y: 48px; text: root.detail-status; font-family: Theme.notes-font; color: Theme.label; font-size: 12px;
         }
-        if root.detail-status == "": ScrollView {
-            y: 29px; width: parent.width; height: 108px;
+        if root.detail-status == "": details := ScrollView {
+            y: 29px; width: parent.width; height: 108px; viewport-width: self.visible-width;
             VerticalLayout {
+                width: details.visible-width;
                 alignment: start;
                 for row in root.rows: Rectangle {
                     height: 21px;
-                    Text { width: parent.width - (root.data.key == "network" ? 155px : 76px);
-                        text: row.label; color: Theme.text; font-size: 11px; overflow: elide; }
-                    Text { horizontal-alignment: right; text: row.value; color: root.data.accent;
+                    Text { x: 0px; width: parent.width - (root.data.key == "network" ? 155px : 76px);
+                        text: row.label; font-family: Theme.notes-font; color: Theme.text; font-size: 11px; overflow: elide; }
+                    Text { x: 0px; width: parent.width; horizontal-alignment: right; text: row.value; color: root.data.accent;
                         font-size: 11px; font-family: Theme.mono; }
                 }
             }

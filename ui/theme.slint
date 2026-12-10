@@ -14,6 +14,7 @@ export global Theme {
     out property <color> download: #38BDF8;
     out property <color> amber: #F59E0B;
     out property <color> red: #EF4444;
+    out property <string> notes-font: "PulsePad Notes";
     out property <string> mono: "DejaVu Sans Mono";
 }
 
@@ -31,6 +32,7 @@ export component Action inherits Rectangle {
     in property <bool> selected;
     in property <bool> available: true;
     in property <color> ink: root.selected ? Theme.cpu : Theme.label;
+    in property <string> family: "PulsePad UI";
     in property <length> type-size: 13px;
     callback triggered();
     border-radius: 5px;
@@ -39,7 +41,7 @@ export component Action inherits Rectangle {
     accessible-label: root.description;
     accessible-action-default => { if root.available { root.triggered(); } }
     Text {
-        text: root.label; color: root.available ? root.ink : Theme.muted;
+        text: root.label; font-family: root.family; color: root.available ? root.ink : Theme.muted;
         font-size: root.type-size; horizontal-alignment: center; vertical-alignment: center;
     }
     hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.triggered(); } }
