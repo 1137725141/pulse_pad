@@ -110,6 +110,11 @@ def verify(binary, temp):
     def entered(text):
         output("xdotool", "type", "--clearmodifiers", text)
 
+    def open_first_note():
+        click(131, 54)
+        click(58, 140)
+        click(57, 148)
+
     def is_above():
         return "_NET_WM_STATE_ABOVE" in output("xprop", "-id", win, "_NET_WM_STATE")
 
@@ -139,8 +144,8 @@ def verify(binary, temp):
         click(81, 19)
         height(391)
         pad = capture(win)
-        hint_contrast = contrast_on_white(pad, (22, 49, 175, 22))
-        count_contrast = contrast_on_white(pad, (22, 90, 63, 22))
+        hint_contrast = contrast_on_white(pad, (22, 81, 175, 24))
+        count_contrast = contrast_on_white(pad, (18, 352, 96, 27))
         print(f"Contrast over white: CPU {cpu_contrast:.1f}, input {hint_contrast:.1f}, task count {count_contrast:.1f}", flush=True)
         assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
         click(36, 19)
@@ -237,30 +242,43 @@ def verify(binary, temp):
         height(348)
         click(81, 19)
         height(391)
-        click(58, 59)
+        click(58, 94)
         entered("one")
-        click(292, 59)
+        click(292, 94)
         entered("two")
         key("Return")
         wait_for(lambda: len(read_memo()["tasks"]) == 2, "Enter or plus failed")
-        # Hover the second row's star, then complete the newly promoted first row.
-        click(262, 164)
-        wait_for(lambda: read_memo()["tasks"][1]["starred"], "hover star failed")
-        click(31, 133)
+        click(255, 174)
+        wait_for(lambda: read_memo()["tasks"][1]["starred"], "star failed")
+        click(31, 142)
         wait_for(lambda: read_memo()["tasks"][1]["done"], "checkbox failed")
-        click(253, 103)
+        click(260, 366)
         wait_for(lambda: len(read_memo()["tasks"]) == 1, "cleanup failed")
-        click(78, 133)
+        click(78, 142)
+        entered("cancelled")
+        key("Escape")
+        click(78, 142)
         key("ctrl+a")
         entered("edited")
+        key("Return")
         wait_for(lambda: read_memo()["tasks"][0]["text"] == "edited", "inline rename failed")
-        click(289, 133)
-        wait_for(lambda: not read_memo()["tasks"], "hover delete failed")
+        click(285, 142)
+        wait_for(lambda: not read_memo()["tasks"], "delete failed")
         click(269, 19)
         height(428)
         click(81, 19)
         height(391)
-        click(62, 302)
+        click(131, 54)
+        assert read_memo()["notes"][0]["content"] == "桥梁温度\n"
+        click(232, 143)  # Copy the migrated card without opening it.
+        click(260, 89)
+        click(57, 145)
+        key("ctrl+v")
+        wait_for(lambda: len(read_memo()["notes"]) == 2, "clipboard paste into new note failed")
+        assert read_memo()["notes"][1]["content"] == "桥梁温度\n"
+        click(295, 89)
+        wait_for(lambda: len(read_memo()["notes"]) == 1, "editor delete failed")
+        open_first_note()
         key("ctrl+End")
         entered("notes")
         key("ctrl+1")
@@ -280,34 +298,34 @@ def verify(binary, temp):
         assert cpu < 3.0, "CPU drawer exceeded its single-core budget"
         key("ctrl+2")
         height(391)
-        click(65, 304)
+        open_first_note()
         key("ctrl+End")
         entered(".")
         click(297, 19)
         assert app.wait(timeout=5) == 0
-        assert read_memo()["scratch"] == "桥梁温度\nnotes."
+        assert read_memo()["notes"][0]["content"] == "桥梁温度\nnotes."
     with process([binary], env=env) as app:
         win = window(app)
         wait_for(is_above, "pin lost after restart")
         wait_for(lambda: abs(alpha(win, 151, 8) - 184) <= 4, "saved opacity lost after restart")
         key("ctrl+2")
         height(391)
-        click(65, 304)
+        open_first_note()
         key("ctrl+End")
         entered(" restored")
         key("ctrl+w")
         assert app.wait(timeout=5) == 0
-        assert read_memo()["scratch"] == "桥梁温度\nnotes. restored"
+        assert read_memo()["notes"][0]["content"] == "桥梁温度\nnotes. restored"
     with process([binary], env=env) as app:
         win = window(app)
         key("ctrl+2")
         height(391)
-        click(65, 304)
+        open_first_note()
         key("ctrl+End")
         entered("!")
         app.terminate()
         assert app.wait(timeout=5) == 0
-        assert read_memo()["scratch"].endswith(" restored!")
+        assert read_memo()["notes"][0]["content"].endswith(" restored!")
     print(f"Peak VmRSS {peak_rss / 1e6:.2f} MB; kernel VmHWM {peak_hwm / 1e6:.2f} MB")
     assert max(peak_rss, peak_hwm) < 50_000_000
 

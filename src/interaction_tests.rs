@@ -77,6 +77,16 @@ impl Desktop {
         self.advance(200);
     }
 
+    fn key(&self, key: impl Into<slint::SharedString>) {
+        let text = key.into();
+        self.ui
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.ui
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+
     fn config(&self) -> Config {
         load(&self.dir).unwrap().0
     }
@@ -200,24 +210,126 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     assert_eq!(d.ui.get_tasks().row_data(0).unwrap().title, "中文");
     d.ui.invoke_task_action(1, "done".into());
     assert_eq!(d.ui.get_tasks().row_data(2).unwrap().title, "中文");
-    d.ui.invoke_changed_text("命令\n第二行".into());
     d.advance(399);
     assert!(!d.dir.join("memos.json").exists());
     d.advance(2);
     let saved = load(&d.dir).unwrap().1;
     assert!(saved.tasks[1].done && saved.tasks[1].starred);
-    assert_eq!(saved.scratch, "命令\n第二行");
     assert!(!d.ui.get_editing());
-    d.ui.invoke_rename_task(0, "改名".into());
+    d.click(70., 142.);
+    d.key("cancelled");
+    d.key(platform::Key::Escape);
+    assert_eq!(d.session.memo.borrow().tasks[0].text, "first");
+    d.click(70., 142.);
+    d.key("改名");
+    d.key(platform::Key::Return);
+    assert_eq!(d.ui.get_tasks().row_data(0).unwrap().title, "改名");
     d.ui.invoke_task_action(2, "delete".into());
     d.ui.invoke_clear_done();
-    d.ui.invoke_changed_text("立即保存".into());
     d.ui.invoke_close_app();
     let restored = load(&d.dir).unwrap().1;
     assert_eq!(restored.tasks.len(), 1);
     assert_eq!(restored.tasks[0].text, "改名");
-    assert_eq!(restored.scratch, "立即保存");
     assert_eq!(std::fs::read_dir(&d.dir).unwrap().count(), 2);
+}
+
+#[test]
+fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
+    let d = Desktop::new();
+    d.click(81., 18.);
+    d.click(132., 54.);
+    assert!(d.ui.get_notes_tab() && !d.ui.get_editing_note());
+    d.click(155., 260.);
+    assert!(d.ui.get_editing_note());
+    assert!(d.ui.get_note_status().is_empty());
+    d.click(54., 134.);
+    d.key("   ");
+    d.click(40., 89.);
+    assert!(!d.ui.get_editing_note());
+    assert_eq!(d.ui.get_note_count(), 0);
+    assert!(!d.dir.join("memos.json").exists());
+
+    d.click(260., 89.);
+    d.click(40., 133.);
+    d.key("标题");
+    d.key(platform::Key::Return);
+    d.key("正文");
+    assert_eq!(d.ui.get_note_body(), "标题\n正文");
+    assert_eq!(d.ui.get_note_status(), "保存中…");
+    d.advance(399);
+    assert!(!d.dir.join("memos.json").exists());
+    d.advance(2);
+    assert!(d.ui.get_note_status().starts_with("已保存 "));
+    d.click(40., 89.);
+    assert_eq!(d.ui.get_notes().row_data(0).unwrap().preview, "正文");
+
+    d.click(262., 143.);
+    assert!(d.ui.get_notes().row_data(0).unwrap().pinned && !d.ui.get_editing_note());
+    d.click(232., 143.);
+    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert!(!d.ui.get_editing_note());
+    d.advance(1500);
+    assert!(d.ui.get_copy_status().is_empty());
+    d.click(55., 140.);
+    assert!(d.ui.get_editing_note() && d.ui.get_note_pinned());
+    assert!(d.ui.get_note_status().starts_with("更新于 "));
+    d.ui.invoke_changed_text("切页前修改".into());
+    d.click(47., 54.);
+    assert!(!d.ui.get_notes_tab() && !d.ui.get_editing_note());
+    let saved = load(&d.dir).unwrap().1;
+    assert_eq!(saved.notes[0].content, "切页前修改");
+    assert!(saved.notes[0].pinned);
+    d.click(131., 54.);
+    d.click(58., 138.);
+    d.click(295., 89.);
+    assert!(!d.ui.get_editing_note() && d.ui.get_notes().row_count() == 0);
+    assert!(load(&d.dir).unwrap().1.notes.is_empty());
+}
+
+#[test]
+fn pinned_note_actions_apply_to_the_displayed_card_and_failed_saves_can_retry() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    for title in ["earlier", "later"] {
+        d.ui.invoke_open_note(-1);
+        d.ui.invoke_changed_text(title.into());
+        d.ui.invoke_memo_tab(true);
+    }
+    assert_eq!(d.ui.get_notes().row_data(0).unwrap().title, "later");
+    d.click(262., 219.); // Pin the second displayed card.
+    assert_eq!(d.ui.get_notes().row_data(0).unwrap().title, "earlier");
+    d.click(289., 144.);
+    assert!(!d.ui.get_editing_note());
+    assert_eq!(d.ui.get_notes().row_data(0).unwrap().title, "later");
+
+    d.click(52., 143.);
+    d.ui.invoke_changed_text("retry".into());
+    let path = d.dir.join("memos.json");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap(); // rename cannot replace a directory
+    d.click(40., 89.);
+    assert!(d.ui.get_editing_note());
+    assert_eq!(d.ui.get_note_status(), "保存失败");
+    std::fs::remove_dir(&path).unwrap();
+    d.click(40., 89.);
+    assert!(!d.ui.get_editing_note());
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "retry");
+}
+
+#[test]
+fn note_back_and_window_close_flush_last_keystroke() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    d.ui.invoke_changed_text("before back".into());
+    d.ui.invoke_memo_tab(true);
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "before back");
+    d.ui.invoke_open_note(0);
+    d.ui.invoke_changed_text("before close".into());
+    d.ui.invoke_close_app();
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "before close");
 }
 
 #[test]

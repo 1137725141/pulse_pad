@@ -1,13 +1,13 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
-import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow } from "theme.slint";
+import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow }
+export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
 
 export component App inherits Window {
     in-out property <bool> pad;
@@ -32,7 +32,15 @@ export component App inherits Window {
     in property <string> detail-status;
     in property <string> status;
     in property <bool> config-error;
-    in-out property <string> scratch;
+    in property <[NoteRow]> notes;
+    in property <bool> notes-tab;
+    in property <bool> editing-note;
+    in property <bool> note-pinned;
+    in property <int> note-count;
+    in property <string> note-status;
+    in property <string> copy-status;
+    in-out property <string> note-body;
+    callback memo-tab(bool); callback open-note(int); callback note-action(int, string);
     in-out property <string> draft;
     in property <bool> autostart;
     in property <string> desktop-status;
@@ -121,7 +129,11 @@ export component App inherits Window {
         }
         if root.pad && !root.settings: MemoPage {
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
-            status: root.status; tasks: root.tasks; scratch <=> root.scratch; draft <=> root.draft;
+            tasks: root.tasks; draft <=> root.draft; notes: root.notes; notes-tab: root.notes-tab;
+            editing-note: root.editing-note; note-count: root.note-count; note-pinned: root.note-pinned;
+            note-status: root.note-status; copy-status: root.copy-status; note-body <=> root.note-body;
+            memo-tab(n) => {root.memo-tab(n);} open-note(i) => {root.open-note(i);}
+            note-action(i, a) => {root.note-action(i, a);}
             add(s) => { root.add(s); } task-action(i,s) => { root.task-action(i,s); }
             rename-task(i,s) => { root.rename-task(i,s); }
             clear-done => { root.clear-done(); } changed-text(s) => { root.changed-text(s); }
