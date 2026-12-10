@@ -1,5 +1,5 @@
 import { Slider, ScrollView } from "std-widgets.slint";
-import { Theme, Action, Toggle, CardData, InterfaceRow } from "../theme.slint";
+import { Theme, Action, Toggle, CardSlot, InterfaceRow } from "../theme.slint";
 
 component Group inherits Rectangle {
     border-radius: 12px; border-width: 1px; border-color: Theme.divider; background: Theme.card;
@@ -8,10 +8,25 @@ component Caption inherits Text {
     font-size: 12px; color: Theme.label; vertical-alignment: center;
 }
 
+component InterfaceChoice inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback triggered();
+    height: 25px; border-radius: 6px;
+    background: hit.pressed ? Theme.edge : hit.has-hover || root.selected ? Theme.hover : transparent;
+    accessible-role: checkbox; accessible-label: root.label; accessible-checked: root.selected;
+    accessible-action-default => { root.triggered(); }
+    Text { x: 4px; width: parent.width - 32px; text: root.label; font-family: Theme.notes-font;
+        font-size: 12px; color: Theme.text; vertical-alignment: center; overflow: elide; }
+    if root.selected: Text { x: parent.width - 22px; width: 18px; text: "✓"; color: Theme.cpu;
+        horizontal-alignment: center; vertical-alignment: center; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
+}
+
 export component SettingsPage inherits Rectangle {
     in property <bool> pinned;
     in property <int> interval;
-    in property <[CardData]> cards;
+    in property <[CardSlot]> cards;
     in property <[InterfaceRow]> interfaces;
     in property <string> selected-interface;
     callback back(); callback pin(); callback frequency(int); callback opacity-change(float);
@@ -27,7 +42,7 @@ export component SettingsPage inherits Rectangle {
             vertical-alignment: center; text: round(100 * Theme.panel-opacity) + "%"; }
         Slider {
             x: 12px; y: 27px; width: parent.width - 24px; height: 22px;
-            minimum: 45; maximum: 100; step: 1; value: round(100 * Theme.panel-opacity);
+            minimum: 50; maximum: 100; step: 1; value: round(100 * Theme.panel-opacity);
             accessible-label: "窗口不透明度";
             changed(v) => { root.opacity-change(round(v) / 100); }
         }
@@ -44,7 +59,7 @@ export component SettingsPage inherits Rectangle {
         x: 0px; y: 163px; width: parent.width; height: 93px;
         Caption { x: 12px; y: 4px; height: 22px; text: "监控卡片"; }
         for card[i] in root.cards: Toggle {
-            x: 12px + mod(i, 2) * 145px; y: 26px + floor(i / 2) * 30px; width: 130px; height: 30px;
+            width: (parent.width - 24px - 12px) / 2; x: 12px + mod(i, 2) * (self.width + 12px); y: 26px + floor(i / 2) * 30px; height: 30px;
             label: card.key == "cpu" ? "CPU" : card.key == "memory" ? "Memory" :
                 card.key == "storage" ? "Storage  /" : "Network";
             checked: card.shown; triggered => { root.toggle(card.key); }
@@ -57,10 +72,9 @@ export component SettingsPage inherits Rectangle {
             x: 8px; y: 28px; width: parent.width - 16px; height: 77px; viewport-width: self.visible-width;
             VerticalLayout {
                 width: list.visible-width; alignment: start;
-                Action { height: 25px; label: "自动选择活跃网卡"; selected: root.selected-interface == "";
+                InterfaceChoice { label: "自动选择活跃网卡"; selected: root.selected-interface == "";
                     triggered => { root.select-interface(""); } }
-                for iface in root.interfaces: Action {
-                    height: 25px; family: Theme.notes-font;
+                for iface in root.interfaces: InterfaceChoice {
                     label: iface.name == iface.label ? iface.name : iface.label + "  ·  " + iface.name;
                     selected: root.selected-interface == iface.name;
                     triggered => { root.select-interface(iface.name); }

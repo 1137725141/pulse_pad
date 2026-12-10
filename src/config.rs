@@ -80,7 +80,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             frameless: true,
-            window_opacity: 0.86,
+            window_opacity: 0.90,
             always_on_top: true,
             refresh_seconds: 1,
             order: CARDS.map(String::from).to_vec(),
@@ -93,7 +93,7 @@ impl Default for Config {
 impl Config {
     pub fn normalize(&mut self) {
         self.window_opacity = if self.window_opacity.is_finite() {
-            self.window_opacity.clamp(0.45, 1.)
+            self.window_opacity.clamp(0.50, 1.)
         } else {
             Self::default().window_opacity
         };
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn opacity_bounds_and_blank_alias() {
-        for (input, expected) in [(0.2, 0.45), (2., 1.), (f64::NAN, 0.86), (0.78, 0.78)] {
+        for (input, expected) in [(0.2, 0.50), (2., 1.), (f64::NAN, 0.90), (0.78, 0.78)] {
             let mut cfg = Config {
                 window_opacity: input,
                 ..Config::default()

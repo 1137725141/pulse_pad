@@ -39,13 +39,36 @@ def wait_for(check, message):
     raise AssertionError(message)
 
 
-def alpha(win, x, y):
+def capture(win):
     data = subprocess.check_output(["xwd", "-id", win, "-silent", "-nobdrs"], timeout=8)
     fields = struct.unpack_from(">25I", data)
     assert fields[3] == fields[11] == 32
-    offset = fields[0] + 12 * fields[19] + y * fields[12] + x * 4
+    start = fields[0] + 12 * fields[19]
     order = "little" if fields[7] == 0 else "big"
-    return int.from_bytes(data[offset:offset + 4], order) >> 24
+
+    def pixel(x, y):
+        offset = start + y * fields[12] + x * 4
+        return int.from_bytes(data[offset:offset + 4], order)
+    return pixel
+
+
+def alpha(win, x, y):
+    return capture(win)(x, y) >> 24
+
+
+def contrast_on_white(pixel, bounds):
+    # X11 ARGB is premultiplied. Composite the captured widget on pure white
+    # and compare the brightest glyph interior with its adjacent card surface.
+    def luminance(x, y):
+        argb = pixel(x, y)
+        white = 255 - (argb >> 24)
+        rgb = [min(255, ((argb >> shift) & 255) + white) / 255 for shift in (16, 8, 0)]
+        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
+        return sum(v * weight for v, weight in zip(linear, (.2126, .7152, .0722)))
+
+    x, y, width, height = bounds
+    values = [luminance(i, j) for i in range(x, x + width) for j in range(y, y + height)]
+    return (max(values) + .05) / (min(values) + .05)
 
 
 def verify(binary, temp):
@@ -103,7 +126,17 @@ def verify(binary, temp):
         win = window(app)
         height(348)
         wait_for(is_above, "window manager did not apply default pin")
-        wait_for(lambda: abs(alpha(win, 151, 8) - 219) <= 2, "default glass opacity")
+        wait_for(lambda: abs(alpha(win, 151, 8) - 230) <= 2, "default glass opacity")
+        cpu_contrast = contrast_on_white(capture(win), (110, 51, 31, 17))
+        click(81, 19)
+        height(391)
+        pad = capture(win)
+        hint_contrast = contrast_on_white(pad, (22, 49, 175, 22))
+        count_contrast = contrast_on_white(pad, (22, 90, 63, 22))
+        print(f"Contrast over white: CPU {cpu_contrast:.1f}, input {hint_contrast:.1f}, task count {count_contrast:.1f}", flush=True)
+        assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
+        click(36, 19)
+        height(348)
         initial_card = alpha(win, 151, 50)
         output("xdotool", "windowmove", "--sync", win, 40, 40)
         before = geometry()
@@ -118,8 +151,8 @@ def verify(binary, temp):
         click(284, 140)
         wait_for(is_above, "settings did not restore native pin")
         setting("always_on_top", "true")
-        output("xdotool", "mousemove", "--window", win, 223, 110, "mousedown", 1,
-               "mousemove", "--window", win, 158, 110, "mouseup", 1)
+        output("xdotool", "mousemove", "--window", win, 237, 110, "mousedown", 1,
+               "mousemove", "--window", win, 145, 110, "mouseup", 1)
         wait_for(lambda: abs(alpha(win, 151, 8) - 184) <= 4, "slider drag did not update window alpha")
         click(247, 178)
         setting("refresh_seconds", "2")
@@ -136,13 +169,13 @@ def verify(binary, temp):
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
         click(150, 345)
         wait_for(lambda: "selected = " not in settings.read_text(), "automatic interface selection failed")
-        click(283, 54)
+        click(36, 19)
         height(348)
         assert alpha(win, 151, 50) < initial_card - 20
         print("Native drag, pin, settings and live opacity passed.", flush=True)
         for y in (76, 152, 228, 304):
             click(297, y - 17)
-            height(492)
+            height(470)
             observe(2.3)
             if y == 228:
                 click(275, 278)
@@ -178,25 +211,34 @@ def verify(binary, temp):
         wait_for(lambda: read_memo()["tasks"][1]["done"], "checkbox failed")
         click(253, 103)
         wait_for(lambda: len(read_memo()["tasks"]) == 1, "cleanup failed")
-        click(239, 19)
         click(78, 133)
         key("ctrl+a")
         entered("edited")
         wait_for(lambda: read_memo()["tasks"][0]["text"] == "edited", "inline rename failed")
-        click(239, 19)
         click(289, 133)
         wait_for(lambda: not read_memo()["tasks"], "hover delete failed")
         click(269, 19)
         height(428)
-        click(269, 19)
+        click(81, 19)
         height(391)
         click(62, 302)
         key("ctrl+End")
         entered("notes")
         key("ctrl+1")
         height(348)
-        print("Drawers, card editing and tasks passed. Sampling for 60 s.", flush=True)
+        click(297, 59)
+        height(470)
+        output("xdotool", "mousemove", 795, 796)
+        observe(3)
+        def cpu_ticks():
+            fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")", 1)[1].split()
+            return int(fields[11]) + int(fields[12])
+        print("Sampling CPU Top 5 at the 1 s interval for 60 s.", flush=True)
+        start, ticks = time.monotonic(), cpu_ticks()
         observe(60)
+        cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
+        print(f"CPU drawer: {cpu:.2f}% of one core", flush=True)
+        assert cpu < 3.0, "CPU drawer exceeded its single-core budget"
         key("ctrl+2")
         height(391)
         click(65, 304)
