@@ -3057,7 +3057,7 @@ dependencies = [
 
 [[package]]
 name = "pulse_pad"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "libc",
  "objc2 0.5.2",
