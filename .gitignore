@@ -3,3 +3,13 @@
 *~
 /.idea/
 /.vscode/
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+/config.toml
+memos.json

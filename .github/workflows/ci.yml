@@ -19,7 +19,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       RUSTFLAGS: -Dwarnings
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Ubuntu test dependencies
         if: runner.os == 'Linux'
@@ -45,14 +45,18 @@ jobs:
             --setenv="RUSTFLAGS=$RUSTFLAGS" --setenv="PULSE_PAD_CONFIG_DIR=$RUNNER_TEMP/pad-test" \
             --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && cargo build --release --locked --offline'
-      - name: Test offline and build Release (Apple Silicon)
+      - name: Test offline (Apple Silicon)
         if: runner.os == 'macOS'
-        run: |
-          export PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test"
-          cargo test --locked --offline -- --test-threads=1
-          cargo build --release --locked --offline
-          scripts/package_macos_app.sh target/release/pulse_pad
-          PULSE_PAD_PACKAGE_TEST="$PWD/target/macos" cargo test --locked --offline packaged_upgrade -- --ignored --test-threads=1
+        run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" cargo test --locked --offline -- --test-threads=1
+      - name: Build Release (Apple Silicon)
+        if: runner.os == 'macOS'
+        run: cargo build --release --locked --offline
+      - name: Package and verify the signed app
+        if: runner.os == 'macOS'
+        run: scripts/package_macos_app.sh target/release/pulse_pad
+      - name: Verify signed app update and rollback
+        if: runner.os == 'macOS'
+        run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" PULSE_PAD_PACKAGE_TEST="$PWD/target/macos" cargo test --locked --offline packaged_upgrade -- --ignored --test-threads=1
       - name: Measure the AppKit software window with each Top 10 drawer open
         if: runner.os == 'macOS'
         run: cargo bench --locked --offline --bench macos_resources

@@ -2,7 +2,7 @@
 
 ## 1. 项目概览
 
-PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控与速记工具。源码仓库位于 `/home/shangguan/zy/code/pulse_pad`，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
+PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控与速记工具。文中命令均在源码仓库根目录运行，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
 
 - `Cargo.toml`、`Cargo.lock` 管理依赖，`build.rs` 编译 Slint UI 并推导默认更新仓库。
 - `src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/collectors/linux/`、`src/collectors/macos/` 实现相同的采样接口，`src/platform/` 负责桌面集成，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
@@ -14,7 +14,7 @@ PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控�
 | 用途 | 默认路径 | 使用约定 |
 | --- | --- | --- |
 | 正式使用版 | `~/.local/bin/pulse_pad` | Ubuntu 桌面图标通过 `~/.local/share/applications/pulse_pad.desktop` 启动。仅由用户手动运行 `./install.sh` 或客户端自更新覆盖。 |
-| 本地调试版 | `/home/shangguan/zy/code/pulse_pad/target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
+| 本地调试版 | `./target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
 | 用户数据 | `~/.config/pulse_pad/` | `config.toml` 保存配置，`memos.json` 保存备忘。设置绝对路径 `XDG_CONFIG_HOME` 后，两份文件位于其 `pulse_pad/` 子目录。 |
 
 macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。两端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
@@ -58,7 +58,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 ## 6. Git 身份、推送 main、双端 CI 与发版权限
 
-修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱（包括 `xingshentech.com`），不得以全局配置替代本地校验。
+修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱，不得以全局配置替代本地校验。
 
 ```bash
 (
@@ -73,7 +73,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 )
 ```
 
-1. **在原仓库提交并推送。** 第 5 节门禁与上述身份校验通过后，执行 `git add -- <本次改动路径>`，检查 `git diff --cached --check` 与 `git diff --cached`。按 Conventional Commits 在 `main` 提交，记录 `git rev-parse HEAD`，再执行 `git push origin main`。
+1. **在原仓库提交并推送。** 第 5 节门禁与上述身份校验通过后，执行 `git add -- <本次改动路径>`，检查 `git diff --cached --check` 与 `git diff --cached`。按第 8 节扫描暂存内容和拟用提交信息，通过后按 Conventional Commits 在 `main` 提交，记录 `git rev-parse HEAD`，再执行 `git push origin main`。
 2. **沙箱审批。** 在 `workspace-write` + `on-request` 下，若 `.git` 只读或网络隔离阻止暂存、提交、推送或查询 CI，直接为对应命令申请沙箱外执行权限。用户放行后在原仓库继续。审批被拒或当前策略无法弹出审批时，报告具体命令、原因和已完成步骤，保留工作区供恢复执行。
 3. **跟踪本次提交的双端 CI。** 用 `gh run list --workflow ci.yml --branch main --commit <完整提交 SHA> --event push` 找到对应运行，等待排队和执行结束。用 `gh run view <run-id> --json headSha,jobs,url` 核对 SHA 和两个矩阵任务的结果。没有 `gh` 时，通过 GitHub REST API 查询 `ci.yml` 在 `main` 上的 push runs、对应 jobs 和日志，沿用环境代理与当前账户的 Actions 读取权限。
 4. **失败修复。** 遇到编译错误、警告或测试失败，用 `gh run view <run-id> --log-failed` 或 REST jobs 日志定位失败步骤。修复后重新执行本地门禁、身份校验、提交和推送，跟踪新 SHA，直到同一提交的 `ubuntu-latest` 和 `macos-latest` 均为 `success`。无法取得日志时，如实报告可核实的状态。
@@ -92,16 +92,33 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 **前台运行**
 
 ```bash
-cd /home/shangguan/zy/code/pulse_pad && ./target/release/pulse_pad
+./target/release/pulse_pad
 ```
 
 **后台运行并查看内存**
 
 ```bash
-cd /home/shangguan/zy/code/pulse_pad && {
+{
   ./target/release/pulse_pad &
   pulse_pad_pid=$!
   sleep 2
   grep -E '^(Name|VmRSS|Threads):' "/proc/$pulse_pad_pid/status"
 }
 ```
+
+## 8. 公开仓库安全与敏感信息禁令
+
+下列规定适用于所有文件、测试夹具、二进制资源和提交信息。
+
+- 严禁写入 API Key、访问令牌、密码、会话 Cookie、SSH 密钥、证书或环境凭据文件。CI 通过 GitHub 提供的凭据引用获取权限。
+- 严禁写入真实机器或服务器的 IP、代理端点、主机名、SSH 别名、内网域名、公司邮箱、内部仓库地址及内部项目代号。举例使用 `<company_domain>` 等占位符。
+- 严禁写入本机用户名和带有个人目录的绝对路径。文档及调试命令从仓库根目录使用相对路径。需要绝对路径的系统接口和测试在运行时构造。
+- 用户真实的配置、待办和笔记只存于运行时数据目录。测试在临时目录中生成合成数据。私有配置、密钥文件与构建产物由 `.gitignore` 排除。
+
+**每次提交均须通过暂存区与提交信息扫描。** 在新检出中运行 `git config --local core.hooksPath .githooks` 启用随仓库提供的 `commit-msg` 钩子。已有自定义钩子的检出应在其 `commit-msg` 中调用同一检查。钩子从 `git diff --cached` 枚举变更，并从索引读取即将提交的完整文件，检查新增或修改的文件名、内容和 Git 提供的最终提交信息。手动运行相同检查的命令如下，先将 `message_file` 设为拟用提交信息文件的路径。
+
+```sh
+python3 scripts/check_public.py --message-file "$message_file"
+```
+
+维护者可用 `PULSE_PAD_PRIVATE_TERMS_FILE` 指向仓库外的本地禁用词表（每行一个私有域名、别名或代号）。命中、读取失败或无法运行检查时，立即中止提交。输出仅包含位置与类别。核对命中后修正内容并重新暂存、复检，禁止跳过钩子。发现历史命中时仅报告提交哈希、相对路径和类别，凭据轮换与历史清理由用户决定。
