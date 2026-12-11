@@ -69,4 +69,4 @@ jobs:
         run: cargo bench --locked --offline --bench macos_resources
       - name: Exercise X11 desktop and measure CPU and RSS
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py
+        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py
