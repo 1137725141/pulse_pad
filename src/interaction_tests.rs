@@ -394,6 +394,22 @@ fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
 }
 
 #[test]
+fn native_drawer_resize_uses_only_the_target_height() {
+    let d = Desktop::new();
+    d.ui.set_animate_drawer(false);
+    d.ui.invoke_activate("cpu".into());
+    d.session.cancel(&d.ui);
+    d.session.update_rows(vec![DetailRow::default(); 10]);
+    d.advance(1);
+    d.advance(1); // Dispatch the queued frame-height change.
+    assert_eq!(d.ui.window().size().height, 530);
+    d.ui.invoke_activate("cpu".into());
+    d.advance(1);
+    d.advance(1); // Dispatch the queued frame-height change.
+    assert_eq!(d.ui.window().size().height, 310);
+}
+
+#[test]
 fn display_presets_scale_the_shared_layout_once_and_persist() {
     let d = Desktop::new();
     let old: Config = toml::from_str("refresh_seconds = 2").unwrap();

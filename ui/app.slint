@@ -67,9 +67,14 @@ export component App inherits Window {
     // The window and card layout share the same two animated lengths. Sampling
     // stops as soon as a drawer closes, independently of the short transition.
     property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
-    property <length> cpu-drawer: root.drawer-key == "cpu" ? root.ranked-height : 0px;
-    property <length> memory-drawer: root.drawer-key == "memory" ? root.ranked-height : 0px;
-    animate cpu-drawer, memory-drawer { duration: 130ms; easing: ease-out; }
+    in property <bool> animate-drawer: true;
+    property <length> cpu-target: root.drawer-key == "cpu" ? root.ranked-height : 0px;
+    property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height : 0px;
+    property <length> animated-cpu: root.cpu-target;
+    property <length> animated-memory: root.memory-target;
+    animate animated-cpu, animated-memory { duration: 130ms; easing: ease-out; }
+    property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
+    property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
         + root.cpu-drawer + root.memory-drawer

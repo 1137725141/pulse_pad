@@ -54,7 +54,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测四种 Top 10 视图的单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
-推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，在独立的 Release 配置基准进程内以 2x 缩放驱动真实 AppKit 窗口，核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响，再核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用两个独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测四种抽屉。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
 
 ## 6. Git 身份、推送 main、双端 CI 与发版权限
 
@@ -75,10 +75,17 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 1. **在原仓库提交并推送。** 第 5 节门禁与上述身份校验通过后，执行 `git add -- <本次改动路径>`，检查 `git diff --cached --check` 与 `git diff --cached`。按第 8 节扫描暂存内容和拟用提交信息，通过后按 Conventional Commits 在 `main` 提交，记录 `git rev-parse HEAD`，再执行 `git push origin main`。
 2. **沙箱审批。** 在 `workspace-write` + `on-request` 下，若 `.git` 只读或网络隔离阻止暂存、提交、推送或查询 CI，直接为对应命令申请沙箱外执行权限。用户放行后在原仓库继续。审批被拒或当前策略无法弹出审批时，报告具体命令、原因和已完成步骤，保留工作区供恢复执行。
-3. **跟踪本次提交的双端 CI。** 用 `gh run list --workflow ci.yml --branch main --commit <完整提交 SHA> --event push` 找到对应运行，等待排队和执行结束。用 `gh run view <run-id> --json headSha,jobs,url` 核对 SHA 和两个矩阵任务的结果。没有 `gh` 时，通过 GitHub REST API 查询 `ci.yml` 在 `main` 上的 push runs、对应 jobs 和日志，沿用环境代理与当前账户的 Actions 读取权限。
-4. **失败修复。** 遇到编译错误、警告或测试失败，用 `gh run view <run-id> --log-failed` 或 REST jobs 日志定位失败步骤。修复后重新执行本地门禁、身份校验、提交和推送，跟踪新 SHA，直到同一提交的 `ubuntu-latest` 和 `macos-latest` 均为 `success`。无法取得日志时，如实报告可核实的状态。
+3. **自动跟踪 Desktop CI。** 推送后用 `gh run list -R 1137725141/pulse_pad --workflow ci.yml --branch main --commit <SHA> --event push --json databaseId,status,conclusion` 定位本次提交。用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待两个任务结束，核对 head SHA 及 Ubuntu、macOS 两个 verify 任务均为 success。旧版 gh 缺少过滤参数时，用 Actions REST API 按工作流、分支、事件与完整 SHA 精确匹配，再 watch 对应运行。
+4. **自动修复上限。** 任一端失败即执行 `gh run view <id> -R 1137725141/pulse_pad --log-failed`，依据日志修复，再执行全套本地门禁、身份校验、暂存扫描、提交、推送和盯盘。单次任务最多自动修复重试三轮。三轮后仍失败，停止并报告失败的 SHA、运行、步骤、根因和未验证项。禁止通过放宽性能门限或跳过检查取得绿灯。
 
-**正式发版必须由用户逐次明确授权。** 日常推送与 CI 修复的授权仅覆盖 `main`。未经逐次指令，严禁修改 `Cargo.toml` 的 `version`、创建或推送任何 `v*` 标签、操作 GitHub Release，或运行 `./install.sh` 覆盖 `~/.local/bin/pulse_pad`。`.github/workflows/release.yml` 由推送 `v*` 标签触发，并校验标签与包版本一致。
+**按当次指令发版。** 日常任务只推送 main。仅当用户在当前对话明确授权发布新版本时，在 main 的双端 Desktop CI 全绿后自动执行以下步骤：
+
+1. 确认目标版本、标签可用且远端 main 对应已验证的提交。升级 `Cargo.toml` 中的包版本，运行 `cargo update --offline -p pulse_pad` 并核对锁文件差异。
+2. 执行本地测试、Release 构建、身份校验与第 8 节的暂存文件及提交信息扫描。提交 `chore: release vX.Y.Z`，推送 main。按发布提交的 SHA 核验双端 CI。
+3. 在通过验证的发布提交上执行 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。按标签和 SHA 找到 release.yml 的 **Publish desktop release**，用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待完成。
+4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产和 `SHA256SUMS.txt`。报告 Release 链接与校验结果。
+
+禁止强推、移动已发布的标签、绕过 `scripts/check_public.py` 或 `.githooks/commit-msg`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
 
 ## 7. 交付汇报模板
 
@@ -87,7 +94,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 1. **改动**　说明行为变化，列出本次修改的文件。
 2. **验证**　给出 `cargo test` 通过数、`cargo build --release` 状态及警告情况，适用时列出测量条件、VmRSS、单核 CPU 和超限项。
 3. **提交与 CI**　给出提交哈希、`origin/main` 推送结果、当前分支和工作区状态。附上与推送 SHA 对应的 Actions 运行链接，分别列出 Ubuntu 和 macOS 任务结论。有阻塞时写明最后核实的步骤及待验证项。
-4. **本地运行**　提醒用户先验证调试效果，再自行决定是否运行 `./install.sh` 更新桌面图标版或打标签发版。以下两种启动方式任选其一。
+4. **本地运行**　提醒用户先验证调试效果，由用户自行安装桌面图标版。已授权发版时附标签、发布运行、附件和客户端更新结果。以下两种启动方式任选其一。
 
 **前台运行**
 

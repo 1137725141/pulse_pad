@@ -121,10 +121,11 @@ v1.0 单进程视图在 Ubuntu 22.04.5 的 QEMU/Xvfb 对照测试中，运行 JW
 
 Top 10 在 Ubuntu 22.04.5 的 QEMU/Xvfb 环境实测，启用 X11 共享内存，保留 233 个可见进程、全部四张卡片与 1 秒采样。每种视图连续测量 60 秒。CPU 抽屉按应用和按进程时分别占单核 2.93% 和 2.56%，内存抽屉分别为 2.10% 和 2.38%，展开态 VmRSS 为 16.62–16.84 MB。相同虚拟机缺少 `/dev/shm` 时，软件后端回退到整窗传输，实测最高单核占用为 3.35%。
 
-Apple Silicon CI also packages the real Release app and checks its signature and update rollback. A standalone Release-profile benchmark runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each Top 10 view warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
+Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each Top 10 view warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Both processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
 
 ```sh
-cargo bench --locked -j 2 --bench macos_resources
+SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources -- --appearance
+SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources
 ```
 
 The X11 regression also checks the desktop window class, per-user autostart file, update settings, grouped and individual views, and save-on-SIGTERM. Offline update tests cover valid and tampered downloads, executable replacement, successful launch and rollback. The workflow builds and tests with two Cargo jobs. Bundled Noto glyphs are distributed under the [SIL Open Font License](ui/assets/OFL.txt).
