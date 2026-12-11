@@ -37,14 +37,18 @@ mod tests {
     fn entry_and_autostart_round_trip() {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join("autostart/pulse_pad.desktop");
-        let exe = Path::new("/home/Test User/100%/.local/bin/pulse_pad");
+        let exe = home.path().join("Test App/100%/pulse_pad");
         assert!(entry(Path::new("~/bin/pulse_pad")).is_err());
         assert!(entry(Path::new("/tmp/o\nn")).is_err());
-        set_autostart(&file, true, exe).unwrap();
+        set_autostart(&file, true, &exe).unwrap();
         let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("Exec=\"/home/Test User/100%%/.local/bin/pulse_pad\"\n"));
+        let arg = text
+            .lines()
+            .find_map(|line| line.strip_prefix("Exec="))
+            .unwrap();
+        assert!(arg.starts_with("\"/") && arg.ends_with("/Test App/100%%/pulse_pad\""));
         assert!(text.contains("StartupWMClass=pulse_pad\n"));
-        set_autostart(&file, false, exe).unwrap();
+        set_autostart(&file, false, &exe).unwrap();
         assert!(!file.exists());
     }
 }
