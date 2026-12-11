@@ -1,4 +1,4 @@
-use super::{local_error, lock_running, Result};
+use super::{has_pulsepad_signing_id, local_error, lock_running, Result};
 use std::{
     ffi::CString,
     fs,
@@ -59,19 +59,21 @@ impl Bundle {
             }
         }
         let ok = Command::new("/usr/bin/codesign")
-            .args([
-                "--verify",
-                "--deep",
-                "--strict",
-                "-R",
-                "identifier \"com.pulsepad.app\"",
-            ])
+            .args(["--verify", "--deep", "--strict", "--verbose=2"])
             .arg(&staged)
             .status()
             .map_err(local_error)?
             .success();
         if !ok {
             return Err("应用签名与版本资源不匹配".into());
+        }
+        let details = Command::new("/usr/bin/codesign")
+            .arg("-dv")
+            .arg(&staged)
+            .output()
+            .map_err(local_error)?;
+        if !details.status.success() || !has_pulsepad_signing_id(&details.stderr) {
+            return Err("无法确认 PulsePad 签名标识".into());
         }
         Ok(Self(tmp))
     }
@@ -145,7 +147,7 @@ mod tests {
             .install(&exe, &previous, |path| {
                 assert_ne!(fs::metadata(path)?.ino(), previous.ino());
                 assert!(Command::new("/usr/bin/codesign")
-                    .args(["--verify", "--deep", "--strict"])
+                    .args(["--verify", "--deep", "--strict", "--verbose=2"])
                     .arg(&app)
                     .status()?
                     .success());

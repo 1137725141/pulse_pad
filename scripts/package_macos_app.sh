@@ -15,6 +15,8 @@ mkdir -p "$out"
 work=$(mktemp -d "$out/.package.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 app="$work/PulsePad.app"
+bundle_id=com.pulsepad.app
+update_binary="$work/pulse_pad-macos-arm64"
 icons="$work/AppIcon.iconset"
 mkdir -p "$icons" "$app/Contents/MacOS" "$app/Contents/Resources"
 rsvg-convert --width 1024 --height 1024 --output "$work/icon.png" assets/pulse_pad.svg
@@ -29,17 +31,27 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
 install -m 755 "$binary" "$app/Contents/MacOS/pulse_pad"
 version=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "pulse_pad"))')
-python3 - "$app/Contents/Info.plist" "$version" <<'PY'
+python3 - "$app/Contents/Info.plist" "$version" "$bundle_id" <<'PY'
 import plistlib, re, sys
 with open(sys.argv[1], "wb") as f:
-    plistlib.dump(dict(CFBundleIdentifier="com.pulsepad.app", CFBundleName="PulsePad",
+    plistlib.dump(dict(CFBundleIdentifier=sys.argv[3], CFBundleName="PulsePad",
         CFBundleExecutable="pulse_pad", CFBundlePackageType="APPL", CFBundleIconFile="AppIcon.icns",
         CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString=sys.argv[2],
         CFBundleVersion=re.split(r"[-+]", sys.argv[2])[0], LSMinimumSystemVersion="11.0",
         NSHighResolutionCapable=True, LSUIElement=False), f)
 PY
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict -R 'identifier "com.pulsepad.app"' "$app"
-cp "$app/Contents/MacOS/pulse_pad" "$work/pulse_pad-macos-arm64"
+codesign --force --deep --sign - --identifier "$bundle_id" "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+# The executable seals this bundle's Info.plist and CodeResources. Ship those
+# exact signed bytes for the updater to verify in the reconstructed bundle.
+cp "$app/Contents/MacOS/pulse_pad" "$update_binary"
+cmp "$app/Contents/MacOS/pulse_pad" "$update_binary"
+for signed in "$app" "$update_binary"; do
+    identifier_line=$(codesign -dv "$signed" 2>&1 | sed -n '/^Identifier=/p')
+    if [[ "$identifier_line" != "Identifier=$bundle_id" ]]; then
+        echo "Unexpected signing identifier for $signed" >&2
+        exit 1
+    fi
+done
 COPYFILE_DISABLE=1 tar -czf "$work/PulsePad-macos-arm64.tar.gz" -C "$work" PulsePad.app
-mv "$work/pulse_pad-macos-arm64" "$work/PulsePad-macos-arm64.tar.gz" "$out/"
+mv "$update_binary" "$work/PulsePad-macos-arm64.tar.gz" "$out/"
