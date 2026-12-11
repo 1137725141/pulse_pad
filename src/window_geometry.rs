@@ -1,4 +1,4 @@
-use crate::{winit, App, WinitWindowAccessor};
+use crate::{App, WinitWindowAccessor};
 use slint::{ComponentHandle, PhysicalSize};
 
 /// The layout always uses 320 design units. Only this boundary converts it to pixels.
@@ -39,8 +39,11 @@ pub fn apply_scale(ui: &App, native_scale: f64) -> PhysicalSize {
 /// OS would convert using screen DPI alone after a compact-mode page change.
 pub fn resize(window: &slint::Window, height: f32) -> PhysicalSize {
     let size = frame_pixels(height, window.scale_factor());
+    #[cfg(target_os = "macos")]
+    window.with_winit_window(|native| crate::platform::set_content_limits(native, size));
+    #[cfg(not(target_os = "macos"))]
     window.with_winit_window(|native| {
-        let pixels = winit::dpi::PhysicalSize::new(size.width, size.height);
+        let pixels = crate::winit::dpi::PhysicalSize::new(size.width, size.height);
         native.set_min_inner_size(Some(pixels));
         native.set_max_inner_size(Some(pixels));
     });

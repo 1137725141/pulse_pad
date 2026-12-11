@@ -14,14 +14,27 @@ fn cpu_seconds() -> f64 {
 }
 
 // Read both fields in the same libproc snapshot of this GUI process.
-fn memory() -> (u64, u64) {
+fn memory() -> (u64, u64, u64) {
     let u = collectors::native::usage(std::process::id() as i32)
         .unwrap_or_else(|| panic!("proc_pid_rusage(self): {}", io::Error::last_os_error()));
     assert!(
         u.ri_phys_footprint > 0 && u.ri_resident_size > 0,
         "missing process memory counters"
     );
-    (u.ri_phys_footprint, u.ri_resident_size)
+    (
+        u.ri_phys_footprint,
+        u.ri_resident_size,
+        u.ri_lifetime_max_phys_footprint,
+    )
+}
+
+fn checkpoint(stage: &str) {
+    let (footprint, rss, lifetime_peak) = memory();
+    println!("AppKit {stage} phys_footprint={footprint} rss={rss} lifetime_peak={lifetime_peak}");
+    assert!(
+        footprint.max(lifetime_peak) < FOOTPRINT_LIMIT,
+        "footprint cap at {stage}"
+    );
 }
 
 // Called on the Cocoa main thread before the application starts any workers.
@@ -56,17 +69,18 @@ struct Window {
 pub(super) struct Measurement {
     _timer: Timer,
     passed: Rc<Cell<usize>>,
+    expected: usize,
 }
 
 impl Measurement {
     pub(super) fn finish(self) -> io::Result<()> {
-        if self.passed.get() == CASES.len() {
+        if self.passed.get() == self.expected {
             Ok(())
         } else {
             Err(io::Error::other(format!(
                 "macOS resource gate: {}/{} views passed",
                 self.passed.get(),
-                CASES.len()
+                self.expected
             )))
         }
     }
@@ -95,9 +109,64 @@ fn glass_geometry(ui: &App, percent: i32, alpha: f64) {
     })).flatten().expect("AppKit window handle");
 }
 
-pub(super) fn start(ui: &App) -> Measurement {
-    let mut appearance_step = 0;
+// A separate GUI process repeats the original scale -> open sequence. The
+// kernel lifetime peak also catches frames allocated between our checkpoints.
+fn appearance(ui: &App) -> Measurement {
+    let ui = ui.as_weak();
+    let timer = Timer::default();
+    let passed = Rc::new(Cell::new(0));
+    let count = passed.clone();
+    let mut step = 0;
     let mut standard_scale = 1.;
+    timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        let ui = ui.unwrap();
+        match step {
+            0 => {
+                glass_geometry(&ui, 100, 0.90);
+                standard_scale = ui.window().scale_factor();
+                checkpoint("standard mapped");
+                ui.invoke_opacity_change(0.72);
+                ui.invoke_change_scale(85);
+                checkpoint("compact requested");
+            }
+            1 => {
+                assert!((ui.window().scale_factor() - standard_scale * 0.85).abs() < 1e-5);
+                glass_geometry(&ui, 85, 0.72);
+                checkpoint("compact presented");
+                ui.invoke_change_scale(100);
+                ui.invoke_opacity_change(0.90);
+                checkpoint("standard requested");
+            }
+            2 => {
+                assert_eq!(ui.window().scale_factor(), standard_scale);
+                glass_geometry(&ui, 100, 0.90);
+                checkpoint("standard restored");
+                ui.invoke_activate("cpu".into());
+                checkpoint("first drawer requested after restore");
+            }
+            _ => {
+                checkpoint("post-scale CPU drawer");
+                if ui.get_detail_labels().row_count() > 0 && step >= 6 {
+                    count.set(1);
+                    ui.invoke_close_app();
+                }
+                assert!(step < 20, "CPU drawer never received process rows");
+            }
+        }
+        step += 1;
+    });
+    Measurement {
+        _timer: timer,
+        passed,
+        expected: 1,
+    }
+}
+
+pub(super) fn start(ui: &App) -> Measurement {
+    checkpoint("window shown");
+    if std::env::args().any(|arg| arg == "--appearance") {
+        return appearance(ui);
+    }
     let mut case = 0;
     let mut since = Instant::now();
     let mut window = None;
@@ -113,41 +182,20 @@ pub(super) fn start(ui: &App) -> Measurement {
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         let Some(&(drawer, grouped)) = CASES.get(case) else { return };
         let ui = ui.unwrap();
-        match appearance_step {
-            0 => {
-                glass_geometry(&ui, 100, 0.90);
-                standard_scale = ui.window().scale_factor();
-                ui.invoke_opacity_change(0.72);
-                ui.invoke_change_scale(85);
-                appearance_step += 1;
-                return;
-            }
-            1 => {
-                assert!((ui.window().scale_factor() - standard_scale * 0.85).abs() < 1e-5);
-                glass_geometry(&ui, 85, 0.72);
-                ui.invoke_change_scale(100);
-                ui.invoke_opacity_change(0.90);
-                appearance_step += 1;
-                return;
-            }
-            2 => {
-                assert_eq!(ui.window().scale_factor(), standard_scale);
-                glass_geometry(&ui, 100, 0.90);
-                appearance_step += 1;
-            }
-            _ => {}
-        }
         if ui.get_drawer_key() != drawer || ui.get_grouped() != grouped {
+            println!("begin drawer={drawer} grouped={grouped}");
+            checkpoint("before drawer change");
             ui.invoke_grouping(grouped);
             if ui.get_drawer_key() != drawer {
                 ui.invoke_activate(drawer.into());
             }
+            checkpoint("drawer requested");
             since = Instant::now();
             window = None;
             warmup_peak = 0;
             return;
         }
-        let (footprint, rss) = memory();
+        let (footprint, rss, lifetime_peak) = memory();
         if since.elapsed() < WARMUP {
             warmup_peak = warmup_peak.max(footprint);
             return;
@@ -177,8 +225,8 @@ pub(super) fn start(ui: &App) -> Measurement {
         let pixel_width = ui.window().size().width;
         let sized = pixel_width == (320. * scale).round() as u32
             && graph_width == (renderer::WIDTH * renderer::raster_scale(scale)) as u32;
-        let ok = sized && stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
-        println!("{drawer} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} CPU={cpu:.2}% passed={ok}",
+        let ok = lifetime_peak < FOOTPRINT_LIMIT && sized && stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
+        println!("{drawer} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} lifetime_peak={lifetime_peak} CPU={cpu:.2}% passed={ok}",
             stats.samples, stats.min_rows, stats.footprint, stats.rss);
         count.set(count.get() + usize::from(ok));
         case += 1;
@@ -189,5 +237,6 @@ pub(super) fn start(ui: &App) -> Measurement {
     Measurement {
         _timer: timer,
         passed,
+        expected: CASES.len(),
     }
 }

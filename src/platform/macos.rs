@@ -31,7 +31,9 @@ pub(crate) fn with_view<T>(
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
     };
-    Some(f(unsafe { handle.ns_view.cast().as_ref() }))
+    Some(objc2::rc::autoreleasepool(|_| {
+        f(unsafe { handle.ns_view.cast().as_ref() })
+    }))
 }
 
 pub fn configure_glass(native: &Window, frameless: bool, render_scale: f64) {
@@ -39,26 +41,55 @@ pub fn configure_glass(native: &Window, frameless: bool, render_scale: f64) {
     use objc2_quartz_core::CATransaction;
     with_view(native, |view| {
         let Some(window) = view.window() else { return };
-        window.setOpaque(false);
-        let clear = unsafe { NSColor::clearColor() };
-        window.setBackgroundColor(Some(&clear));
-        window.setHasShadow(true);
-        view.setWantsLayer(true);
-        if let Some(layer) = unsafe { view.layer() } {
-            // CoreGraphics receives opaque RGB from softbuffer. Clip its child
-            // layer in AppKit points and let WindowServer composite the result.
-            CATransaction::begin();
-            CATransaction::setDisableActions(true);
-            layer.setOpaque(false);
-            layer.setCornerRadius(if frameless {
-                14. * render_scale / window.backingScaleFactor()
-            } else {
-                0.
-            });
-            layer.setMasksToBounds(frameless);
-            CATransaction::commit();
+        if unsafe { window.isOpaque() || window.backgroundColor().alphaComponent() != 0. } {
+            window.setOpaque(false);
+            let clear = unsafe { NSColor::clearColor() };
+            window.setBackgroundColor(Some(&clear));
         }
+        if !window.hasShadow() {
+            window.setHasShadow(true);
+        }
+        if !unsafe { view.wantsLayer() } {
+            view.setWantsLayer(true);
+        }
+        let Some(layer) = (unsafe { view.layer() }) else {
+            return;
+        };
+        let radius = if frameless {
+            14. * render_scale / window.backingScaleFactor()
+        } else {
+            0.
+        };
+        if !layer.isOpaque() && layer.masksToBounds() == frameless && layer.cornerRadius() == radius
+        {
+            return;
+        }
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        layer.setOpaque(false);
+        layer.setCornerRadius(radius);
+        layer.setMasksToBounds(frameless);
+        CATransaction::commit();
         unsafe { window.invalidateShadow() };
+    });
+}
+
+/// Winit's two Cocoa size-hint setters each call setContentSize as well.
+pub fn set_content_limits(native: &Window, pixels: slint::PhysicalSize) {
+    with_view(native, |view| {
+        let Some(window) = view.window() else { return };
+        let scale = window.backingScaleFactor();
+        let mut points = view.bounds().size;
+        points.width = f64::from(pixels.width) / scale;
+        points.height = f64::from(pixels.height) / scale;
+        unsafe {
+            if window.contentMinSize() != points {
+                window.setContentMinSize(points);
+            }
+            if window.contentMaxSize() != points {
+                window.setContentMaxSize(points);
+            }
+        }
     });
 }
 

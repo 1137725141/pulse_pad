@@ -1030,6 +1030,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_winit_window_attributes_hook(platform::window_attributes)
         .select()?;
     let ui = App::new()?;
+    // CoreGraphics submits a full RGB surface for each distinct drawer height.
+    // On AppKit size the native window once per result set.
+    #[cfg(target_os = "macos")]
+    ui.set_animate_drawer(false);
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
     platform::watch_termination(term, ui.as_weak())?;

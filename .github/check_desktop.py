@@ -150,7 +150,9 @@ def verify(binary, temp):
         assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
         click(36, 19)
         height(310)
-        initial_card = alpha(win, 151, 50)
+        # Sample the gutter between the chart and text, clear of a real CPU temperature badge.
+        card_pixel = (100, 70)
+        initial_card = alpha(win, *card_pixel)
         output("xdotool", "windowmove", "--sync", win, 40, 40)
         before = geometry()
         output("xdotool", "mousemove", "--window", win, 211, 19, "mousedown", 1, "sleep", ".2",
@@ -222,7 +224,7 @@ def verify(binary, temp):
         # Composite the card over the panel and allow rounding in both alpha channels.
         panel = alpha(win, 151, 8) / 255
         expected = round(255 * (1 - (1 - panel) * (1 - 0.88 * panel)))
-        wait_for(lambda: abs(alpha(win, 151, 50) - expected) <= 3, "card opacity did not follow the panel")
+        wait_for(lambda: abs(alpha(win, *card_pixel) - expected) <= 3, "card opacity did not follow the panel")
         assert expected < initial_card
         print("Native drag, pin, settings and live opacity passed.", flush=True)
         for y in (72, 138, 204, 270):
