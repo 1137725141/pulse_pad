@@ -954,6 +954,10 @@ fn initialize(
     Ok(s)
 }
 
+#[cfg(test)]
+#[path = "../.github/memory_metric.rs"]
+mod memory_metric;
+
 #[cfg(all(test, target_os = "macos"))]
 #[path = "../.github/measure_macos.rs"]
 mod measure_macos;
@@ -997,12 +1001,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.start_update(&ui, false);
     }
     #[cfg(all(test, target_os = "macos"))]
-    let _measurement = measure_macos::start(&ui);
+    let measurement = measure_macos::start(&ui);
     slint::run_event_loop()?;
     s.cancel(&ui);
     if !s.flush(&ui) {
         return Err("PulsePad could not save changes".into());
     }
+    #[cfg(all(test, target_os = "macos"))]
+    measurement.finish()?;
     Ok(())
 }
 

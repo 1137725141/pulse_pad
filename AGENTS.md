@@ -22,7 +22,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 ## 3. 技术与性能红线
 
 - 使用 Rust + Slint。Slint 必须保留 `default-features = false`，窗口后端只选 `backend-winit`，渲染器只选 `renderer-software`。保留现有标准库、兼容性与 Winit 访问特性。禁止引入 OpenGL、Vulkan、Skia、FemtoVG 等硬件渲染路径。
-- Release 常驻 `VmRSS < 50 MB`（50,000,000 字节），目标 15–25 MB。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
+- Release 内存上限为 50,000,000 字节，目标 15–25 MB。Linux 的 `VmRSS`、macOS 进程的 `ri_phys_footprint` 均须严格低于上限。macOS 同时记录 `ri_resident_size`，用于分析共享驻留页等因素。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
 - 平台适配通过 `#[cfg(target_os = "...")]` 在编译期选择，平台依赖放入对应的 Cargo target 表。公共 UI、采样调度与历史缓冲复用同一实现。Linux 系统指标直接读取 `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。macOS 直接使用 Mach、sysctl、libproc、getifaddrs 和 statvfs，采集禁止调用 `vm_stat`、`netstat` 等命令。Apple Silicon 温度保持缺省。
 - 不加 GPU 监控、重型数据库或 `tokio` 等重型异步运行时。配置用 `toml`，备忘用 `serde_json`。沿用 `src/config.rs` 的原子写入，在目标文件同目录写临时文件、同步后 `rename`。
 
@@ -54,7 +54,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测 CPU 抽屉与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
-推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，驱动真实 AppKit 窗口，对四种展开视图各测 60 秒，执行相同的 50 MB RSS、单核 3% 门禁。
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，在独立的 Release 配置基准进程内驱动真实 AppKit 窗口。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
 
 ## 6. Git 身份、推送 main、双端 CI 与发版权限
 
