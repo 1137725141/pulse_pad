@@ -14,6 +14,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BINARY_LIMIT: u64 = 96 * 1024 * 1024;
 #[cfg(target_os = "macos")]
 mod macos;
+
+#[cfg(any(target_os = "macos", test))]
+fn has_pulsepad_signing_id(details: &[u8]) -> bool {
+    String::from_utf8_lossy(details)
+        .lines()
+        .filter_map(|line| line.strip_prefix("Identifier="))
+        .eq(["com.pulsepad.app"])
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Available {
     pub tag: String,
@@ -273,6 +282,21 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codesign_display_requires_one_exact_identifier() {
+        let valid = b"Executable=/Applications/PulsePad.app/Contents/MacOS/pulse_pad\nIdentifier=com.pulsepad.app\nSignature=adhoc\n";
+        assert!(has_pulsepad_signing_id(valid));
+        for invalid in [
+            &b"Signature=adhoc\n"[..],
+            b"Identifier=com.pulsepad.app.helper\n",
+            b"Executable=Identifier=com.pulsepad.app\n",
+            b"Identifier=com.pulsepad.app\nIdentifier=other\n",
+        ] {
+            assert!(!has_pulsepad_signing_id(invalid));
+        }
+    }
+
     #[test]
     fn versions_and_repositories() {
         assert!(newer("v1.10.0", "1.9.0").unwrap());
