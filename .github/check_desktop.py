@@ -77,7 +77,7 @@ def verify(binary, temp):
     settings, notes = config / "config.toml", config / "memos.json"
     settings.write_text('auto_check_updates = false\n[network.aliases]\nlo = "本地回环"\n')
     notes.write_text(json.dumps({"tasks": [], "scratch": "桥梁温度\n"}, ensure_ascii=False))
-    env = dict(os.environ, XDG_CONFIG_HOME=str(temp), WINIT_X11_SCALE_FACTOR="1")
+    env = dict(os.environ, XDG_CONFIG_HOME=str(temp), PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="1")
     env.pop("WAYLAND_DISPLAY", None)
     read_memo = lambda: json.loads(notes.read_text())
     peak_rss = peak_hwm = 0

@@ -1,8 +1,4 @@
-use crate::collectors::{
-    cpu,
-    memory::{Memory, GIB},
-    network, storage, Detail,
-};
+use crate::collectors::{memory::GIB, native, network, storage, Detail};
 use crate::config::Config;
 use crate::renderer::{
     gauge,
@@ -11,14 +7,11 @@ use crate::renderer::{
 use crate::{App, CardData, CardValues, DetailRow, InterfaceRow, Theme};
 use slint::{Color, ComponentHandle};
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub struct Monitor {
-    cpu: cpu::Cpu,
-    sensors: Vec<PathBuf>,
-    net: network::Network,
+    cpu: native::Cpu,
+    net: native::Network,
     last_disk: Option<Instant>,
     history: [History; 2],
     plots: [Plot; 3],
@@ -148,7 +141,6 @@ impl Monitor {
             rates: Vec::new(),
             history: Default::default(),
             plots: Default::default(),
-            sensors: cpu::temperature_paths(Path::new("/sys/class/hwmon")),
             last_disk: None,
             interfaces: Default::default(),
             last_gauge: None,
@@ -156,7 +148,7 @@ impl Monitor {
     }
 
     pub fn pause(&mut self) {
-        self.cpu = Default::default();
+        self.cpu.reset();
         self.net = Default::default();
         self.history = Default::default();
         self.interfaces = Default::default();
@@ -168,9 +160,7 @@ impl Monitor {
         if show("cpu") {
             let c = &mut self.cards[0];
             let values = &mut self.values[0];
-            let stat = fs::read_to_string("/proc/stat").unwrap_or_default();
-            let (total, peak) = self.cpu.update(&stat);
-            let temp = cpu::temperature(&self.sensors);
+            let (total, peak, temp) = self.cpu.sample();
             let heat = temp.unwrap_or(0.);
             c.accent = warning(
                 theme.get_cpu(),
@@ -201,10 +191,7 @@ impl Monitor {
         if show("memory") {
             let c = &mut self.cards[1];
             let values = &mut self.values[1];
-            if let Some(m) = fs::read_to_string("/proc/meminfo")
-                .ok()
-                .and_then(|s| Memory::parse(&s))
-            {
+            if let Some(m) = native::memory() {
                 values.primary = format!(
                     "{:.1} / {:.1} GiB",
                     m.used as f64 / GIB,
@@ -253,8 +240,7 @@ impl Monitor {
             }
         }
         if show("network") {
-            let text = fs::read_to_string("/proc/net/dev").unwrap_or_default();
-            self.rates = self.net.update(&text, now);
+            self.rates = native::network(&mut self.net, now);
             self.interfaces.update(&self.rates, &cfg.network, now);
             let picked = self
                 .rates
@@ -292,8 +278,7 @@ impl Monitor {
     }
 
     pub fn discover_interfaces(&mut self) {
-        let text = fs::read_to_string("/proc/net/dev").unwrap_or_default();
-        self.rates = self.net.update(&text, Instant::now());
+        self.rates = native::network(&mut self.net, Instant::now());
     }
 
     pub fn interfaces(&self, cfg: &Config) -> Vec<InterfaceRow> {

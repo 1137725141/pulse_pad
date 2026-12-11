@@ -2,7 +2,7 @@
 name = "pulse_pad"
 version = "1.1.0"
 edition = "2021"
-description = "A compact Linux system monitor and scratchpad"
+description = "A compact Ubuntu and macOS system monitor and notepad"
 publish = false
 
 [dependencies]
@@ -15,6 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 slint = { version = "=1.12.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", default-features = false }
 
 [build-dependencies]
@@ -33,3 +35,10 @@ opt-level = 3
 
 [profile.release.package.i-slint-backend-winit]
 opt-level = 3
+
+# A real AppKit event loop must run on the main thread. This Release-profile
+# harness drives the production window in CI, without Accessibility permission.
+[[bench]]
+name = "macos_resources"
+path = ".github/macos_resources.rs"
+harness = false

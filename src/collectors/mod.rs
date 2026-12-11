@@ -1,8 +1,14 @@
-mod apps;
-pub mod cpu;
+#[cfg(any(test, target_os = "macos"))]
+mod darwin;
 pub mod memory;
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+pub mod native;
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+pub mod native;
 pub mod network;
-mod process;
+use native::Processes;
 pub mod storage;
 
 use std::path::Path;
@@ -51,14 +57,14 @@ impl Workers {
                 .stack_size(384 * 1024)
                 .spawn(move || {
                     let mut last_gen = None;
-                    let mut proc = process::Processes::default();
+                    let mut proc = Processes::default();
                     for (id, detail, grouped) in jobs {
                         let cancelled = || generation.load(Ordering::Acquire) != id;
                         if cancelled() {
                             continue;
                         }
                         if last_gen != Some(id) {
-                            proc = process::Processes::default();
+                            proc = Processes::default();
                             last_gen = Some(id);
                         }
                         let Some(detail) = detail else { continue };
@@ -116,5 +122,56 @@ impl Workers {
 impl Drop for Workers {
     fn drop(&mut self) {
         self.cancel();
+    }
+}
+
+pub(super) fn display(raw: &str) -> String {
+    let name = raw
+        .trim()
+        .trim_end_matches(" (deleted)")
+        .trim_end_matches(".desktop");
+    let lower = name.to_ascii_lowercase();
+    let known = match lower.as_str() {
+        "chrome"
+        | "google chrome"
+        | "google-chrome"
+        | "google-chrome-stable"
+        | "com.google.chrome" => "Chrome",
+        "firefox" | "firefox-esr" | "org.mozilla.firefox" | "firefox_firefox" => "Firefox",
+        "feishu" | "bytedance-feishu" | "com.bytedance.feishu" => "Feishu",
+        "code" | "visual studio code" | "visual-studio-code" | "com.visualstudio.code" => "VS Code",
+        "cursor" | "cursor-cursor" => "Cursor",
+        _ => {
+            let mut chars = name.chars();
+            return match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str())
+                    .replace(char::is_control, " "),
+                None => "?".into(),
+            };
+        }
+    };
+    known.into()
+}
+
+pub(super) const TOP_PROCESSES: usize = 10;
+
+pub(super) fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce() -> String) {
+    if top.len() == TOP_PROCESSES {
+        if value <= top[TOP_PROCESSES - 1].1 {
+            return;
+        }
+        top.pop();
+    }
+    let label = label();
+    let index =
+        top.partition_point(|(name, score)| *score > value || (*score == value && name <= &label));
+    top.insert(index, (label, value));
+}
+
+fn group_label(name: &str, count: usize) -> String {
+    if count > 1 {
+        format!("{name} ({count})")
+    } else {
+        name.into()
     }
 }

@@ -1,0 +1,61 @@
+name: Desktop CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      CARGO_BUILD_JOBS: 2
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Ubuntu test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
+      - name: Prepare Apple Silicon packaging
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          brew install librsvg
+      - name: Fetch locked dependencies and check rendering backends
+        run: |
+          cargo fetch --locked
+          cargo tree --locked --offline -e normal --prefix none > "$RUNNER_TEMP/pulse-deps.txt"
+          if grep -E '^(i-slint-renderer-(skia|femtovg)|femtovg|skia-safe|ash|glutin|wgpu) v' "$RUNNER_TEMP/pulse-deps.txt"; then exit 1; fi
+      - name: Test offline and build Release (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -un)" \
+            -p MemoryMax=9G -p MemorySwapMax=0 --working-directory="$PWD" \
+            --setenv=CARGO_BUILD_JOBS=2 --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+            --setenv="RUSTFLAGS=$RUSTFLAGS" --setenv="PULSE_PAD_CONFIG_DIR=$RUNNER_TEMP/pad-test" \
+            --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
+            /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && cargo build --release --locked --offline'
+      - name: Test offline and build Release (Apple Silicon)
+        if: runner.os == 'macOS'
+        run: |
+          export PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test"
+          cargo test --locked --offline -- --test-threads=1
+          cargo build --release --locked --offline
+          scripts/package_macos_app.sh target/release/pulse_pad
+          PULSE_PAD_PACKAGE_TEST="$PWD/target/macos" cargo test --locked --offline packaged_upgrade -- --ignored --test-threads=1
+      - name: Measure the AppKit software window with each Top 10 drawer open
+        if: runner.os == 'macOS'
+        run: cargo bench --locked --offline --bench macos_resources
+      - name: Exercise X11 desktop and measure CPU and RSS
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py

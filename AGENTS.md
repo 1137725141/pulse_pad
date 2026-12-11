@@ -2,12 +2,12 @@
 
 ## 1. 项目概览
 
-PulsePad（`pulse_pad`）是 Ubuntu 桌面系统监控与速记工具。源码仓库位于 `/home/shangguan/zy/code/pulse_pad`，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
+PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控与速记工具。源码仓库位于 `/home/shangguan/zy/code/pulse_pad`，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
 
 - `Cargo.toml`、`Cargo.lock` 管理依赖，`build.rs` 编译 Slint UI 并推导默认更新仓库。
-- `src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
+- `src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/collectors/linux/`、`src/collectors/macos/` 实现相同的采样接口，`src/platform/` 负责桌面集成，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
 - `ui/app.slint` 和 `ui/theme.slint` 定义窗口与主题，`ui/components/`、`ui/pages/` 保存组件和页面。`assets/` 保存桌面图标与入口模板。
-- 根目录的 `install.sh`、`uninstall.sh` 管理当前用户的桌面安装。`.github/check_desktop.py` 做 X11 桌面回归，`.github/workflows/verify.yml` 和 `.github/workflows/release.yml` 分别负责 CI 和标签发版。
+- 根目录的 `install.sh`、`uninstall.sh` 管理当前用户的桌面安装。`.github/check_desktop.py` 做 X11 桌面回归，`.github/workflows/ci.yml` 和 `.github/workflows/release.yml` 分别负责 CI 和标签发版。
 
 ## 2. 正式版、本地调试版与用户数据
 
@@ -17,23 +17,23 @@ PulsePad（`pulse_pad`）是 Ubuntu 桌面系统监控与速记工具。源码�
 | 本地调试版 | `/home/shangguan/zy/code/pulse_pad/target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
 | 用户数据 | `~/.config/pulse_pad/` | `config.toml` 保存配置，`memos.json` 保存备忘。设置绝对路径 `XDG_CONFIG_HOME` 后，两份文件位于其 `pulse_pad/` 子目录。 |
 
-正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
+macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。两端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
 
 ## 3. 技术与性能红线
 
 - 使用 Rust + Slint。Slint 必须保留 `default-features = false`，窗口后端只选 `backend-winit`，渲染器只选 `renderer-software`。保留现有标准库、兼容性与 Winit 访问特性。禁止引入 OpenGL、Vulkan、Skia、FemtoVG 等硬件渲染路径。
 - Release 常驻 `VmRSS < 50 MB`（50,000,000 字节），目标 15–25 MB。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
-- 系统指标直接读取 Linux `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。
+- 平台适配通过 `#[cfg(target_os = "...")]` 在编译期选择，平台依赖放入对应的 Cargo target 表。公共 UI、采样调度与历史缓冲复用同一实现。Linux 系统指标直接读取 `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。macOS 直接使用 Mach、sysctl、libproc、getifaddrs 和 statvfs，采集禁止调用 `vm_stat`、`netstat` 等命令。Apple Silicon 温度保持缺省。
 - 不加 GPU 监控、重型数据库或 `tokio` 等重型异步运行时。配置用 `toml`，备忘用 `serde_json`。沿用 `src/config.rs` 的原子写入，在目标文件同目录写临时文件、同步后 `rename`。
 
 ## 4. 核心 UI 与功能不变量
 
-- **窗口**固定宽 320 px，默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。不支持透明合成时使用深色底板。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
+- **窗口**固定宽 320 px，默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。不支持透明合成时使用深色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
 - **顶栏**左侧保留「监控｜备忘」及 `Ctrl+1`、`Ctrl+2`。在设置页点击任一分段直接关闭设置并进入对应页。铅笔仅在监控页显示，进入备忘或设置时隐藏并退出编辑态。保留置顶、设置和关闭按钮。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
-- **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。备忘和设置页暂停图表生成。
+- **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。macOS 按最外层 `.app` 分组并累加 physical footprint，APFS 扫描须避开 firmlink 的重复入口。仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。备忘和设置页暂停图表生成。
 - **Storage `/`** 收起时显示剩余空间与已用百分比环形仪表，禁止添加读写速率和盘温。展开后在后台扫描同文件系统的 **Top 5 一级目录**，用 `MetadataExt::dev()` 校验设备号，跳过挂载点并缓存结果，支持手动刷新。
 - **Network** 为每个接口独立保留最近 60 秒的收发历史，最多 60 点。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
-- **自动更新**通过 GitHub Releases 检查版本。本仓库从 GitHub origin 推导 `1137725141/pulse_pad`，保留 `github_repo` 设置。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，新进程启动失败时回滚旧文件。
+- **自动更新**通过 GitHub Releases 检查版本。本仓库从 GitHub origin 推导 `1137725141/pulse_pad`，保留 `github_repo` 设置。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，新进程启动失败时回滚旧文件。Linux 保留 v1.1.0 的 `pulse_pad` 资产及同名校验行。Mac 安装包和独立二进制必须来自同一次 ad-hoc 签名，更新时连同受签名保护的元数据一起替换和回滚。
 
 ## 5. 每次代码修改后的自动验证门禁
 
@@ -46,13 +46,15 @@ PulsePad（`pulse_pad`）是 Ubuntu 桌面系统监控与速记工具。源码�
      set -eu
      test_config=$(mktemp -d)
      trap 'rm -rf -- "$test_config"' EXIT
-     XDG_CONFIG_HOME="$test_config" cargo test --locked --offline -j 2 -- --test-threads=1
+     PULSE_PAD_CONFIG_DIR="$test_config/pulse_pad" XDG_CONFIG_HOME="$test_config" cargo test --locked --offline -j 2 -- --test-threads=1
    )
    ```
 
 2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
 3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测 CPU 抽屉与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
+
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，驱动真实 AppKit 窗口，对四种展开视图各测 60 秒，执行相同的 50 MB RSS、单核 3% 门禁。
 
 ## 6. Git 身份、自动提交与发版权限
 

@@ -1,3 +1,4 @@
+use super::super::{rank, TOP_PROCESSES};
 use super::apps::{self, Usage};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -110,21 +111,6 @@ impl CachedPid {
 
 fn process_name(comm: &[u8]) -> String {
     String::from_utf8_lossy(comm).replace(char::is_control, " ")
-}
-
-const TOP_PROCESSES: usize = 10;
-
-fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce() -> String) {
-    if top.len() == TOP_PROCESSES {
-        if value <= top[TOP_PROCESSES - 1].1 {
-            return;
-        }
-        top.pop();
-    }
-    let label = label();
-    let index =
-        top.partition_point(|(name, score)| *score > value || (*score == value && name <= &label));
-    top.insert(index, (label, value));
 }
 
 #[derive(Default)]

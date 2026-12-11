@@ -23,7 +23,11 @@ impl Default for Network {
         Self {
             selected: None,
             include: vec!["*".into()],
-            exclude: ["lo", "veth*", "br-*"].map(String::from).to_vec(),
+            exclude: crate::platform::NETWORK_EXCLUDE
+                .iter()
+                .copied()
+                .map(String::from)
+                .collect(),
             aliases: BTreeMap::new(),
             overrides: BTreeMap::new(),
         }
@@ -142,15 +146,25 @@ impl Config {
 }
 
 pub fn directory() -> io::Result<PathBuf> {
-    if let Some(base) = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-    {
-        return Ok(base.join("pulse_pad"));
+    data_dir(
+        std::env::var_os("PULSE_PAD_CONFIG_DIR").map(PathBuf::from),
+        crate::platform::default_dir,
+    )
+}
+
+fn data_dir(
+    override_dir: Option<PathBuf>,
+    default: impl FnOnce() -> io::Result<PathBuf>,
+) -> io::Result<PathBuf> {
+    if let Some(path) = override_dir {
+        if !path.is_absolute() {
+            return Err(invalid(
+                "PULSE_PAD_CONFIG_DIR requires an absolute directory",
+            ));
+        }
+        return Ok(path);
     }
-    std::env::var_os("HOME")
-        .map(|p| PathBuf::from(p).join(".config/pulse_pad"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is unset"))
+    default()
 }
 
 // Only absence initializes defaults. A malformed file must survive startup intact.
@@ -164,6 +178,21 @@ pub fn read<T: Default>(path: &Path, parse: impl FnOnce(&str) -> io::Result<T>) 
 
 pub fn invalid(e: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
+}
+
+// Rust uses F_FULLFSYNC for File::sync_all on Apple. Use the directory
+// fsync operation after renaming an already-synced regular file.
+pub fn sync_directory(dir: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        if unsafe { libc::fsync(dir.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -195,7 +224,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.sync_all()?;
         drop(file);
         fs::rename(&tmp, path)?;
-        fs::File::open(dir)?.sync_all()
+        sync_directory(&fs::File::open(dir)?)
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);
@@ -206,6 +235,20 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_directory_override_is_exact_and_isolated() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(
+            data_dir(Some(temp.path().into()), || panic!("unexpected default")).unwrap(),
+            temp.path()
+        );
+        assert!(data_dir(Some("relative".into()), || panic!("unexpected default")).is_err());
+        assert_eq!(
+            data_dir(None, || Ok("/platform/default".into())).unwrap(),
+            Path::new("/platform/default")
+        );
+    }
 
     #[test]
     fn defaults_and_partial_config_preserve_all_cards() {
@@ -237,7 +280,11 @@ mod tests {
     #[test]
     fn network_patterns_and_explicit_switches() {
         let mut n = Network::default();
-        assert!(!n.visible("br-test"));
+        assert!(!n.visible(if cfg!(target_os = "macos") {
+            "bridge0"
+        } else {
+            "br-test"
+        }));
         assert!(n.visible("docker0"));
         n.include = vec!["tun*".into(), "lo".into()];
         assert!(n.visible("tun0"));
