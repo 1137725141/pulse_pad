@@ -1,4 +1,5 @@
 """Run inside an isolated X11 display with JWM and xcompmgr installed."""
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,29 @@ def wait_for(check, message):
             return
         time.sleep(0.08)
     raise AssertionError(message)
+
+
+def compositor_ready(child):
+    if child.poll() is not None:
+        raise RuntimeError(f"xcompmgr exited during startup: {child.returncode}")
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultScreen.argtypes = [ctypes.c_void_p]
+    x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x11.XInternAtom.restype = ctypes.c_ulong
+    x11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x11.XGetSelectionOwner.restype = ctypes.c_ulong
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    display = x11.XOpenDisplay(None)
+    if not display:
+        return False
+    try:
+        selection = f"_NET_WM_CM_S{x11.XDefaultScreen(display)}".encode()
+        atom = x11.XInternAtom(display, selection, True)
+        return bool(atom and x11.XGetSelectionOwner(display, atom))
+    finally:
+        x11.XCloseDisplay(display)
 
 
 def capture(win):
@@ -394,7 +418,14 @@ if __name__ == "__main__":
         temp = Path(directory)
         wm_config = temp / "jwm.xml"
         wm_config.write_text("<JWM><Desktops width='1' height='1'/><FocusModel>click</FocusModel></JWM>")
-        with process(["jwm", "-f", wm_config]), process(["xcompmgr", "-n"]):
+        # xvfb-run can hand over the display before its first client can connect.
+        # Keep the WM connected before starting the compositor (X server reset).
+        wait_for(lambda: subprocess.run(["xprop", "-root"], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, timeout=3).returncode == 0,
+                 "Xvfb display did not accept connections")
+        with process(["jwm", "-f", wm_config]):
             wait_for(lambda: "window id" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "WM did not start")
-            verify_retina(binary, temp)
-            verify(binary, temp)
+            with process(["xcompmgr", "-n"]) as compositor:
+                wait_for(lambda: compositor_ready(compositor), "X11 compositor never took the selection")
+                verify_retina(binary, temp)
+                verify(binary, temp)
