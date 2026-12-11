@@ -56,7 +56,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，驱动真实 AppKit 窗口，对四种展开视图各测 60 秒，执行相同的 50 MB RSS、单核 3% 门禁。
 
-## 6. Git 身份、自动提交与发版权限
+## 6. Git 身份、推送 main、双端 CI 与发版权限
 
 修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱（包括 `xingshentech.com`），不得以全局配置替代本地校验。
 
@@ -73,11 +73,12 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 )
 ```
 
-门禁通过后，自动用 `git add -- <本次改动路径>` 暂存本次改动，检查 `git diff --cached --check` 和暂存内容，在 `main` 执行 `git commit`。提交遵循 Conventional Commits，如 `feat:`、`fix:`、`perf:`、`refactor:`、`docs:`。日常提交留在本地。
+1. **在原仓库提交并推送。** 第 5 节门禁与上述身份校验通过后，执行 `git add -- <本次改动路径>`，检查 `git diff --cached --check` 与 `git diff --cached`。按 Conventional Commits 在 `main` 提交，记录 `git rev-parse HEAD`，再执行 `git push origin main`。
+2. **沙箱审批。** 在 `workspace-write` + `on-request` 下，若 `.git` 只读或网络隔离阻止暂存、提交、推送或查询 CI，直接为对应命令申请沙箱外执行权限。用户放行后在原仓库继续。审批被拒或当前策略无法弹出审批时，报告具体命令、原因和已完成步骤，保留工作区供恢复执行。
+3. **跟踪本次提交的双端 CI。** 用 `gh run list --workflow ci.yml --branch main --commit <完整提交 SHA> --event push` 找到对应运行，等待排队和执行结束。用 `gh run view <run-id> --json headSha,jobs,url` 核对 SHA 和两个矩阵任务的结果。没有 `gh` 时，通过 GitHub REST API 查询 `ci.yml` 在 `main` 上的 push runs、对应 jobs 和日志，沿用环境代理与当前账户的 Actions 读取权限。
+4. **失败修复。** 遇到编译错误、警告或测试失败，用 `gh run view <run-id> --log-failed` 或 REST jobs 日志定位失败步骤。修复后重新执行本地门禁、身份校验、提交和推送，跟踪新 SHA，直到同一提交的 `ubuntu-latest` 和 `macos-latest` 均为 `success`。无法取得日志时，如实报告可核实的状态。
 
-若原仓库 `.git` 只读，从当前 HEAD 创建可写的临时本地检出，为其设置上述仓库级身份并重新校验。在临时 `main` 提交后，用 `git bundle create <文件> main ^<原HEAD>` 导出增量包并执行 `git bundle verify <文件>`。交付哈希、bundle 路径和从原分支执行 `git pull --ff-only <文件> main` 的命令。若原工作区已有同一批改动，给出仅暂存这些路径的命令。区分临时分支状态和原仓库状态。
-
-**发版由用户本人决定。** 未经用户明确指令，代理严禁修改 `Cargo.toml` 的 `version`、创建或推送任何 `v*` 标签、手动操作 GitHub Release、运行 `./install.sh` 覆盖正式版。`.github/workflows/release.yml` 由推送 `v*` 标签触发，并校验标签与包版本一致。
+**正式发版必须由用户逐次明确授权。** 日常推送与 CI 修复的授权仅覆盖 `main`。未经逐次指令，严禁修改 `Cargo.toml` 的 `version`、创建或推送任何 `v*` 标签、操作 GitHub Release，或运行 `./install.sh` 覆盖 `~/.local/bin/pulse_pad`。`.github/workflows/release.yml` 由推送 `v*` 标签触发，并校验标签与包版本一致。
 
 ## 7. 交付汇报模板
 
@@ -85,7 +86,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 1. **改动**　说明行为变化，列出本次修改的文件。
 2. **验证**　给出 `cargo test` 通过数、`cargo build --release` 状态及警告情况，适用时列出测量条件、VmRSS、单核 CPU 和超限项。
-3. **提交**　给出提交哈希、分支和工作区状态。采用 bundle 时附上快进命令。
+3. **提交与 CI**　给出提交哈希、`origin/main` 推送结果、当前分支和工作区状态。附上与推送 SHA 对应的 Actions 运行链接，分别列出 Ubuntu 和 macOS 任务结论。有阻塞时写明最后核实的步骤及待验证项。
 4. **本地运行**　提醒用户先验证调试效果，再自行决定是否运行 `./install.sh` 更新桌面图标版或打标签发版。以下两种启动方式任选其一。
 
 **前台运行**
