@@ -1,15 +1,15 @@
 export global Theme {
-    out property <color> glass-top: #0e1016;
-    out property <color> glass-bottom: #090b10;
-    out property <color> frame: #ffffff20;
+    out property <color> glass-top: #191e27;
+    out property <color> glass-bottom: #10141c;
+    out property <color> frame: #ffffff30;
     in-out property <float> panel-opacity: 0.90;
-    out property <color> card: #191d27.with-alpha(0.71 * panel-opacity);
-    out property <color> hover: #252b38.with-alpha(0.82 * panel-opacity);
-    out property <color> open: #222733.with-alpha(0.89 * panel-opacity);
-    out property <color> edge: #ffffff24;
+    out property <color> card: #2a313e.with-alpha(0.88 * panel-opacity);
+    out property <color> hover: #343d4b.with-alpha(0.94 * panel-opacity);
+    out property <color> open: #2c3543.with-alpha(0.96 * panel-opacity);
+    out property <color> edge: #ffffff2b;
     out property <color> divider: #ffffff12;
     out property <color> field: #090b132e;
-    out property <color> text: #f3f5f8;
+    out property <color> text: #f7f8fb;
     out property <color> label: #b5bdcb;
     out property <color> muted: #929cae;
     out property <color> tool: #ffffff78;
@@ -22,12 +22,14 @@ export global Theme {
     out property <color> amber: #f7b755;
     out property <color> red: #fa726b;
     out property <string> ui-font: "PulsePad UI";
+    out property <string> captions: "PulsePad Captions";
     out property <string> numbers: "PulsePad Medium";
+    pure callback label-font(string) -> string;
     out property <string> notes-font: "PulsePad Notes";
-    out property <length> card-height: 68px;
-    out property <length> process-row-pitch: 20px;
+    out property <length> card-height: 60px;
+    out property <length> process-row-pitch: 19px;
     out property <length> drawer-height: 122px;
-    out property <length> gap: 8px;
+    out property <length> gap: 6px;
 }
 
 export struct CardSlot { key: string, index: int, shown: bool }
@@ -79,7 +81,7 @@ export component Toggle inherits Rectangle {
     callback triggered();
     accessible-role: checkbox; accessible-checked: root.checked; accessible-label: root.label;
     accessible-action-default => { root.triggered(); }
-    Text { x: 0px; width: parent.width - 42px; height: parent.height; text: root.label; font-family: root.family;
+    Text { x: 0px; width: max(0px, parent.width - 42px); height: parent.height; text: root.label; font-family: root.family;
         color: Theme.text; font-size: 12px; vertical-alignment: center; }
     Rectangle {
         x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;

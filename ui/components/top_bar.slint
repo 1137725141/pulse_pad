@@ -2,11 +2,10 @@ import { Theme, Action } from "../theme.slint";
 
 export component TopBar inherits Rectangle {
     in property <bool> pad;
-    in property <bool> editing;
     in property <bool> pinned;
     in property <bool> settings;
     in property <bool> update-available;
-    callback page(bool); callback pin(); callback open-settings(); callback edit(); callback close();
+    callback page(bool); callback pin(); callback open-settings(); callback close();
     height: 38px;
     // The native drag gesture owns only the gap between the two control groups.
     drag-strip := TouchArea {
@@ -21,9 +20,8 @@ export component TopBar inherits Rectangle {
         border-radius: 12px; background: Theme.card; border-width: 1px; border-color: #ffffff0f;
         if !root.settings: Rectangle {
             x: root.pad ? 48px : 2px; y: 2px; width: 45px; height: 20px;
-            border-radius: 10px; background: #ffffff22;
+            border-radius: 10px; background: #ffffff20; border-width: 1px; border-color: #ffffff14;
             animate x { duration: 125ms; easing: ease-out; }
-            Rectangle { x: 10px; y: 0px; width: parent.width - 20px; height: 1px; background: #ffffff24; }
         }
         for title[i] in ["监控", "备忘"]: Action {
             x: 2px + i * 46px; y: 2px; width: 45px; height: 20px; border-radius: 10px;
@@ -32,11 +30,9 @@ export component TopBar inherits Rectangle {
         }
     }
     tools := HorizontalLayout {
-        x: parent.width - self.width - 10px; y: 6px; width: root.pad || root.settings ? 82px : 112px; height: 26px; spacing: 2px;
+        x: parent.width - self.width - 10px; y: 6px; width: 82px; height: 26px; spacing: 2px;
         Action { width: 26px; selected: root.pinned; use-icon: true; icon: @image-url("../assets/pin.png");
             description: "窗口置顶"; triggered => { root.pin(); } }
-        if !root.pad && !root.settings: Action { width: 28px; selected: root.editing; use-icon: true; icon: @image-url("../assets/edit.png");
-            description: "编辑模式"; triggered => { root.edit(); } }
         Action { width: 26px; selected: root.settings; use-icon: true; icon: @image-url("../assets/settings.png");
             description: "设置"; triggered => { root.open-settings(); }
             if root.update-available: Rectangle { x: 18px; y: 3px; width: 5px; height: 5px;

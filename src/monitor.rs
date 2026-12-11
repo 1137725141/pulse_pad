@@ -1,7 +1,7 @@
 use crate::collectors::{memory::GIB, native, network, storage, Detail};
 use crate::config::Config;
 use crate::renderer::{
-    gauge,
+    gauge, raster_scale,
     sparkline::{History, Plot},
 };
 use crate::{App, CardData, CardValues, DetailRow, InterfaceRow, Theme};
@@ -16,7 +16,8 @@ pub struct Monitor {
     history: [History; 2],
     plots: [Plot; 3],
     interfaces: InterfaceTraces,
-    last_gauge: Option<(u8, Color)>,
+    disk_percent: u8,
+    drawn_gauge: Option<(u8, Color, usize)>,
     rates: Vec<network::Rate>,
     pub cards: [CardData; 4],
     pub values: [CardValues; 4],
@@ -121,7 +122,7 @@ impl Monitor {
         let cards = [
             ("CPU", theme.get_cpu()),
             ("MEMORY", theme.get_memory()),
-            ("STORAGE  /", theme.get_storage()),
+            ("STORAGE /", theme.get_storage()),
             ("NETWORK", theme.get_upload()),
         ]
         .map(|(title, accent)| CardData {
@@ -143,7 +144,8 @@ impl Monitor {
             plots: Default::default(),
             last_disk: None,
             interfaces: Default::default(),
-            last_gauge: None,
+            disk_percent: 0,
+            drawn_gauge: None,
         }
     }
 
@@ -154,8 +156,9 @@ impl Monitor {
         self.interfaces = Default::default();
     }
 
-    pub fn tick(&mut self, ui: &App, cfg: &Config, editing: bool, now: Instant) {
-        let show = |name: &str| editing || !cfg.hidden.iter().any(|k| k == name);
+    pub fn tick(&mut self, ui: &App, cfg: &Config, now: Instant) {
+        let scale = raster_scale(ui.window().scale_factor());
+        let show = |name: &str| !cfg.hidden.iter().any(|k| k == name);
         let theme = ui.global::<Theme>();
         if show("cpu") {
             let c = &mut self.cards[0];
@@ -176,14 +179,11 @@ impl Monitor {
             let peak = peak
                 .map(|p| format!("{p:.0}%"))
                 .unwrap_or_else(|| "--".into());
-            let temp = temp
-                .map(|t| format!("{t:.0}"))
-                .unwrap_or_else(|| "--".into());
-            c.badge = temp.into();
+            c.badge = temp.map(|t| format!("{t:.0}")).unwrap_or_default().into();
             values.secondary = peak.into();
             if let Some(p) = total {
                 self.history[0].push(now, p);
-                self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent);
+                self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent, scale);
             } else {
                 self.charts[0] = Default::default();
             }
@@ -201,7 +201,7 @@ impl Monitor {
                 values.secondary = format!("{:.0}%", m.percent()).into();
                 c.badge = if m.warn() { "SWAP" } else { "" }.into();
                 self.history[1].push(now, m.percent());
-                self.plots[1].percent(&self.history[1], &mut self.charts[1], now, c.accent);
+                self.plots[1].percent(&self.history[1], &mut self.charts[1], now, c.accent, scale);
             } else {
                 values.primary = "--".into();
                 values.secondary = Default::default();
@@ -234,9 +234,14 @@ impl Monitor {
                 c.gauge_label = "--".into();
                 0
             };
-            if self.last_gauge != Some((used, c.accent)) {
-                self.charts[2] = gauge::image(f32::from(used), c.accent);
-                self.last_gauge = Some((used, c.accent));
+            self.disk_percent = used;
+        }
+        if show("storage") {
+            let accent = self.cards[2].accent;
+            let key = (self.disk_percent, accent, scale);
+            if self.drawn_gauge != Some(key) {
+                self.charts[2] = gauge::image(f32::from(self.disk_percent), accent, scale);
+                self.drawn_gauge = Some(key);
             }
         }
         if show("network") {
@@ -249,7 +254,7 @@ impl Monitor {
             let c = &mut self.cards[3];
             let values = &mut self.values[3];
             if let Some(r) = picked {
-                c.title = cfg.network.label(&r.name).into();
+                c.badge = cfg.network.label(&r.name).into();
                 values.primary = format!("↑ {}", network::speed(r.up)).into();
                 values.secondary = format!("↓ {}", network::speed(r.down)).into();
                 self.plots[2].network(
@@ -258,9 +263,10 @@ impl Monitor {
                     now,
                     theme.get_upload(),
                     theme.get_download(),
+                    scale,
                 );
             } else {
-                c.title = cfg
+                c.badge = cfg
                     .network
                     .selected
                     .as_deref()

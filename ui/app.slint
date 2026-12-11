@@ -1,5 +1,6 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
+import "assets/captions.ttf";
 import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
@@ -11,13 +12,14 @@ export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow
 
 export component App inherits Window {
     in-out property <bool> pad;
-    in-out property <bool> editing;
     in-out property <bool> pinned;
     in property <bool> frameless: true;
     in property <bool> settings;
     in property <string> selected-interface;
     in property <int> completed;
     in property <bool> supports-alpha;
+    in property <int> ui-scale-percent: 100;
+    callback change-scale(int);
     in property <int> interval: 1;
     in property <[CardSlot]> cards;
     in property <[CardData]> readings;
@@ -54,7 +56,7 @@ export component App inherits Window {
     callback check-updates(); callback install-update();
     in property <bool> grouped;
     callback grouping(bool);
-    callback page(bool); callback edit(); callback pin(); callback frequency(int); callback open-settings(); callback opacity-change(float); callback select-interface(string); callback close-app();
+    callback page(bool); callback pin(); callback frequency(int); callback open-settings(); callback opacity-change(float); callback select-interface(string); callback close-app();
     callback activate(string); callback toggle(string); callback shift(string, int);
     callback refresh(); callback interface-toggle(string);
     callback add(string); callback task-action(int, string); callback clear-done();
@@ -71,11 +73,13 @@ export component App inherits Window {
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
         + root.cpu-drawer + root.memory-drawer
-        + (root.drawer-key == "storage" || root.drawer-key == "network" ? Theme.drawer-height : 0px) + (root.editing ? root.cards.length * 29px + 86px : 0px);
-    property <length> frame-height: 52px + root.content-height;
+        + (root.drawer-key == "storage" || root.drawer-key == "network" ? Theme.drawer-height : 0px);
+    out property <length> frame-height: 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
-    preferred-height: root.frame-height; min-height: root.frame-height; max-height: root.frame-height;
+    // Winit owns the changing physical constraints after mapping. Keep the
+    // initial logical hints stable so a page change cannot reapply native DPI.
+    preferred-height: 310px; min-height: 310px; max-height: 310px;
     title: "PulsePad"; no-frame: root.frameless; always-on-top: root.pinned;
     background: transparent; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
@@ -99,18 +103,18 @@ export component App inherits Window {
             property <color> top: Theme.glass-top.with-alpha(self.alpha);
             property <color> bottom: Theme.glass-bottom.with-alpha(self.alpha);
             for bottom in [false, true]: Rectangle {
-                x: 0px; y: bottom ? parent.height - 16px : 0px;
-                width: parent.width; height: 16px; clip: true;
-                Rectangle { x: 0px; y: bottom ? -16px : 0px; width: parent.width; height: 32px;
-                    border-radius: 16px; background: bottom ? glass.bottom : glass.top; }
+                x: 0px; y: bottom ? parent.height - 14px : 0px;
+                width: parent.width; height: 14px; clip: true;
+                Rectangle { x: 0px; y: bottom ? -14px : 0px; width: parent.width; height: 28px;
+                    border-radius: 14px; background: bottom ? glass.bottom : glass.top; }
             }
-            Rectangle { x: 0px; y: 16px; width: parent.width; height: parent.height - 32px;
+            Rectangle { x: 0px; y: 14px; width: parent.width; height: parent.height - 28px;
                 background: @linear-gradient(180deg, glass.top, glass.bottom); }
-            Rectangle { border-radius: 16px; border-width: 1px; border-color: Theme.frame; }
+            Rectangle { border-radius: 14px; border-width: 1px; border-color: Theme.frame; }
         }
         toolbar := TopBar {
-            x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned; editing: root.editing;
-            page(p) => { root.page(p); } edit => { root.edit(); } pin => { root.pin(); }
+            x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
+            page(p) => { root.page(p); } pin => { root.pin(); }
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
         }
@@ -120,12 +124,12 @@ export component App inherits Window {
         }
         if !root.pad && !root.settings: MonitorPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
-            cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values; interfaces: root.interfaces;
+            cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values;
             grouped: root.grouped; grouping(g) => {root.grouping(g);}
             cpu-drawer: root.cpu-drawer; memory-drawer: root.memory-drawer;
-            active: root.drawer-key; editing: root.editing; loading: root.loading; detail-status: root.detail-status;
-            activate(k) => { root.activate(k); } toggle(k) => { root.toggle(k); } shift(k, d) => { root.shift(k, d); }
-            refresh => { root.refresh(); } interface-toggle(n) => { root.interface-toggle(n); }
+            active: root.drawer-key; loading: root.loading; detail-status: root.detail-status;
+            activate(k) => { root.activate(k); }
+            refresh => { root.refresh(); }
         }
         if root.pad && !root.settings: MemoPage {
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
@@ -140,6 +144,7 @@ export component App inherits Window {
         }
         if root.settings: SettingsPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
+            ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
             pinned: root.pinned; interval: root.interval; cards: root.cards;
             interfaces: root.interfaces; selected-interface: root.selected-interface;
             autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;
@@ -150,7 +155,8 @@ export component App inherits Window {
             check-updates => { root.check-updates(); } install-update => { root.install-update(); }
             back => { root.open-settings(); } pin => { root.pin(); }
             frequency(s) => { root.frequency(s); } opacity-change(v) => { root.opacity-change(v); }
-            toggle(key) => { root.toggle(key); } select-interface(name) => { root.select-interface(name); }
+            toggle(key) => { root.toggle(key); } shift(key, dir) => { root.shift(key, dir); }
+            interface-toggle(name) => { root.interface-toggle(name); } select-interface(name) => { root.select-interface(name); }
         }
     }
 }

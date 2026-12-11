@@ -7,6 +7,15 @@ use slint::{Color, Rgba8Pixel};
 pub const WIDTH: usize = 80;
 pub const HEIGHT: usize = 42;
 
+// Keep a logical 80 × 42 slot on every display; at most 160 × 84 physical pixels.
+pub fn raster_scale(window_scale: f32) -> usize {
+    if window_scale > 1.0 {
+        2
+    } else {
+        1
+    }
+}
+
 /// Source-over onto a premultiplied linear array of RGBA8 pixels.
 fn over(dst: &mut Rgba8Pixel, color: Color, coverage: f32) {
     let alpha = (coverage.clamp(0., 1.) * f32::from(color.alpha())).round() as u16;

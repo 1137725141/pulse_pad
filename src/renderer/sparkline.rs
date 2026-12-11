@@ -38,8 +38,17 @@ impl History {
     // invalidating a flat trace. Collinear horizontal runs need two endpoints.
     fn trace(&self, now: Instant, ceiling: f64, color: Color) -> Trace {
         let mut points = Vec::with_capacity(self.0.len());
+        // Use the history already available during warm-up; timestamps retain
+        // their relative spacing and the full window never exceeds 60 seconds.
+        let span = self
+            .0
+            .front()
+            .map_or(WINDOW, |v| now.duration_since(v.0))
+            .min(WINDOW)
+            .as_secs_f32()
+            .max(1.);
         for &(t, sample) in &self.0 {
-            let age = now.duration_since(t).as_secs_f32() / WINDOW.as_secs_f32();
+            let age = now.duration_since(t).as_secs_f32() / span;
             let x = RIGHT - age * (RIGHT - LEFT);
             let y = BOTTOM - (sample / ceiling).clamp(0., 1.) as f32 * (BOTTOM - TOP);
             let point = ((x * 8.).round() as i16, (y * 8.).round() as i16);
@@ -59,23 +68,29 @@ struct Trace {
 }
 
 impl Trace {
-    fn draw(&self, pixels: &mut [Rgba8Pixel], top_row: usize) {
-        let height = pixels.len() / WIDTH;
-        let bottom_edge = BOTTOM - top_row as f32;
+    fn draw(&self, pixels: &mut [Rgba8Pixel], top_row: usize, scale: usize, mask: &mut [u8]) {
+        let width = WIDTH * scale;
+        let height = pixels.len() / width;
+        let factor = scale as f32;
+        let bottom_edge = (BOTTOM - top_row as f32) * factor;
+        let stroke = 0.75 * factor + 0.5;
+        let tip_radius = 1.75 * factor + 0.5;
         let color = self.color;
-        let mut points = self
-            .points
-            .iter()
-            .map(|&(x, y)| (f32::from(x) / 8., f32::from(y) / 8. - top_row as f32));
+        let mut points = self.points.iter().map(|&(x, y)| {
+            (
+                f32::from(x) * factor / 8.,
+                (f32::from(y) / 8. - top_row as f32) * factor,
+            )
+        });
         let Some(mut last) = points.next() else {
             return;
         };
-        let mut mask = [0f32; WIDTH * HEIGHT];
+        mask.fill(0);
         for next in points {
             let (dx, dy) = (next.0 - last.0, next.1 - last.1);
             let length_squared = (dx * dx + dy * dy).max(f32::EPSILON);
-            for x in
-                (last.0 - 1.).floor().max(0.) as usize..((next.0 + 2.).ceil() as usize).min(WIDTH)
+            for x in (last.0 - stroke).floor().max(0.) as usize
+                ..((next.0 + stroke).ceil() as usize).min(width)
             {
                 let px = x as f32 + 0.5;
                 if last.0 <= px && px < next.0 {
@@ -83,33 +98,42 @@ impl Trace {
                     for y in edge.ceil() as usize..height {
                         let fade = ((bottom_edge + 1. - y as f32) / (bottom_edge + 1. - edge))
                             .clamp(0., 1.);
-                        over(&mut pixels[y * WIDTH + x], color, 0.24 * fade * fade);
+                        over(&mut pixels[y * width + x], color, 0.24 * fade * fade);
                     }
                 }
-                let top = (last.1.min(next.1) - 1.5).floor().max(0.) as usize;
-                let bottom = ((last.1.max(next.1) + 1.5).ceil() as usize).min(height);
+                let top = (last.1.min(next.1) - stroke).floor().max(0.) as usize;
+                let bottom = ((last.1.max(next.1) + stroke).ceil() as usize).min(height);
                 for y in top..bottom {
                     let (qx, qy) = (px - last.0, y as f32 + 0.5 - last.1);
                     let t = ((qx * dx + qy * dy) / length_squared).clamp(0., 1.);
                     let (ex, ey) = (qx - t * dx, qy - t * dy);
-                    let coverage = (1.25 - (ex * ex + ey * ey).sqrt()).clamp(0., 1.);
-                    let cell = &mut mask[y * WIDTH + x];
-                    *cell = cell.max(coverage);
+                    let coverage =
+                        ((stroke - (ex * ex + ey * ey).sqrt()).clamp(0., 1.) * 255.).round() as u8;
+                    let cell = &mut mask[y * width + x];
+                    *cell = (*cell).max(coverage);
                 }
             }
             last = next;
         }
-        for (dst, coverage) in pixels.iter_mut().zip(mask) {
-            if coverage > 0. {
-                over(dst, color, coverage);
+        for (dst, &coverage) in pixels.iter_mut().zip(mask.iter()) {
+            if coverage > 0 {
+                over(dst, color, f32::from(coverage) / 255.);
             }
         }
         let tip = Color::from_rgb_u8(255, 255, 255).mix(&color, 0.42);
-        for y in (last.1 - 3.).max(0.) as usize..((last.1 + 3.).ceil() as usize).min(height) {
-            for x in (last.0 - 3.).max(0.) as usize..((last.0 + 3.).ceil() as usize).min(WIDTH) {
+        for y in (last.1 - tip_radius).max(0.) as usize
+            ..((last.1 + tip_radius).ceil() as usize).min(height)
+        {
+            for x in (last.0 - tip_radius).max(0.) as usize
+                ..((last.0 + tip_radius).ceil() as usize).min(width)
+            {
                 let (dx, dy) = (x as f32 + 0.5 - last.0, y as f32 + 0.5 - last.1);
                 let d = (dx * dx + dy * dy).sqrt();
-                over(&mut pixels[y * WIDTH + x], tip, (2.25 - d).clamp(0., 1.));
+                over(
+                    &mut pixels[y * width + x],
+                    tip,
+                    (tip_radius - d).clamp(0., 1.),
+                );
             }
         }
     }
@@ -120,11 +144,13 @@ impl Trace {
 #[derive(Default)]
 pub struct Plot {
     last: Vec<Trace>,
+    coverage: Vec<u8>,
 }
 
 impl Plot {
-    fn publish(&mut self, image: &mut Image, traces: Vec<Trace>) {
-        if image.size().width > 0 && traces == self.last {
+    fn publish(&mut self, image: &mut Image, traces: Vec<Trace>, scale: usize) {
+        let width = (WIDTH * scale) as u32;
+        if image.size().width == width && traces == self.last {
             return;
         }
         // Omit fully transparent scanlines from the Slint item bounds. This
@@ -135,21 +161,29 @@ impl Plot {
             .min()
             .unwrap_or(0);
         let top = ((min_y / 8 - 3).max(0) as usize / 4) * 4;
-        let mut buffer = SharedPixelBuffer::new(WIDTH as u32, (HEIGHT - top) as u32);
+        let mut buffer = SharedPixelBuffer::new(width, ((HEIGHT - top) * scale) as u32);
+        self.coverage.resize(buffer.as_slice().len(), 0);
         for trace in &traces {
-            trace.draw(buffer.make_mut_slice(), top);
+            trace.draw(buffer.make_mut_slice(), top, scale, &mut self.coverage);
         }
         self.last = traces;
         if !image
             .to_rgba8_premultiplied()
-            .is_some_and(|old| old.as_bytes() == buffer.as_bytes())
+            .is_some_and(|old| old.width() == width && old.as_bytes() == buffer.as_bytes())
         {
             *image = Image::from_rgba8_premultiplied(buffer);
         }
     }
 
-    pub fn percent(&mut self, series: &History, image: &mut Image, now: Instant, color: Color) {
-        self.publish(image, vec![series.trace(now, 100., color)]);
+    pub fn percent(
+        &mut self,
+        series: &History,
+        image: &mut Image,
+        now: Instant,
+        color: Color,
+        scale: usize,
+    ) {
+        self.publish(image, vec![series.trace(now, 100., color)], scale);
     }
 
     pub fn network(
@@ -159,6 +193,7 @@ impl Plot {
         now: Instant,
         upload: Color,
         download: Color,
+        scale: usize,
     ) {
         let ceiling = series
             .iter()
@@ -171,6 +206,7 @@ impl Plot {
                 series[0].trace(now, ceiling, upload),
                 series[1].trace(now, ceiling, download),
             ],
+            scale,
         );
     }
 }
@@ -200,10 +236,10 @@ mod tests {
         for i in 0..60 {
             h.push(start + Duration::from_secs(i), 50.);
         }
-        plot.percent(&h, &mut image, start + Duration::from_secs(59), color);
+        plot.percent(&h, &mut image, start + Duration::from_secs(59), color, 1);
         let first = image.clone();
         let mut full = vec![Rgba8Pixel::default(); WIDTH * HEIGHT];
-        plot.last[0].draw(&mut full, 0);
+        plot.last[0].draw(&mut full, 0, 1, &mut vec![0; WIDTH * HEIGHT]);
         let offset = WIDTH * (HEIGHT - image.size().height as usize);
         assert!(offset > 0 && full[..offset].iter().all(|p| p.a == 0));
         assert_eq!(
@@ -212,7 +248,7 @@ mod tests {
         );
         assert_eq!(plot.last[0].points.len(), 2);
         h.push(start + WINDOW, 50.);
-        plot.percent(&h, &mut image, start + WINDOW, color);
+        plot.percent(&h, &mut image, start + WINDOW, color, 1);
         assert_eq!(image, first);
         h.push(start + WINDOW + Duration::from_secs(1), 80.);
         plot.percent(
@@ -220,8 +256,38 @@ mod tests {
             &mut image,
             start + WINDOW + Duration::from_secs(1),
             color,
+            1,
         );
         assert_ne!(image, first);
+    }
+
+    #[test]
+    fn retina_draws_native_pixels_and_reuses_unchanged_geometry_at_each_scale() {
+        let start = Instant::now();
+        let now = start + Duration::from_secs(2);
+        let mut h = History::default();
+        h.push(start, 25.);
+        h.push(now, 75.);
+        let color = Color::from_rgb_u8(80, 145, 220);
+        let mut image = Image::default();
+        let mut plot = Plot::default();
+        for scale in [1, 2, 1] {
+            plot.percent(&h, &mut image, now, color, scale);
+            let buf = image.to_rgba8_premultiplied().unwrap();
+            assert_eq!(buf.width(), (WIDTH * scale) as u32);
+            assert!(buf.height() <= (HEIGHT * scale) as u32);
+            // A short history spans both edges without adding invented samples.
+            for x in [4 * scale, (WIDTH - 4) * scale] {
+                assert!(buf
+                    .as_slice()
+                    .chunks_exact(WIDTH * scale)
+                    .any(|row| row[x].a > 100));
+            }
+            let cached = image.clone();
+            plot.percent(&h, &mut image, now, color, scale);
+            assert_eq!(cached, image);
+        }
+        assert_eq!(crate::renderer::raster_scale(3.), 2);
     }
 
     #[test]
@@ -236,7 +302,8 @@ mod tests {
             let mut h = History::default();
             h.push(start, value);
             h.push(now, value);
-            h.trace(now, 100., color).draw(&mut pixels, 0);
+            h.trace(now, 100., color)
+                .draw(&mut pixels, 0, 1, &mut vec![0; WIDTH * HEIGHT]);
         }
         let column = |y: usize| pixels[y * WIDTH + 36];
         assert!(column(12).g > 180);

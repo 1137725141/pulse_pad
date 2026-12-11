@@ -57,8 +57,10 @@ jobs:
       - name: Verify signed app update and rollback
         if: runner.os == 'macOS'
         run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" PULSE_PAD_PACKAGE_TEST="$PWD/target/macos" cargo test --locked --offline packaged_upgrade -- --ignored --test-threads=1
-      - name: Measure the AppKit software window with each Top 10 drawer open
+      - name: Measure the 2x AppKit software window with each Top 10 drawer open
         if: runner.os == 'macOS'
+        env:
+          SLINT_SCALE_FACTOR: "2"
         run: cargo bench --locked --offline --bench macos_resources
       - name: Exercise X11 desktop and measure CPU and RSS
         if: runner.os == 'Linux'

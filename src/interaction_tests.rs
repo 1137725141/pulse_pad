@@ -53,7 +53,7 @@ impl Desktop {
         )
         .unwrap();
         ui.show().unwrap();
-        window.set_size(slint::LogicalSize::new(320., 348.));
+        window.set_size(slint::LogicalSize::new(320., 310.));
         session.start_clock(&ui);
         let desktop = Self {
             ui,
@@ -112,7 +112,6 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     assert!(d.ui.invoke_drag_at(145., 18.));
     for (x, y) in [
         (81., 18.),
-        (211., 19.),
         (239., 19.),
         (268., 19.),
         (297., 19.),
@@ -123,30 +122,26 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
             "native drag overlaps a control at {x},{y}"
         );
     }
-    d.click(239., 19.);
-    assert!(d.ui.get_editing());
-    d.click(81., 18.);
-    assert!(d.ui.get_pad() && !d.ui.get_editing());
-    assert!(d.ui.invoke_drag_at(211., 19.));
-    d.ui.invoke_edit();
-    assert!(!d.ui.get_editing());
+    for (pad, settings) in [(false, false), (true, false), (true, true)] {
+        d.ui.invoke_page(pad);
+        if settings {
+            d.click(268., 18.);
+        }
+        assert_eq!(d.ui.get_settings(), settings);
+        assert!(d.ui.invoke_drag_at(211., 19.)); // The same empty strip on all three pages.
+        for x in [239., 268., 297.] {
+            assert!(!d.ui.invoke_drag_at(x, 19.));
+        }
+    }
+    d.click(36., 18.);
+    assert!(!d.ui.get_pad() && !d.ui.get_settings());
     d.click(268., 18.);
-    assert!(d.ui.get_settings());
+    d.click(81., 18.);
+    assert!(d.ui.get_pad() && !d.ui.get_settings());
+    d.click(268., 18.);
     d.click(282., 54.);
     assert!(d.ui.get_pad() && !d.ui.get_settings());
     d.click(36., 18.);
-    assert!(!d.ui.get_pad());
-    d.click(239., 19.);
-    d.click(268., 18.);
-    assert!(d.ui.get_settings() && !d.ui.get_editing());
-    assert!(d.ui.invoke_drag_at(211., 19.));
-    d.ui.invoke_edit();
-    assert!(!d.ui.get_editing());
-    d.click(81., 18.);
-    assert!(d.ui.get_pad() && !d.ui.get_settings());
-    d.click(268., 18.);
-    d.click(36., 18.);
-    assert!(!d.ui.get_pad() && !d.ui.get_settings());
     d.click(297., 60.);
     assert_eq!(d.ui.get_drawer_key(), "cpu");
     d.click(297., 60.);
@@ -154,15 +149,33 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     d.ui.invoke_activate("cpu".into());
     d.ui.invoke_activate("memory".into());
     assert_eq!(d.ui.get_drawer_key(), "memory");
-    d.click(239., 19.);
-    assert!(d.ui.get_editing());
+    d.click(268., 19.);
+    assert!(d.ui.get_settings());
     assert_eq!(d.ui.get_drawer_key(), "");
-    d.click(48., 122.);
+    d.click(128., 246.);
     assert_eq!(d.config().hidden, ["cpu"]);
-    d.click(284., 122.);
+    d.click(278., 246.);
     assert_eq!(d.config().order[..2], ["memory", "cpu"]);
-    d.click(239., 19.);
+    d.click(268., 19.);
     assert_eq!(d.ui.get_cards().row_count(), 3);
+}
+
+#[test]
+fn opening_cpu_drawer_allows_a_full_interval_after_the_baseline() {
+    let d = Desktop::new();
+    let ticks = Rc::new(Cell::new(0));
+    let observed = ticks.clone();
+    d.session
+        .clock
+        .start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            observed.set(observed.get() + 1);
+        });
+    d.advance(950);
+    d.ui.invoke_activate("cpu".into());
+    d.advance(100);
+    assert_eq!(ticks.get(), 0);
+    d.advance(901);
+    assert_eq!(ticks.get(), 1);
 }
 
 #[test]
@@ -171,7 +184,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert!(d.ui.get_pinned() && d.config().always_on_top);
     assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.90);
     assert_eq!(d.session.clock.interval(), Duration::from_secs(1));
-    d.click(211., 19.);
+    d.click(239., 19.);
     assert!(!d.config().always_on_top);
     d.ui.invoke_open_settings();
     d.click(284., 140.);
@@ -200,6 +213,12 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert_eq!(d.config().network.selected.as_deref(), Some(loopback));
     assert!(d.config().network.visible(loopback));
     d.ui.invoke_open_settings();
+    let network = d.ui.get_readings().row_data(3).unwrap();
+    assert_eq!(network.title, "NETWORK");
+    assert_eq!(network.badge, loopback);
+    if cfg!(target_os = "macos") {
+        assert!(d.ui.get_readings().row_data(0).unwrap().badge.is_empty());
+    }
     d.ui.invoke_activate("network".into());
     assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), loopback);
     assert_eq!(d.ui.get_detail_labels().row_data(2).unwrap(), "累计下载");
@@ -227,7 +246,6 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     d.advance(2);
     let saved = load(&d.dir).unwrap().1;
     assert!(saved.tasks[1].done && saved.tasks[1].starred);
-    assert!(!d.ui.get_editing());
     d.click(70., 142.);
     d.key("cancelled");
     d.key(platform::Key::Escape);
@@ -249,9 +267,11 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
 fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     let d = Desktop::new();
     d.click(81., 18.);
-    d.click(132., 54.);
+    d.click(295., 54.);
     assert!(d.ui.get_notes_tab() && !d.ui.get_editing_note());
     d.click(155., 260.);
+    assert!(!d.ui.get_editing_note());
+    d.click(280., 94.);
     assert!(d.ui.get_editing_note());
     assert!(d.ui.get_note_status().is_empty());
     d.click(54., 134.);
@@ -261,7 +281,7 @@ fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     assert_eq!(d.ui.get_note_count(), 0);
     assert!(!d.dir.join("memos.json").exists());
 
-    d.click(260., 89.);
+    d.click(280., 94.);
     d.click(40., 133.);
     d.key("标题");
     d.key(platform::Key::Return);
@@ -291,7 +311,7 @@ fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     let saved = load(&d.dir).unwrap().1;
     assert_eq!(saved.notes[0].content, "切页前修改");
     assert!(saved.notes[0].pinned);
-    d.click(131., 54.);
+    d.click(164., 54.);
     d.click(58., 138.);
     d.click(295., 89.);
     assert!(!d.ui.get_editing_note() && d.ui.get_notes().row_count() == 0);
@@ -362,15 +382,40 @@ fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
             );
             d.advance(1);
             d.advance(150);
-            assert_eq!(height(), 348 + 30 + 20 * count);
+            assert_eq!(height(), 310 + 30 + 19 * count);
         }
         d.ui.invoke_activate(key.into());
         d.advance(1);
         d.advance(60);
-        assert!((349..578).contains(&height()));
+        assert!((311..530).contains(&height()));
         d.advance(100);
-        assert_eq!(height(), 348);
+        assert_eq!(height(), 310);
     }
+}
+
+#[test]
+fn display_presets_scale_the_shared_layout_once_and_persist() {
+    let d = Desktop::new();
+    let old: Config = toml::from_str("refresh_seconds = 2").unwrap();
+    assert_eq!(old.ui_scale_percent, 100);
+    let mut invalid: Config = toml::from_str("ui_scale_percent = -1").unwrap();
+    invalid.normalize();
+    assert_eq!(invalid.ui_scale_percent, 100);
+
+    d.ui.invoke_open_settings();
+    d.click(151., 54.); // compact preset in the fixed settings header
+    assert_eq!(d.config().ui_scale_percent, 85);
+    assert_eq!(d.ui.window().size(), slint::PhysicalSize::new(272, 364));
+    for (base, width, height) in [(2., 544, 728), (1., 272, 364), (2., 544, 728)] {
+        window_geometry::apply_scale(&d.ui, base);
+        assert_eq!(
+            d.ui.window().size(),
+            slint::PhysicalSize::new(width, height)
+        );
+    }
+    d.click(200., 54.);
+    assert_eq!(d.config().ui_scale_percent, 100);
+    assert_eq!(d.ui.window().size(), slint::PhysicalSize::new(640, 856));
 }
 
 #[test]
@@ -383,7 +428,7 @@ fn storage_refresh_discards_cache_and_collapse_cancels_work() {
     d.ui.invoke_activate("storage".into());
     assert_eq!(d.ui.get_detail_labels().row_data(0).unwrap(), "/cached");
     d.advance(200);
-    d.click(275., 278.);
+    d.click(275., 246.);
     assert!(d.session.disk_cache.borrow().is_none());
     assert!(d.ui.get_loading());
     let generation = d.session.workers.current();
@@ -403,6 +448,13 @@ fn charts_pause_off_monitor_and_disk_image_survives_summary_ticks() {
             .map(|img| img.to_rgba8_premultiplied().map(|b| b.as_bytes().as_ptr()))
             .collect::<Vec<_>>()
     };
+    assert_eq!(d.ui.get_charts().row_data(2).unwrap().size().width, 80);
+    d.ui.window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2. });
+    d.session.tick(&d.ui);
+    for i in [1, 2] {
+        assert_eq!(d.ui.get_charts().row_data(i).unwrap().size().width, 160);
+    }
     let disk = images()[2];
     assert!(disk.is_some());
     d.session.tick(&d.ui);
@@ -421,9 +473,9 @@ fn grouping_autostart_repository_and_update_state() {
     let d = Desktop::new();
     assert!(d.ui.get_grouped());
     d.click(145., 72.);
-    d.click(277., 121.);
+    d.click(277., 113.);
     assert!(!d.ui.get_grouped() && !d.config().group_processes_by_app);
-    d.click(231., 121.);
+    d.click(231., 113.);
     assert!(d.config().group_processes_by_app);
     d.ui.invoke_open_settings();
     let file = &d.session.autostart_file;

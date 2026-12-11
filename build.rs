@@ -18,8 +18,12 @@ fn main() {
         .or_else(|| repository::slug(&ci))
         .unwrap_or("");
     println!("cargo:rustc-env=PULSE_PAD_REPO={repo}");
-    // Include the runtime sizes used by badges, values and compact rates.
-    std::env::set_var("SLINT_FONT_SIZES", "10,11,12,13,14,15,18");
+    // The bitmap font matcher selects a physical pixel size. Include 1x and
+    // 2x strikes for the small UI subset and its tabular digits.
+    std::env::set_var(
+        "SLINT_FONT_SIZES",
+        "10,11,12,13,14,15,16,18,20,22,24,26,28,30,32,36,40",
+    );
     let style = slint_build::CompilerConfiguration::new()
         .with_style("fluent-dark".into())
         .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);

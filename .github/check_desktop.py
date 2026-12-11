@@ -96,7 +96,7 @@ def verify(binary, temp):
 
     def tenth_row(card_center):
         # Sample both text columns in row ten, below the segmented control.
-        y = card_center - 34 + 68 + 23 + 9 * 20
+        y = card_center - 30 + 60 + 23 + 9 * 19
         pixel = capture(win)
         return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
                    for x, width in [(21, 184), (224, 75)])
@@ -111,7 +111,7 @@ def verify(binary, temp):
         output("xdotool", "type", "--clearmodifiers", text)
 
     def open_first_note():
-        click(131, 54)
+        click(275, 54)
         click(58, 140)
         click(57, 148)
 
@@ -137,30 +137,42 @@ def verify(binary, temp):
 
     with process([binary], env=env) as app:
         win = window(app)
-        height(348)
+        height(310)
         wait_for(is_above, "window manager did not apply default pin")
         wait_for(lambda: abs(alpha(win, 151, 8) - 230) <= 2, "default glass opacity")
-        cpu_contrast = contrast_on_white(capture(win), (110, 51, 31, 17))
+        cpu_contrast = contrast_on_white(capture(win), (110, 47, 31, 17))
         click(81, 19)
         height(391)
         pad = capture(win)
-        hint_contrast = contrast_on_white(pad, (22, 81, 175, 24))
+        hint_contrast = contrast_on_white(pad, (22, 84, 175, 26))
         count_contrast = contrast_on_white(pad, (18, 352, 96, 27))
         print(f"Contrast over white: CPU {cpu_contrast:.1f}, input {hint_contrast:.1f}, task count {count_contrast:.1f}", flush=True)
         assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
         click(36, 19)
-        height(348)
+        height(310)
         initial_card = alpha(win, 151, 50)
         output("xdotool", "windowmove", "--sync", win, 40, 40)
         before = geometry()
-        output("xdotool", "mousemove", "--window", win, 150, 19, "mousedown", 1, "sleep", ".2",
+        output("xdotool", "mousemove", "--window", win, 211, 19, "mousedown", 1, "sleep", ".2",
                "mousemove_relative", "--", 55, 35, "sleep", ".2", "mouseup", 1)
         wait_for(lambda: int(geometry()["X"]) >= int(before["X"]) + 40, "native toolbar drag failed")
-        click(211, 19)
+        click(240, 19)
         wait_for(lambda: not is_above(), "native unpin failed")
         setting("always_on_top", "false")
         click(269, 19)
         height(428)
+        click(151, 54)
+        setting("ui_scale_percent", "85")
+        height(364)
+        assert int(geometry()["WIDTH"]) == 272
+        click(30, 16)
+        height(264)
+        click(228, 16)
+        height(364)
+        click(170, 46)
+        setting("ui_scale_percent", "100")
+        height(428)
+        assert int(geometry()["WIDTH"]) == 320
         click(284, 140)
         wait_for(is_above, "settings did not restore native pin")
         setting("always_on_top", "true")
@@ -178,9 +190,9 @@ def verify(binary, temp):
         click(131, 246)
         setting("hidden", "[]")
         # Choose the first detected device, then return to automatic selection.
-        click(150, 373)
+        click(150, 412)
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
-        click(150, 345)
+        click(150, 392)
         wait_for(lambda: "selected = " not in settings.read_text(), "automatic interface selection failed")
         # Scroll the outer settings view, clear of the nested interface list.
         output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
@@ -206,40 +218,43 @@ def verify(binary, temp):
         click(61, 378)
         wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
-        height(348)
-        assert alpha(win, 151, 50) < initial_card - 20
+        height(310)
+        # Composite the card over the panel and allow rounding in both alpha channels.
+        panel = alpha(win, 151, 8) / 255
+        expected = round(255 * (1 - (1 - panel) * (1 - 0.88 * panel)))
+        wait_for(lambda: abs(alpha(win, 151, 50) - expected) <= 3, "card opacity did not follow the panel")
+        assert expected < initial_card
         print("Native drag, pin, settings and live opacity passed.", flush=True)
-        for y in (76, 152, 228, 304):
+        for y in (72, 138, 204, 270):
             click(297, y - 17)
-            height(578 if y in (76, 152) else 470)
+            height(530 if y in (72, 138) else 432)
             observe(2.3)
-            if y in (76, 152):
+            if y in (72, 138):
                 assert tenth_row(y), "tenth application name or value is missing"
-                click(278, y + 44)
+                click(278, y + 40)
                 setting("group_processes_by_app", "false")
-                height(578)
+                height(530)
                 wait_for(lambda: tenth_row(y), "tenth process name or value is missing")
-                click(233, y + 44)
+                click(233, y + 40)
                 setting("group_processes_by_app", "true")
-            if y == 228:
-                click(275, 278)
+            if y == 204:
+                click(275, 246)
                 observe(0.3)
             click(145, y)
-            height(348)
-        click(239, 19)
-        height(550)
-        click(48, 123)
+            height(310)
+        click(269, 19)
+        height(428)
+        click(130, 246)
         setting("hidden", '["cpu"]')
-        click(284, 123)
+        click(278, 246)
         assert settings.read_text().index('"memory"') < settings.read_text().index('"cpu"')
-        click(239, 19)
-        height(272)
-        click(239, 19)
-        height(550)
-        click(48, 228)
-        click(255, 228)
-        click(239, 19)
-        height(348)
+        click(36, 19)
+        height(244)
+        click(269, 19)
+        click(130, 273)
+        click(250, 273)
+        click(36, 19)
+        height(310)
         click(81, 19)
         height(391)
         click(58, 94)
@@ -268,10 +283,10 @@ def verify(binary, temp):
         height(428)
         click(81, 19)
         height(391)
-        click(131, 54)
+        click(275, 54)
         assert read_memo()["notes"][0]["content"] == "桥梁温度\n"
         click(232, 143)  # Copy the migrated card without opening it.
-        click(260, 89)
+        click(280, 94)
         click(57, 145)
         key("ctrl+v")
         wait_for(lambda: len(read_memo()["notes"]) == 2, "clipboard paste into new note failed")
@@ -282,20 +297,26 @@ def verify(binary, temp):
         key("ctrl+End")
         entered("notes")
         key("ctrl+1")
-        height(348)
-        click(297, 59)
-        height(578)
-        output("xdotool", "mousemove", 795, 796)
-        observe(3)
+        height(310)
         def cpu_ticks():
             fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")", 1)[1].split()
             return int(fields[11]) + int(fields[12])
-        print("Sampling CPU Top 10 at the 1 s interval for 60 s.", flush=True)
-        start, ticks = time.monotonic(), cpu_ticks()
-        observe(60)
-        cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
-        print(f"CPU drawer: {cpu:.2f}% of one core", flush=True)
-        assert cpu < 3.0, "CPU drawer exceeded its single-core budget"
+
+        for drawer, center in (("CPU", 72), ("Memory", 138)):
+            click(145, center)
+            height(530)
+            for grouped in (True, False):
+                click(233 if grouped else 278, center + 40)
+                setting("group_processes_by_app", str(grouped).lower())
+                output("xdotool", "mousemove", 795, 796)
+                observe(3)
+                start, ticks = time.monotonic(), cpu_ticks()
+                observe(60)
+                cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
+                print(f"{drawer} grouped={grouped}: {cpu:.2f}% of one core, peak VmRSS so far {peak_rss / 1e6:.2f} MB", flush=True)
+                assert cpu < 3.0, f"{drawer} exceeded its single-core budget"
+            click(145, center)
+            height(310)
         key("ctrl+2")
         height(391)
         open_first_note()
@@ -330,6 +351,41 @@ def verify(binary, temp):
     assert max(peak_rss, peak_hwm) < 50_000_000
 
 
+def verify_retina(binary, temp):
+    config = temp / "retina"
+    config.mkdir()
+    (config / "config.toml").write_text("auto_check_updates = false\nui_scale_percent = 85\n")
+    env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="2")
+    env.pop("WAYLAND_DISPLAY", None)
+    with process([binary], env=env) as app:
+        win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid",
+                     app.pid, "--name", "^PulsePad$").splitlines()[0]
+        wait_for(lambda: "544x527" in output("xdotool", "getwindowgeometry", win),
+                 "2x launch did not restore compact dimensions")
+        output("xdotool", "mousemove", "--window", win, 457, 32, "click", 1)
+        wait_for(lambda: "544x728" in output("xdotool", "getwindowgeometry", win), "2x compact settings")
+        output("xdotool", "mousemove", "--window", win, 340, 92, "click", 1)
+        wait_for(lambda: "640x856" in output("xdotool", "getwindowgeometry", win), "2x standard settings")
+        output("xdotool", "mousemove", "--window", win, 72, 38, "click", 1)
+        wait_for(lambda: "640x620" in output("xdotool", "getwindowgeometry", win),
+                 "2x monitor did not keep its logical dimensions")
+        def readable():
+            pixels = capture(win)
+            # CPU title and the NETWORK title occupy the same header column.
+            return all(contrast_on_white(pixels, (210, y, 112, 38)) >= 4.5 for y in (94, 490))
+        wait_for(readable, "2x CPU or NETWORK heading missing")
+        output("xdotool", "mousemove", "--window", win, 162, 38, "click", 1)
+        wait_for(lambda: "640x782" in output("xdotool", "getwindowgeometry", win),
+                 "2x pad did not resize")
+        # The far right of the full-width Notes segment must take the click.
+        output("xdotool", "mousemove", "--window", win, 596, 112, "click", 1)
+        wait_for(lambda: contrast_on_white(capture(win), (503, 161, 106, 52)) >= 4.5,
+                 "2x notes toolbar missing its New button")
+        output("xdotool", "mousemove", "--window", win, 594, 38, "click", 1)
+        assert app.wait(timeout=5) == 0
+        print("2x software window: monitor, full-width Notes segment and New button passed.")
+
+
 if __name__ == "__main__":
     binary = Path(sys.argv[1] if len(sys.argv) > 1 else "target/release/pulse_pad").resolve()
     with tempfile.TemporaryDirectory(prefix="pulse_pad_check_") as directory:
@@ -338,4 +394,5 @@ if __name__ == "__main__":
         wm_config.write_text("<JWM><Desktops width='1' height='1'/><FocusModel>click</FocusModel></JWM>")
         with process(["jwm", "-f", wm_config]), process(["xcompmgr", "-n"]):
             wait_for(lambda: "window id" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "WM did not start")
+            verify_retina(binary, temp)
             verify(binary, temp)

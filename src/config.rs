@@ -75,6 +75,7 @@ pub struct Config {
     pub auto_check_updates: bool,
     pub frameless: bool,
     pub window_opacity: f64,
+    pub ui_scale_percent: i32,
     #[serde(alias = "pinned")]
     pub always_on_top: bool,
     pub refresh_seconds: u64,
@@ -91,6 +92,7 @@ impl Default for Config {
             auto_check_updates: true,
             frameless: true,
             window_opacity: 0.90,
+            ui_scale_percent: 100,
             always_on_top: true,
             refresh_seconds: 1,
             order: CARDS.map(String::from).to_vec(),
@@ -110,6 +112,9 @@ impl Config {
         } else {
             Self::default().window_opacity
         };
+        if self.ui_scale_percent != 85 {
+            self.ui_scale_percent = 100;
+        }
         self.refresh_seconds = self.refresh_seconds.clamp(1, 3);
         let selected = self.network.selected.take();
         self.network.select(selected);

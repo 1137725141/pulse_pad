@@ -20,42 +20,36 @@ export component MemoPage inherits Rectangle {
     callback changed-text(string); callback rename-task(int, string);
 
     Rectangle {
-        x: 0px; y: 0px; width: 168px; height: 26px; border-radius: 8px; background: Theme.field;
+        x: 0px; y: 0px; width: parent.width; height: 32px; border-radius: 9px; background: Theme.card;
+        border-width: 1px; border-color: Theme.divider;
         for title[i] in ["待办 · " + (root.tasks.length - root.completed), "笔记 · " + root.note-count]: Action {
-            x: 2px + i * 83px; y: 1px; width: 81px; height: 24px; selected: root.notes-tab == (i == 1);
-            label: title; family: Theme.notes-font; type-size: 12px; ink: Theme.label;
+            width: (parent.width - 6px) / 2; x: 2px + i * (self.width + 2px); y: 2px; height: 28px; selected: root.notes-tab == (i == 1);
+            label: title; family: Theme.ui-font; type-size: 12px; ink: Theme.label;
             triggered => { root.memo-tab(i == 1); }
         }
     }
-    if root.copy-status != "": Text { x: 170px; y: 0px; width: parent.width - 174px; height: 26px;
-        text: root.copy-status; color: Theme.label; font-family: Theme.notes-font; font-size: 12px;
-        vertical-alignment: center; horizontal-alignment: right; }
     if !root.notes-tab: Tasks {
-        y: 34px; width: parent.width; height: parent.height - self.y;
+        y: 38px; width: parent.width; height: parent.height - self.y;
         tasks: root.tasks; draft <=> root.draft; completed: root.completed;
         add(s) => {root.add(s);} task-action(i,s) => {root.task-action(i,s);}
         rename-task(i,s) => {root.rename-task(i,s);} clear-done => {root.clear-done();}
     }
     if root.notes-tab && root.editing-note: NoteEditor {
-        y: 34px; width: parent.width; height: parent.height - self.y;
-        body <=> root.note-body; status: root.note-status; pinned: root.note-pinned;
+        y: 38px; width: parent.width; height: parent.height - self.y;
+        body <=> root.note-body; status: root.copy-status != "" ? root.copy-status : root.note-status; pinned: root.note-pinned;
         back => { root.memo-tab(true); } action(a) => {root.note-action(-1, a);}
         changed-text(s) => {root.changed-text(s);}
     }
     if root.notes-tab && !root.editing-note: Rectangle {
-        y: 34px; width: parent.width; height: parent.height - self.y;
-        Text { x: 7px; y: 0px; height: 26px; text: "共 " + root.note-count + " 条笔记"; font-family: Theme.notes-font;
+        y: 38px; width: parent.width; height: parent.height - self.y;
+        Text { x: 7px; y: 0px; height: 26px; text: root.copy-status != "" ? root.copy-status : "共 " + root.note-count + " 条笔记"; font-family: Theme.captions;
             font-size: 12px; color: Theme.label; vertical-alignment: center; }
-        Action { x: parent.width - 90px; y: 0px; width: 90px; height: 26px; label: "+ 新建笔记"; selected: true;
-            family: Theme.notes-font; type-size: 12px; triggered => {root.open-note(-1);} }
-        if root.note-count == 0: Rectangle {
-            y: 34px; height: parent.height - self.y; width: parent.width;
-            background: Theme.card; border-radius: 12px; border-width: 1px; border-color: Theme.divider;
-            Text { y: parent.height / 2 - 28px; width: parent.width; height: 23px; horizontal-alignment: center;
-                text: "随手记录命令、想法或临时片段"; font-family: Theme.notes-font; color: Theme.muted; font-size: 13px; }
-            Action { y: parent.height / 2 + 2px; x: (parent.width - self.width) / 2; width: 132px; height: 26px;
-                label: "+ 新建第一条笔记"; selected: true; family: Theme.notes-font; type-size: 12px;
-                triggered => {root.open-note(-1);} }
+        Action { x: parent.width - 62px; y: 0px; width: 62px; height: 26px; label: "+ 新建"; selected: true;
+            family: Theme.captions; type-size: 12px; triggered => {root.open-note(-1);} }
+        if root.note-count == 0: Text {
+            y: 33px; height: parent.height - self.y; width: parent.width;
+            text: "随手记录命令、想法或临时片段"; font-family: Theme.captions; color: Theme.muted;
+            font-size: 13px; horizontal-alignment: center; vertical-alignment: center;
         }
         if root.note-count > 0: list := ListView {
             y: 34px; width: parent.width; height: parent.height - self.y;

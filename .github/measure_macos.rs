@@ -72,19 +72,71 @@ impl Measurement {
     }
 }
 
+// Check the actual Cocoa window after the asynchronous resize has settled.
+fn glass_geometry(ui: &App, percent: i32, alpha: f64) {
+    let scale = ui.window().scale_factor();
+    let pixels = window_geometry::frame_pixels(310., scale);
+    assert_eq!(ui.get_ui_scale_percent(), percent);
+    assert_eq!(ui.window().size(), pixels);
+    ui.window().with_winit_window(|native| platform::with_view(native, |view| {
+        let window = view.window().expect("mapped NSWindow");
+        let layer = unsafe { view.layer() }.expect("software surface layer");
+        let backing = window.backingScaleFactor();
+        let bounds = view.bounds().size;
+        assert!(window.hasShadow() && layer.masksToBounds() && !layer.isOpaque());
+        assert!(unsafe { !window.isOpaque() && window.backgroundColor().alphaComponent() < 1e-6 });
+        assert!((unsafe { window.alphaValue() } - alpha).abs() < 1e-5);
+        assert!((layer.cornerRadius() * backing - 14. * f64::from(scale)).abs() < 0.01);
+        // Native backing pixels may differ from the renderer scale on a CI
+        // display with an explicit 2x override. A point must be converted once.
+        assert!((bounds.width * backing - f64::from(pixels.width)).abs() <= 1.);
+        assert!((bounds.height * backing - f64::from(pixels.height)).abs() <= 1.);
+        println!("AppKit {percent}% alpha={alpha} backing={backing} bounds={bounds:?} pixels={pixels:?}");
+    })).flatten().expect("AppKit window handle");
+}
+
 pub(super) fn start(ui: &App) -> Measurement {
+    let mut appearance_step = 0;
+    let mut standard_scale = 1.;
     let mut case = 0;
     let mut since = Instant::now();
     let mut window = None;
     let mut warmup_peak = 0;
     let passed = Rc::new(Cell::new(0));
     let count = Rc::clone(&passed);
+    let scale = ui.window().scale_factor();
+    let pixel_width = ui.window().size().width;
+    println!("AppKit window scale={scale} physical_width={pixel_width}");
     let ui = ui.as_weak();
     let timer = Timer::default();
     println!("AppKit bench PID={} units=bytes footprint_peak_limit_exclusive={FOOTPRINT_LIMIT} footprint_delta_limit={GROWTH_LIMIT} single_core_limit_exclusive=3%", std::process::id());
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         let Some(&(drawer, grouped)) = CASES.get(case) else { return };
         let ui = ui.unwrap();
+        match appearance_step {
+            0 => {
+                glass_geometry(&ui, 100, 0.90);
+                standard_scale = ui.window().scale_factor();
+                ui.invoke_opacity_change(0.72);
+                ui.invoke_change_scale(85);
+                appearance_step += 1;
+                return;
+            }
+            1 => {
+                assert!((ui.window().scale_factor() - standard_scale * 0.85).abs() < 1e-5);
+                glass_geometry(&ui, 85, 0.72);
+                ui.invoke_change_scale(100);
+                ui.invoke_opacity_change(0.90);
+                appearance_step += 1;
+                return;
+            }
+            2 => {
+                assert_eq!(ui.window().scale_factor(), standard_scale);
+                glass_geometry(&ui, 100, 0.90);
+                appearance_step += 1;
+            }
+            _ => {}
+        }
         if ui.get_drawer_key() != drawer || ui.get_grouped() != grouped {
             ui.invoke_grouping(grouped);
             if ui.get_drawer_key() != drawer {
@@ -119,8 +171,14 @@ pub(super) fn start(ui: &App) -> Measurement {
         }
         let seconds = elapsed.as_secs_f64();
         let cpu = 100. * (cpu_seconds() - stats.cpu_start) / seconds;
-        let ok = stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
-        println!("{drawer} grouped={grouped} elapsed={seconds:.1}s samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} CPU={cpu:.2}% passed={ok}",
+        let graph_width = ui.get_charts().row_data(if drawer == "cpu" { 0 } else { 1 })
+            .map_or(0, |image| image.size().width);
+        let scale = ui.window().scale_factor();
+        let pixel_width = ui.window().size().width;
+        let sized = pixel_width == (320. * scale).round() as u32
+            && graph_width == (renderer::WIDTH * renderer::raster_scale(scale)) as u32;
+        let ok = sized && stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
+        println!("{drawer} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} CPU={cpu:.2}% passed={ok}",
             stats.samples, stats.min_rows, stats.footprint, stats.rss);
         count.set(count.get() + usize::from(ok));
         case += 1;
