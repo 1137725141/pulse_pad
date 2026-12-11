@@ -1,3 +1,4 @@
+use super::super::{display, group_label};
 use std::{fs, path::Path};
 
 fn unescape(unit: &str) -> Option<String> {
@@ -38,30 +39,6 @@ fn scope(cgroups: &str) -> Option<String> {
         })
 }
 
-fn display(raw: &str) -> String {
-    let name = raw
-        .trim()
-        .trim_end_matches(" (deleted)")
-        .trim_end_matches(".desktop");
-    let lower = name.to_ascii_lowercase();
-    let known = match lower.as_str() {
-        "chrome" | "google-chrome" | "google-chrome-stable" | "com.google.chrome" => "Chrome",
-        "firefox" | "firefox-esr" | "org.mozilla.firefox" | "firefox_firefox" => "Firefox",
-        "feishu" | "bytedance-feishu" | "com.bytedance.feishu" => "Feishu",
-        "code" | "visual-studio-code" | "com.visualstudio.code" => "VS Code",
-        "cursor" | "cursor-cursor" => "Cursor",
-        _ => {
-            let mut chars = name.chars();
-            return match chars.next() {
-                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str())
-                    .replace(char::is_control, " "),
-                None => "?".into(),
-            };
-        }
-    };
-    known.into()
-}
-
 pub fn identify(dir: &Path, comm: &[u8]) -> String {
     if let Some(id) = fs::read_to_string(dir.join("cgroup"))
         .ok()
@@ -98,11 +75,7 @@ impl Usage {
         self.private + self.shared
     }
     pub fn label(&self, name: &str) -> String {
-        if self.count > 1 {
-            format!("{name} ({})", self.count)
-        } else {
-            name.into()
-        }
+        group_label(name, self.count)
     }
 }
 

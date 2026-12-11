@@ -12,6 +12,20 @@ use tempfile::NamedTempFile;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BINARY_LIMIT: u64 = 96 * 1024 * 1024;
+#[cfg(target_os = "macos")]
+mod macos;
+#[derive(Clone, Debug, PartialEq)]
+pub struct Available {
+    pub tag: String,
+    pub asset: &'static str,
+}
+
+pub enum Staged {
+    Binary(NamedTempFile),
+    #[cfg(target_os = "macos")]
+    Bundle(macos::Bundle),
+}
+
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Deserialize)]
@@ -64,7 +78,7 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<ureq::Body> {
     Ok(reply.into_body())
 }
 
-pub fn check(repo: &str) -> Result<Option<String>> {
+pub fn check(repo: &str) -> Result<Option<Available>> {
     let repo = slug(repo).ok_or("请填写 GitHub 的 owner/repo")?;
     let mut body = get(
         &agent(),
@@ -75,23 +89,44 @@ pub fn check(repo: &str) -> Result<Option<String>> {
         .limit(2 * 1024 * 1024)
         .read_to_vec()
         .map_err(|_| "读取发布信息失败")?;
-    release_tag(&raw, VERSION)
+    release_tag(&raw, VERSION, std::env::consts::OS, std::env::consts::ARCH)
 }
 
-fn release_tag(raw: &[u8], current: &str) -> Result<Option<String>> {
+fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option<Available>> {
     let release: Release = serde_json::from_slice(raw).map_err(|_| "发布信息格式错误")?;
     if !newer(&release.tag_name, current)? {
         return Ok(None);
     }
-    for name in ["pulse_pad", "SHA256SUMS.txt"] {
-        if release.assets.iter().filter(|a| a.name == name).count() != 1 {
-            return Err(format!("发布缺少唯一的 {name}"));
+    if release
+        .assets
+        .iter()
+        .filter(|a| a.name == "SHA256SUMS.txt")
+        .count()
+        != 1
+    {
+        return Err("发布缺少唯一的 SHA256SUMS.txt".into());
+    }
+    let candidates: &[&str] = match (os, arch) {
+        ("linux", "x86_64") => &["pulse_pad-linux-x86_64", "pulse_pad"],
+        ("macos", "aarch64") => &["pulse_pad-macos-arm64"],
+        _ => return Err("当前平台没有更新包".into()),
+    };
+    for &asset in candidates {
+        match release.assets.iter().filter(|a| a.name == asset).count() {
+            0 => continue,
+            1 => {
+                return Ok(Some(Available {
+                    tag: release.tag_name,
+                    asset,
+                }))
+            }
+            _ => return Err(format!("发布附件重复 {asset}")),
         }
     }
-    Ok(Some(release.tag_name))
+    Err("发布缺少当前平台的更新包".into())
 }
 
-fn expected_hash(sums: &str) -> Result<[u8; 32]> {
+fn expected_hash(sums: &str, wanted: &str) -> Result<[u8; 32]> {
     let mut found = None;
     for line in sums.lines().filter(|l| !l.is_empty()) {
         let (hex, name) = line.split_once(' ').ok_or("校验清单格式错误")?;
@@ -99,7 +134,7 @@ fn expected_hash(sums: &str) -> Result<[u8; 32]> {
             .strip_prefix(' ')
             .or_else(|| name.strip_prefix('*'))
             .ok_or("校验清单格式错误")?;
-        if name != "pulse_pad" {
+        if name != wanted {
             continue;
         }
         if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || found.is_some() {
@@ -111,20 +146,15 @@ fn expected_hash(sums: &str) -> Result<[u8; 32]> {
         }
         found = Some(bytes);
     }
-    found.ok_or_else(|| "清单中缺少 pulse_pad".into())
+    found.ok_or_else(|| format!("清单中缺少 {wanted}"))
 }
 
 fn local_error(e: io::Error) -> String {
     format!("文件操作失败 ({e})")
 }
 
-fn stage(dir: &Path, sums: impl Read, mut binary: impl Read) -> Result<NamedTempFile> {
-    let mut manifest = NamedTempFile::new_in(dir).map_err(local_error)?;
-    let len = io::copy(&mut sums.take(65537), &mut manifest).map_err(local_error)?;
-    if len > 65536 {
-        return Err("校验清单过大".into());
-    }
-    let expected = expected_hash(&fs::read_to_string(manifest.path()).map_err(local_error)?)?;
+fn stage(dir: &Path, sums: &str, name: &str, mut binary: impl Read) -> Result<NamedTempFile> {
+    let expected = expected_hash(sums, name)?;
     let mut file = tempfile::Builder::new()
         .prefix(".pulse_pad.update.")
         .tempfile_in(dir)
@@ -147,52 +177,61 @@ fn stage(dir: &Path, sums: impl Read, mut binary: impl Read) -> Result<NamedTemp
     if total == 0 || hash.finalize()[..] != expected {
         return Err("SHA-256 校验失败".into());
     }
-    file.as_file()
-        .set_permissions(fs::Permissions::from_mode(0o755))
-        .map_err(local_error)?;
+    if !name.ends_with(".tar.gz") {
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o755))
+            .map_err(local_error)?;
+    }
     file.as_file().sync_all().map_err(local_error)?;
     Ok(file)
 }
 
-pub fn download(repo: &str, tag: &str, exe: &Path) -> Result<NamedTempFile> {
-    if !cfg!(all(
-        target_arch = "x86_64",
-        target_os = "linux",
-        target_env = "gnu"
-    )) {
-        return Err("发布包适用于 x86_64 Linux GNU".into());
-    }
+pub fn download(repo: &str, release: &Available, exe: &Path) -> Result<Staged> {
     let repo = slug(repo).ok_or("仓库地址无效")?;
-    if !newer(tag, VERSION)? {
+    if !newer(&release.tag, VERSION)? {
         return Err("版本已变更，请重新检查".into());
     }
-    let url = format!("https://github.com/{repo}/releases/download/{tag}");
+    let url = format!(
+        "https://github.com/{repo}/releases/download/{}",
+        release.tag
+    );
     let agent = agent();
-    let mut sums = get(&agent, &format!("{url}/SHA256SUMS.txt"))?;
-    let mut binary = get(&agent, &format!("{url}/pulse_pad"))?;
-    stage(
-        exe.parent().ok_or("找不到安装目录")?,
-        sums.as_reader(),
-        binary.as_reader(),
-    )
-}
-
-// Runs on the UI thread after all pending edits have been flushed. A hard link
-// keeps the old executable available if the new image cannot be launched.
-pub fn replace_and_restart(staged: NamedTempFile, exe: &Path) -> Result<()> {
-    let running = fs::metadata("/proc/self/exe").map_err(local_error)?;
-    replace(staged, exe, running, |path| {
-        Command::new(path).spawn().map(|_| ())
-    })
-}
-
-fn replace(
-    staged: NamedTempFile,
-    exe: &Path,
-    running: fs::Metadata,
-    launch: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<()> {
+    let sums = get(&agent, &format!("{url}/SHA256SUMS.txt"))?
+        .with_config()
+        .limit(65536)
+        .read_to_string()
+        .map_err(|_| "校验清单无效或过大")?;
     let dir = exe.parent().ok_or("找不到安装目录")?;
+    let file = stage(
+        dir,
+        &sums,
+        release.asset,
+        get(&agent, &format!("{url}/{}", release.asset))?.as_reader(),
+    )?;
+    #[cfg(target_os = "macos")]
+    if let Some(app) = macos::app_root(exe) {
+        const ARCHIVE: &str = "PulsePad-macos-arm64.tar.gz";
+        let archive = stage(
+            dir,
+            &sums,
+            ARCHIVE,
+            get(&agent, &format!("{url}/{ARCHIVE}"))?.as_reader(),
+        )?;
+        return macos::Bundle::prepare(app, file, archive.path()).map(Staged::Bundle);
+    }
+    Ok(Staged::Binary(file))
+}
+
+pub fn replace_and_restart(staged: Staged, exe: &Path, running: &fs::Metadata) -> Result<()> {
+    let launch = |path: &Path| Command::new(path).spawn().map(|_| ());
+    match staged {
+        Staged::Binary(file) => replace(file, exe, running, launch),
+        #[cfg(target_os = "macos")]
+        Staged::Bundle(bundle) => bundle.install(exe, running, launch),
+    }
+}
+
+fn lock_running(dir: &Path, exe: &Path, running: &fs::Metadata) -> Result<File> {
     let lock = File::open(dir).map_err(local_error)?;
     use std::os::fd::AsRawFd;
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
@@ -202,13 +241,24 @@ fn replace(
     if (running.dev(), running.ino()) != (target.dev(), target.ino()) {
         return Err("程序已被更换，请重新启动".into());
     }
+    Ok(lock)
+}
+
+fn replace(
+    staged: NamedTempFile,
+    exe: &Path,
+    running: &fs::Metadata,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<()> {
+    let dir = exe.parent().ok_or("找不到安装目录")?;
+    let lock = lock_running(dir, exe, running)?;
     let backup = tempfile::tempdir_in(dir).map_err(local_error)?;
     let old = backup.path().join("previous");
     fs::hard_link(exe, &old).map_err(local_error)?;
     // Close the writable descriptor before exec (Linux ETXTBSY).
     let tmp = staged.into_temp_path();
     fs::rename(&tmp, exe).map_err(local_error)?;
-    if let Err(err) = lock.sync_all().and_then(|_| launch(exe)) {
+    if let Err(err) = crate::config::sync_directory(&lock).and_then(|_| launch(exe)) {
         if let Err(rollback) = fs::rename(&old, exe) {
             return Err(format!(
                 "恢复失败 ({rollback})，旧版本保留在 {}",
@@ -243,36 +293,43 @@ mod tests {
         let json =
             br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"SHA256SUMS.txt"}]}"#;
         assert_eq!(
-            release_tag(json, "1.1.0").unwrap().as_deref(),
-            Some("v2.0.0")
+            release_tag(json, "1.1.0", "linux", "x86_64")
+                .unwrap()
+                .map(|r| r.tag),
+            Some("v2.0.0".into())
         );
-        assert_eq!(release_tag(json, "2.1.0").unwrap(), None);
-        assert!(release_tag(br#"{"tag_name":"v2.0.0","assets":[]}"#, "1.1.0").is_err());
+        assert_eq!(release_tag(json, "2.1.0", "linux", "x86_64").unwrap(), None);
+        assert!(release_tag(
+            br#"{"tag_name":"v2.0.0","assets":[]}"#,
+            "1.1.0",
+            "linux",
+            "x86_64"
+        )
+        .is_err());
         let tmp = tempfile::tempdir().unwrap();
         let exe = tmp.path().join("pulse_pad");
         fs::write(&exe, b"old").unwrap();
         let staged = || {
             stage(
                 tmp.path(),
-                &b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  pulse_pad"[..],
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  pulse_pad",
+                "pulse_pad",
                 &b"abc"[..],
             )
             .unwrap()
         };
         let id = fs::metadata(&exe).unwrap();
-        assert!(
-            replace(staged(), &exe, id.clone(), |_| Err(io::Error::other(
-                "cannot launch"
-            )))
-            .is_err()
-        );
+        assert!(replace(staged(), &exe, &id, |_| Err(io::Error::other(
+            "cannot launch"
+        )))
+        .is_err());
         assert_eq!(fs::read(&exe).unwrap(), b"old");
-        replace(staged(), &exe, id.clone(), |p| {
+        replace(staged(), &exe, &id, |p| {
             assert_eq!(fs::read(p)?, b"abc");
             Ok(())
         })
         .unwrap();
-        assert!(replace(staged(), &exe, id, |_| panic!("stale updater launched")).is_err());
+        assert!(replace(staged(), &exe, &id, |_| panic!("stale updater launched")).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
@@ -281,10 +338,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let exe = tmp.path().join("pulse_pad");
         fs::write(&exe, b"previous").unwrap();
-        let payload = fs::read("/bin/true").unwrap();
+        let payload = b"#!/bin/sh\nexit 0\n".to_vec();
         let sums = format!("{:x}  pulse_pad\n", Sha256::digest(&payload));
-        let staged = stage(tmp.path(), sums.as_bytes(), payload.as_slice()).unwrap();
-        replace(staged, &exe, fs::metadata(&exe).unwrap(), |path| {
+        let staged = stage(tmp.path(), &sums, "pulse_pad", payload.as_slice()).unwrap();
+        replace(staged, &exe, &fs::metadata(&exe).unwrap(), |path| {
             assert!(Command::new(path).spawn()?.wait()?.success());
             Ok(())
         })
@@ -294,12 +351,41 @@ mod tests {
     }
 
     #[test]
+    fn select_platform_assets_and_verify_only_the_matching_digest() {
+        let json = br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},{"name":"pulse_pad-macos-arm64"},{"name":"SHA256SUMS.txt"}]}"#;
+        for (os, arch, asset) in [
+            ("macos", "aarch64", "pulse_pad-macos-arm64"),
+            ("linux", "x86_64", "pulse_pad-linux-x86_64"),
+        ] {
+            assert_eq!(
+                release_tag(json, "1.1.0", os, arch).unwrap().unwrap().asset,
+                asset
+            );
+        }
+        assert!(release_tag(json, "1.1.0", "macos", "x86_64").is_err());
+        let legacy =
+            br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"SHA256SUMS.txt"}]}"#;
+        assert!(release_tag(legacy, "1.1.0", "macos", "aarch64").is_err());
+        let sums = format!(
+            "{}  pulse_pad\n{} *pulse_pad-macos-arm64\n",
+            "00".repeat(32),
+            "11".repeat(32)
+        );
+        assert_eq!(
+            expected_hash(&sums, "pulse_pad-macos-arm64").unwrap(),
+            [0x11; 32]
+        );
+        assert!(expected_hash(&sums, "pulse_pad-linux-x86_64").is_err());
+        assert!(expected_hash(&sums.repeat(2), "pulse_pad-macos-arm64").is_err());
+    }
+
+    #[test]
     fn checksum_and_staging_fail_closed() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("pulse_pad");
         fs::write(&exe, b"old").unwrap();
         let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  pulse_pad\n";
-        let staged = stage(dir.path(), sum.as_bytes(), &b"abc"[..]).unwrap();
+        let staged = stage(dir.path(), sum, "pulse_pad", &b"abc"[..]).unwrap();
         assert_eq!(fs::read(staged.path()).unwrap(), b"abc");
         assert_eq!(
             staged.as_file().metadata().unwrap().permissions().mode() & 0o777,
@@ -311,9 +397,9 @@ mod tests {
             sum.repeat(2),
             sum.replace("ba78", "zz78"),
         ] {
-            assert!(stage(dir.path(), wrong.as_bytes(), &b"abc"[..]).is_err());
+            assert!(stage(dir.path(), &wrong, "pulse_pad", &b"abc"[..]).is_err());
         }
-        assert!(stage(dir.path(), sum.as_bytes(), &b"tampered"[..]).is_err());
+        assert!(stage(dir.path(), sum, "pulse_pad", &b"tampered"[..]).is_err());
         assert_eq!(fs::read(&exe).unwrap(), b"old");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }

@@ -1,9 +1,9 @@
 mod collectors;
 mod config;
-mod desktop;
 mod memo;
 mod memo_page;
 mod monitor;
+mod platform;
 mod renderer;
 mod repository;
 mod update;
@@ -23,14 +23,15 @@ use std::time::{Duration, Instant};
 slint::include_modules!();
 
 enum UpdateReply {
-    Checked(Option<String>),
-    Downloaded(tempfile::NamedTempFile, PathBuf),
+    Checked(Option<update::Available>),
+    Downloaded(update::Staged, PathBuf),
 }
 type UpdateResult = (String, Result<UpdateReply, String>);
 
 struct Session {
     ui: slint::Weak<App>,
     dir: PathBuf,
+    autostart_file: PathBuf,
     cfg: RefCell<Config>,
     memo: RefCell<Memo>,
     monitor: RefCell<Monitor>,
@@ -42,7 +43,8 @@ struct Session {
     detail_values: Rc<VecModel<slint::SharedString>>,
     workers: Workers,
     cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
-    update_tag: RefCell<Option<String>>,
+    update_tag: RefCell<Option<update::Available>>,
+    running_image: std::fs::Metadata,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
     update_rx: std::sync::mpsc::Receiver<UpdateResult>,
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
@@ -73,7 +75,13 @@ fn update_row<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, val
 }
 
 impl Session {
-    fn new(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<Self>> {
+    fn new(
+        ui: &App,
+        dir: PathBuf,
+        autostart_file: PathBuf,
+        cfg: Config,
+        memo: Memo,
+    ) -> io::Result<Rc<Self>> {
         let weak = ui.as_weak();
         let workers = Workers::new(move || {
             let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_worker_ready());
@@ -82,6 +90,7 @@ impl Session {
         Ok(Rc::new(Self {
             ui: ui.as_weak(),
             dir,
+            autostart_file,
             cfg: RefCell::new(cfg),
             memo: RefCell::new(memo),
             monitor: RefCell::new(Monitor::new(ui)),
@@ -94,6 +103,7 @@ impl Session {
             workers,
             cpu_cache: Default::default(),
             update_tag: Default::default(),
+            running_image: std::fs::metadata(std::env::current_exe()?)?,
             update_tx,
             update_rx,
             disk_cache: Default::default(),
@@ -441,7 +451,7 @@ impl Session {
         ui.set_editing(false);
         ui.set_settings(entering);
         if entering {
-            ui.set_autostart(self.autostart_path().is_file());
+            ui.set_autostart(self.autostart_file.is_file());
         }
         self.render_tasks(ui);
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
@@ -536,12 +546,6 @@ impl Session {
         }
     }
 
-    fn autostart_path(&self) -> PathBuf {
-        self.dir
-            .with_file_name("autostart")
-            .join("pulse_pad.desktop")
-    }
-
     fn start_update(&self, ui: &App, install: bool) {
         if ui.get_updating() {
             return;
@@ -605,7 +609,7 @@ impl Session {
             Ok(UpdateReply::Checked(tag)) => {
                 let status = tag
                     .as_ref()
-                    .map(|t| format!("发现新版本 {t}"))
+                    .map(|t| format!("发现新版本 {}", t.tag))
                     .unwrap_or_else(|| "已是最新版本".into());
                 ui.set_update_available(tag.is_some());
                 self.update_tag.replace(tag);
@@ -619,7 +623,7 @@ impl Session {
                     ui.set_update_status("保存数据失败，更新已中止".into());
                     return;
                 }
-                match update::replace_and_restart(tmp, &exe) {
+                match update::replace_and_restart(tmp, &exe, &self.running_image) {
                     Ok(()) => {
                         let _ = slint::quit_event_loop();
                     }
@@ -676,9 +680,9 @@ impl Session {
             s.finish_update(&w);
         });
         bind!(on_toggle_autostart, |s, w| {
-            let file = s.autostart_path();
+            let file = &s.autostart_file;
             let result = std::env::current_exe()
-                .and_then(|exe| desktop::set_autostart(&file, !w.get_autostart(), &exe));
+                .and_then(|exe| platform::set_autostart(file, !w.get_autostart(), &exe));
             w.set_autostart(file.is_file());
             w.set_desktop_status(
                 result
@@ -848,7 +852,7 @@ impl Session {
                     }
                 }
                 WindowEvent::RedrawRequested if probe_glass => {
-                    if let Some(alpha) = window.with_winit_window(renderer::supports_alpha) {
+                    if let Some(alpha) = window.with_winit_window(platform::supports_alpha) {
                         probe_glass = false;
                         if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
                             ui.set_supports_alpha(alpha);
@@ -907,7 +911,13 @@ fn load(dir: &Path) -> io::Result<(Config, Memo)> {
     Ok((cfg, memo))
 }
 
-fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<Session>> {
+fn initialize(
+    ui: &App,
+    dir: PathBuf,
+    autostart_file: PathBuf,
+    cfg: Config,
+    memo: Memo,
+) -> io::Result<Rc<Session>> {
     ui.global::<Theme>()
         .set_panel_opacity(cfg.window_opacity as f32);
     ui.set_pinned(cfg.always_on_top);
@@ -927,8 +937,8 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
     ui.set_auto_check(cfg.auto_check_updates);
     ui.set_version(format!("v{}", update::VERSION).into());
     ui.set_note_count(memo.notes.len() as i32);
-    let s = Session::new(ui, dir, cfg, memo)?;
-    ui.set_autostart(s.autostart_path().is_file());
+    let s = Session::new(ui, dir, autostart_file, cfg, memo)?;
+    ui.set_autostart(s.autostart_file.is_file());
     s.connect(ui);
     ui.set_readings(s.readings.clone().into());
     ui.set_values(s.values.clone().into());
@@ -944,33 +954,36 @@ fn initialize(ui: &App, dir: PathBuf, cfg: Config, memo: Memo) -> io::Result<Rc<
     Ok(s)
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../.github/measure_macos.rs"]
+mod measure_macos;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--desktop-entry")) {
-        let path = args
-            .next()
-            .ok_or("--desktop-entry requires an absolute executable path")?;
-        print!("{}", desktop::entry(Path::new(&path))?);
-        return Ok(());
+    #[cfg(target_os = "linux")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().as_deref() == Some(std::ffi::OsStr::new("--desktop-entry")) {
+            let path = args
+                .next()
+                .ok_or("--desktop-entry requires an absolute executable path")?;
+            print!("{}", platform::entry(Path::new(&path))?);
+            return Ok(());
+        }
     }
-    let term = desktop::block_termination()?;
+    #[cfg(all(test, target_os = "macos"))]
+    let _isolated_config = measure_macos::isolate()?;
+    let term = platform::block_termination()?;
     let dir = config::directory()?;
     let (cfg, memo) = load(&dir)?;
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
-        .with_winit_window_attributes_hook(|attrs| {
-            use winit::platform::{
-                wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11,
-            };
-            let attrs = WindowAttributesExtWayland::with_name(attrs, "pulse_pad", "pulse_pad");
-            WindowAttributesExtX11::with_name(attrs, "pulse_pad", "pulse_pad")
-        })
+        .with_winit_window_attributes_hook(platform::window_attributes)
         .select()?;
     let ui = App::new()?;
     renderer::notes_font::register(ui.window());
-    let s = initialize(&ui, dir, cfg, memo)?;
-    desktop::watch_termination(term, ui.as_weak())?;
+    let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
+    platform::watch_termination(term, ui.as_weak())?;
     ui.show()?;
     Session::apply_pin(&ui);
     let weak = ui.as_weak();
@@ -983,6 +996,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if ui.get_auto_check() && !ui.get_github_repo().is_empty() {
         s.start_update(&ui, false);
     }
+    #[cfg(all(test, target_os = "macos"))]
+    let _measurement = measure_macos::start(&ui);
     slint::run_event_loop()?;
     s.cancel(&ui);
     if !s.flush(&ui) {

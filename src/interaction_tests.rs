@@ -44,7 +44,14 @@ impl Desktop {
         }))
         .unwrap();
         let ui = App::new().unwrap();
-        let session = initialize(&ui, dir.clone(), Config::default(), Memo::default()).unwrap();
+        let session = initialize(
+            &ui,
+            dir.clone(),
+            dir.join("login-entry"),
+            Config::default(),
+            Memo::default(),
+        )
+        .unwrap();
         ui.show().unwrap();
         window.set_size(slint::LogicalSize::new(320., 348.));
         session.start_clock(&ui);
@@ -184,12 +191,17 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     d.ui.invoke_toggle("storage".into());
     assert_eq!(d.config().hidden, ["storage"]);
     assert_eq!(d.ui.get_cards().row_count(), 4);
-    d.ui.invoke_select_interface("lo".into());
-    assert_eq!(d.config().network.selected.as_deref(), Some("lo"));
-    assert!(d.config().network.visible("lo"));
+    let loopback = if cfg!(target_os = "macos") {
+        "lo0"
+    } else {
+        "lo"
+    };
+    d.ui.invoke_select_interface(loopback.into());
+    assert_eq!(d.config().network.selected.as_deref(), Some(loopback));
+    assert!(d.config().network.visible(loopback));
     d.ui.invoke_open_settings();
     d.ui.invoke_activate("network".into());
-    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "lo");
+    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), loopback);
     assert_eq!(d.ui.get_detail_labels().row_data(2).unwrap(), "累计下载");
     d.ui.invoke_opacity_change(0.50);
     d.ui.invoke_close_app();
@@ -414,7 +426,7 @@ fn grouping_autostart_repository_and_update_state() {
     d.click(231., 121.);
     assert!(d.config().group_processes_by_app);
     d.ui.invoke_open_settings();
-    let file = d.session.autostart_path();
+    let file = &d.session.autostart_file;
     d.ui.invoke_toggle_autostart();
     assert!(d.ui.get_autostart() && file.exists());
     d.ui.invoke_toggle_autostart();
@@ -431,7 +443,10 @@ fn grouping_autostart_repository_and_update_state() {
         .update_tx
         .send((
             "owner/repo".into(),
-            Ok(UpdateReply::Checked(Some("v2.0.0".into()))),
+            Ok(UpdateReply::Checked(Some(update::Available {
+                tag: "v2.0.0".into(),
+                asset: "pulse_pad",
+            }))),
         ))
         .unwrap();
     d.ui.invoke_update_ready();
@@ -442,7 +457,10 @@ fn grouping_autostart_repository_and_update_state() {
         .update_tx
         .send((
             "owner/repo".into(),
-            Ok(UpdateReply::Checked(Some("v9.0.0".into()))),
+            Ok(UpdateReply::Checked(Some(update::Available {
+                tag: "v9.0.0".into(),
+                asset: "pulse_pad",
+            }))),
         ))
         .unwrap();
     d.ui.invoke_update_ready();

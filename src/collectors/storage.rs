@@ -1,7 +1,7 @@
+use super::native::mountpoints;
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
-use std::os::unix::{ffi::OsStringExt, fs::MetadataExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
@@ -27,32 +27,6 @@ pub fn capacity() -> Option<Capacity> {
         used_percent: 100.0 * used as f64 / (used as f64 + s.f_bavail as f64).max(1.),
         free_percent: 100.0 * s.f_bavail as f64 / s.f_blocks as f64,
     })
-}
-
-// mountinfo also identifies same-device bind mounts, which st_dev alone cannot detect.
-fn mountpoints() -> HashSet<PathBuf> {
-    let text = fs::read("/proc/self/mountinfo").unwrap_or_default();
-    text.split(|&c| c == b'\n')
-        .filter_map(|l| l.split(|&c| c == b' ').nth(4))
-        .map(|s| {
-            let mut out = Vec::with_capacity(s.len());
-            let mut i = 0;
-            while i < s.len() {
-                if s[i] == b'\\'
-                    && s.get(i + 1..i + 4).is_some_and(|v| {
-                        v[0] <= b'3' && v.iter().all(|b| (b'0'..=b'7').contains(b))
-                    })
-                {
-                    out.push((s[i + 1] - b'0') * 64 + (s[i + 2] - b'0') * 8 + (s[i + 3] - b'0'));
-                    i += 4;
-                } else {
-                    out.push(s[i]);
-                    i += 1;
-                }
-            }
-            PathBuf::from(OsString::from_vec(out))
-        })
-        .collect()
 }
 
 // A large package cache can contain millions of hard links. Limit the inode
@@ -127,12 +101,6 @@ pub fn largest(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(String,
             return None;
         }
         let path = entry.path();
-        if ["/proc", "/sys", "/dev", "/run", "/mnt", "/media"]
-            .iter()
-            .any(|p| path == Path::new(p))
-        {
-            continue;
-        }
         let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
