@@ -5,6 +5,7 @@ use std::{
     mem::{size_of_val, MaybeUninit},
     os::unix::ffi::OsStrExt,
     path::Path,
+    rc::Rc,
     sync::OnceLock,
     time::Instant,
 };
@@ -16,7 +17,7 @@ struct Sample {
     start: u64,
     ticks: u64,
     name: String,
-    group: String,
+    group: Rc<str>,
     seen: bool,
 }
 
@@ -26,7 +27,7 @@ pub struct Processes {
     previous: HashMap<i32, Sample>,
     sampled_at: Option<Instant>,
     round: u32,
-    values: Vec<(i32, u64)>,
+    groups: HashMap<Rc<str>, (u64, usize)>,
     pub individual: Vec<(String, f64)>,
 }
 
@@ -43,12 +44,20 @@ fn nanos_per_tick() -> Option<f64> {
     })
 }
 
-fn names(pid: i32) -> (String, String) {
+pub(crate) fn usage(pid: i32) -> Option<libc::rusage_info_v4> {
+    let mut usage = MaybeUninit::<libc::rusage_info_v4>::uninit();
+    // libproc fills the v4 record only on success; a PID may disappear mid-scan.
+    let rc = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) };
+    (rc == 0).then(|| unsafe { usage.assume_init() })
+}
+
+fn names(pid: i32) -> (String, Rc<str>) {
     let mut bytes = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     let n = unsafe { libc::proc_pidpath(pid, bytes.as_mut_ptr().cast(), bytes.len() as u32) };
     if n <= 0 {
         let name = format!("PID {pid}");
-        return (name.clone(), name);
+        let group = Rc::from(name.as_str());
+        return (name, group);
     }
     let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
     let path = Path::new(OsStr::from_bytes(&bytes[..len]));
@@ -57,7 +66,7 @@ fn names(pid: i32) -> (String, String) {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned(),
-        app_name(path),
+        app_name(path).into(),
     )
 }
 
@@ -110,24 +119,15 @@ impl Processes {
         };
         self.individual.clear();
         let mut top = Vec::new();
-        let mut groups = HashMap::<&str, (u64, usize)>::new();
-        // Freeze identity strings only after refreshing the cache, to keep the
-        // aggregation pass allocation-free for already-known PIDs.
-        self.values.clear();
-        self.values.reserve(n);
+        // Reuse the group table. Its keys share the cached process names so
+        // each successful read can be ranked immediately.
+        self.groups.clear();
         self.round = self.round.wrapping_add(1);
         for &pid in &self.pids[..n] {
             if cancelled() {
                 return None;
             }
-            let mut usage = MaybeUninit::<libc::rusage_info_v4>::uninit();
-            if unsafe {
-                libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast())
-            } != 0
-            {
-                continue;
-            }
-            let u = unsafe { usage.assume_init() };
+            let Some(u) = usage(pid) else { continue };
             let ticks = u.ri_user_time.saturating_add(u.ri_system_time);
             let fresh = || {
                 let (name, group) = names(pid);
@@ -154,27 +154,25 @@ impl Processes {
             };
             s.seen = true;
             s.ticks = ticks;
-            self.values.push((pid, value));
-        }
-        self.previous.retain(|_, s| std::mem::take(&mut s.seen));
-        if let Some(scale) = scale {
-            for &(pid, value) in &self.values {
-                let s = &self.previous[&pid];
+            if let Some(scale) = scale {
                 if cpu {
                     rank(&mut self.individual, value as f64 * scale, || {
                         s.name.clone()
                     });
                 }
                 if cpu || grouped {
-                    let g = groups.entry(&s.group).or_default();
+                    let g = self.groups.entry(Rc::clone(&s.group)).or_default();
                     g.0 = g.0.saturating_add(value);
                     g.1 += 1;
                 } else {
                     rank(&mut top, value as f64, || s.name.clone());
                 }
             }
-            for (name, (value, count)) in groups {
-                rank(&mut top, value as f64 * scale, || group_label(name, count));
+        }
+        self.previous.retain(|_, s| std::mem::take(&mut s.seen));
+        if let Some(scale) = scale {
+            for (name, (value, count)) in self.groups.drain() {
+                rank(&mut top, value as f64 * scale, || group_label(&name, count));
             }
         }
         Some(top)
