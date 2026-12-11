@@ -7,6 +7,7 @@ mod platform;
 mod renderer;
 mod repository;
 mod update;
+mod window_geometry;
 
 use collectors::{Detail, Workers};
 use config::{Config, CARDS};
@@ -143,7 +144,7 @@ impl Session {
         let mut count = 0;
         for name in &cfg.order {
             let shown = !cfg.hidden.contains(name);
-            if !ui.get_settings() && !ui.get_editing() && !shown {
+            if !ui.get_settings() && !shown {
                 continue;
             }
             let Some(idx) = CARDS.iter().position(|id| *id == name.as_str()) else {
@@ -160,7 +161,7 @@ impl Session {
         while self.cards.row_count() > count {
             self.cards.remove(self.cards.row_count() - 1);
         }
-        if ui.get_editing() || ui.get_settings() {
+        if ui.get_settings() {
             let interfaces = monitor.interfaces(&cfg);
             if !ui.get_interfaces().iter().eq(interfaces.iter().cloned()) {
                 ui.set_interfaces(model(interfaces));
@@ -315,7 +316,7 @@ impl Session {
         let resumed = self.paused.replace(false);
         self.monitor
             .borrow_mut()
-            .tick(ui, &self.cfg.borrow(), ui.get_editing(), Instant::now());
+            .tick(ui, &self.cfg.borrow(), Instant::now());
         // Publish summary and process rows together when the worker completes.
         // A slow or busy worker must not stall subsequent summary samples.
         let drawer = ui.get_drawer_key();
@@ -350,7 +351,7 @@ impl Session {
     }
 
     fn toggle_drawer(&self, ui: &App, key: &str) {
-        if ui.get_pad() || ui.get_settings() || ui.get_editing() || !CARDS.contains(&key) {
+        if ui.get_pad() || ui.get_settings() || !CARDS.contains(&key) {
             return;
         }
         let closing = ui.get_drawer_key().as_str() == key;
@@ -358,6 +359,11 @@ impl Session {
         if !closing {
             ui.set_drawer_key(key.into());
             ui.set_detail_status("正在采样…".into());
+            // The opening scan establishes the CPU baseline. Give it a full
+            // sampling period even if the old timer was about to fire.
+            if key == "cpu" && self.clock.running() {
+                self.clock.restart();
+            }
             if key == "network" {
                 self.render_cards(ui);
             } else {
@@ -433,7 +439,6 @@ impl Session {
         }
         self.reset_drawer(ui);
         ui.set_settings(false);
-        ui.set_editing(false);
         ui.set_pad(pad);
         self.render_tasks(ui);
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
@@ -448,7 +453,6 @@ impl Session {
             return;
         }
         self.reset_drawer(ui);
-        ui.set_editing(false);
         ui.set_settings(entering);
         if entering {
             ui.set_autostart(self.autostart_file.is_file());
@@ -458,15 +462,6 @@ impl Session {
             self.show_note_list(ui);
         }
         self.start_clock(ui);
-    }
-
-    fn edit(self: &Rc<Self>, ui: &App) {
-        if ui.get_settings() || ui.get_pad() {
-            return;
-        }
-        self.reset_drawer(ui);
-        ui.set_editing(!ui.get_editing());
-        self.render_cards(ui);
     }
 
     fn apply_pin(ui: &App) {
@@ -485,6 +480,9 @@ impl Session {
         }
         let value = f64::from((value.clamp(0.50, 1.) * 100.).round()) / 100.;
         self.cfg.borrow_mut().window_opacity = value;
+        #[cfg(target_os = "macos")]
+        ui.window()
+            .with_winit_window(|native| platform::window_opacity(native, value));
         ui.global::<Theme>().set_panel_opacity(value as f32);
         self.schedule_config_save();
     }
@@ -650,7 +648,22 @@ impl Session {
         let window = ui.as_weak();
         ui.on_resize_frame(move |height| {
             if let Some(ui) = window.upgrade() {
-                ui.window().set_size(slint::LogicalSize::new(320., height));
+                window_geometry::resize(ui.window(), height);
+            }
+        });
+        bind!(on_change_scale, |s, w, percent| {
+            if matches!(percent, 85 | 100) && percent != w.get_ui_scale_percent() {
+                let base = w
+                    .window()
+                    .with_winit_window(|native| native.scale_factor())
+                    .unwrap_or_else(|| {
+                        f64::from(w.window().scale_factor()) * 100.
+                            / f64::from(w.get_ui_scale_percent())
+                    });
+                s.cfg.borrow_mut().ui_scale_percent = percent;
+                w.set_ui_scale_percent(percent);
+                window_geometry::apply_scale(&w, base);
+                s.save_config(&w);
             }
         });
         bind!(on_grouping, |s, w, value| {
@@ -700,9 +713,6 @@ impl Session {
         });
         bind!(on_opacity_change, |s, w, value| {
             s.change_opacity(&w, value);
-        });
-        bind!(on_edit, |s, w| {
-            s.edit(&w);
         });
         bind!(on_activate, |s, w, key| {
             s.toggle_drawer(&w, key.as_str());
@@ -851,11 +861,35 @@ impl Session {
                         return EventResult::PreventDefault;
                     }
                 }
+                WindowEvent::ScaleFactorChanged {
+                    scale_factor,
+                    inner_size_writer,
+                } => {
+                    if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
+                        let pixels = window_geometry::apply_scale(&ui, *scale_factor);
+                        let _ = inner_size_writer.clone().request_inner_size(
+                            winit::dpi::PhysicalSize::new(pixels.width, pixels.height),
+                        );
+                        return EventResult::PreventDefault;
+                    }
+                }
                 WindowEvent::RedrawRequested if probe_glass => {
                     if let Some(alpha) = window.with_winit_window(platform::supports_alpha) {
                         probe_glass = false;
                         if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
                             ui.set_supports_alpha(alpha);
+                            if let Some(base) =
+                                window.with_winit_window(|native| native.scale_factor())
+                            {
+                                window_geometry::apply_scale(&ui, base);
+                            }
+                            #[cfg(target_os = "macos")]
+                            window.with_winit_window(|native| {
+                                platform::window_opacity(
+                                    native,
+                                    ui.global::<Theme>().get_panel_opacity().into(),
+                                )
+                            });
                         }
                     }
                 }
@@ -920,7 +954,18 @@ fn initialize(
 ) -> io::Result<Rc<Session>> {
     ui.global::<Theme>()
         .set_panel_opacity(cfg.window_opacity as f32);
+    ui.set_ui_scale_percent(cfg.ui_scale_percent);
     ui.set_pinned(cfg.always_on_top);
+    let theme = ui.global::<Theme>();
+    let ui_font = theme.get_ui_font();
+    let notes_font = theme.get_notes_font();
+    theme.on_label_font(move |text| {
+        if text.is_ascii() {
+            ui_font.clone()
+        } else {
+            notes_font.clone()
+        }
+    });
     ui.set_interval(cfg.refresh_seconds as i32);
     ui.set_selected_interface(cfg.network.selected.as_deref().unwrap_or("").into());
     ui.set_frameless(cfg.frameless);

@@ -1,4 +1,7 @@
-use super::super::{darwin::app_name, group_label, rank};
+use super::super::{
+    darwin::{app_name, process_name},
+    group_label, rank,
+};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -62,10 +65,7 @@ fn names(pid: i32) -> (String, Rc<str>) {
     let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
     let path = Path::new(OsStr::from_bytes(&bytes[..len]));
     (
-        path.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        process_name(&path.file_name().unwrap_or_default().to_string_lossy()),
         app_name(path).into(),
     )
 }

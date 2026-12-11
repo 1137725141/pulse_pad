@@ -11,7 +11,33 @@ pub(super) fn app_name(exe: &Path) -> String {
         .find_map(|c| c.strip_suffix(".app"))
         .or_else(|| exe.file_name()?.to_str())
         .unwrap_or("?");
-    super::display(name)
+    super::known_app(name)
+        .map(str::to_owned)
+        .unwrap_or_else(|| process_name(name))
+}
+
+pub(super) fn process_name(name: &str) -> String {
+    let label = match name {
+        "com.apple.WebKit.WebContent" => "WebKit Web Content",
+        "com.apple.WebKit.Networking" => "WebKit Networking",
+        "com.apple.WebKit.GPU" => "WebKit GPU",
+        _ => {
+            // Keep the vendor on third-party helpers: two unrelated bundles
+            // can both ship a process named Updater.
+            name.strip_prefix("com.apple.")
+                .or_else(|| {
+                    let (prefix, qualified) = name.split_once('.')?;
+                    let (vendor, service) = qualified.split_once('.')?;
+                    (matches!(prefix, "com" | "org" | "net" | "io")
+                        && !vendor.is_empty()
+                        && !service.is_empty())
+                    .then_some(qualified)
+                })
+                .filter(|label| !label.is_empty())
+                .unwrap_or(name)
+        }
+    };
+    label.replace(char::is_control, " ")
 }
 
 pub(crate) fn excluded_mounts() -> HashSet<PathBuf> {
@@ -60,8 +86,25 @@ mod tests {
             )),
             "VS Code"
         );
-        assert_eq!(app_name(Path::new("/usr/sbin/worker")), "Worker");
+        assert_eq!(app_name(Path::new("/usr/sbin/worker")), "worker");
         assert_eq!(super::super::group_label("Chrome", 18), "Chrome (18)");
+    }
+    #[test]
+    fn native_names_keep_their_case_and_webkit_services_are_readable() {
+        for (binary, label) in [
+            ("loginwindow", "loginwindow"),
+            ("networkserviceproxy", "networkserviceproxy"),
+            ("suggestd", "suggestd"),
+            ("WindowServer", "WindowServer"),
+            ("org.example.SyncAgent", "example.SyncAgent"),
+            ("io.example.Updater", "example.Updater"),
+            ("helper.debug", "helper.debug"),
+            ("com.apple.WebKit.WebContent", "WebKit Web Content"),
+            ("com.apple.Safari.SafeBrowsing", "Safari.SafeBrowsing"),
+        ] {
+            assert_eq!(process_name(binary), label);
+            assert_eq!(app_name(Path::new(binary)), label);
+        }
     }
     #[test]
     fn apfs_walk_prunes_duplicate_and_external_namespaces() {

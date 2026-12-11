@@ -10,10 +10,10 @@ export component Tasks inherits Rectangle {
     callback rename-task(int, string); callback clear-done();
 
     Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 11px; background: Theme.card;
+        x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 8px; background: Theme.card;
         border-width: 1px; border-color: input.has-focus ? Theme.cpu.with-alpha(0.5) : Theme.frame;
         if input.text == "": Text {
-            x: 12px; height: parent.height; font-family: Theme.notes-font; color: Theme.muted;
+            x: 12px; height: parent.height; font-family: Theme.ui-font; color: Theme.muted;
             text: "添加待办，按 Enter 保存…"; vertical-alignment: center; font-size: 12px;
         }
         input := TextInput {
@@ -21,14 +21,14 @@ export component Tasks inherits Rectangle {
             font-family: Theme.notes-font; font-size: 13px; vertical-alignment: center;
             color: Theme.text; text <=> root.draft; accepted => { root.add(self.text); }
         }
-        Action { x: parent.width - 33px; y: 4px; width: 28px; height: 28px; type-size: 18px;
+        Action { x: parent.width - 34px; y: 3px; width: 30px; height: 30px; type-size: 18px;
             label: "+"; description: "添加"; ink: Theme.cpu; triggered => { root.add(input.text); input.focus(); } }
     }
     Rectangle {
         y: 43px; width: parent.width; height: parent.height - self.y - 32px;
-        border-radius: 12px; background: Theme.card; border-width: 1px; border-color: Theme.divider;
+        border-radius: 10px; background: Theme.card;
         if root.tasks.length == 0: Text {
-            text: "在上方记下第一件待办"; font-family: Theme.notes-font; font-size: 13px;
+            text: "在上方记下第一件待办"; font-family: Theme.ui-font; font-size: 13px;
             color: Theme.muted; horizontal-alignment: center; vertical-alignment: center;
         }
         list := ListView {
@@ -86,7 +86,7 @@ export component Tasks inherits Rectangle {
         }
     }
     Text { x: 8px; y: parent.height - 27px; height: 26px; color: Theme.label;
-        font-family: Theme.notes-font; font-size: 12px; vertical-alignment: center;
+        font-family: Theme.ui-font; font-size: 11px; vertical-alignment: center;
         text: (root.tasks.length - root.completed) + " 项未完成"; }
     if root.completed > 0: Action {
         x: parent.width - 86px; y: parent.height - 27px; width: 84px; height: 26px; label: "清理已完成";

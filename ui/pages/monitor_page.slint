@@ -1,4 +1,4 @@
-import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow } from "../theme.slint";
+import { Theme, CardSlot, CardData, CardValues } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 
 export component MonitorPage inherits VerticalLayout {
@@ -8,34 +8,28 @@ export component MonitorPage inherits VerticalLayout {
     in property <[image]> charts;
     in property <[string]> detail-labels;
     in property <[string]> detail-values;
-    in property <[InterfaceRow]> interfaces;
     in property <string> active;
     in property <length> cpu-drawer;
     in property <length> memory-drawer;
-    in property <bool> editing;
     in property <bool> grouped;
     callback grouping(bool);
     in property <bool> loading;
     in property <string> detail-status;
-    callback activate(string); callback toggle(string); callback shift(string, int);
-    callback refresh(); callback interface-toggle(string);
+    callback activate(string);
+    callback refresh();
     spacing: Theme.gap; alignment: start;
-    for card[i] in root.cards: MetricCard {
+    for card in root.cards: MetricCard {
         grouped: root.grouped; grouping(g) => {root.grouping(g);}
-        slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key; editing: root.editing;
+        slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
         drawer-height: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
             self.expanded ? Theme.drawer-height : 0px;
-        first: i == 0; last: i + 1 == root.cards.length;
-        detail-labels: root.detail-labels; detail-values: root.detail-values; interfaces: root.interfaces;
+        detail-labels: root.detail-labels; detail-values: root.detail-values;
         detail-status: root.detail-status; loading: root.loading;
         activate => { root.activate(card.key); }
-        toggle => { root.toggle(card.key); }
-        shift(dir) => { root.shift(card.key, dir); }
         refresh => { root.refresh(); }
-        interface-toggle(name) => { root.interface-toggle(name); }
     }
     if root.cards.length == 0: Text {
-        text: "点击铅笔选择要显示的卡片"; color: Theme.label; font-size: 12px;
+        text: "在设置中选择要显示的卡片"; color: Theme.label; font-size: 12px;
         horizontal-alignment: center; height: Theme.card-height;
     }
 }

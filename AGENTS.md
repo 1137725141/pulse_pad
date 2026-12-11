@@ -28,9 +28,9 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 ## 4. 核心 UI 与功能不变量
 
-- **窗口**固定宽 320 px，默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。不支持透明合成时使用深色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
-- **顶栏**左侧保留「监控｜备忘」及 `Ctrl+1`、`Ctrl+2`。在设置页点击任一分段直接关闭设置并进入对应页。铅笔仅在监控页显示，进入备忘或设置时隐藏并退出编辑态。保留置顶、设置和关闭按钮。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
-- **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。macOS 按最外层 `.app` 分组并累加 physical footprint，APFS 扫描须避开 firmlink 的重复入口。仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。备忘和设置页暂停图表生成。
+- **窗口**共用一套 320 逻辑单位的布局。标准档 100%，紧凑档 85%，设置项 `ui_scale_percent` 实时生效并持久化。只在窗口边界将显示倍率与界面缩放相乘一次。四卡折叠的标准尺寸为 320 × 310，紧凑档约为 272 × 264。窗口默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。macOS 使用非不透明 NSWindow、透明原生背景、根内容层裁切与整窗不透明度。X11 按合成器能力选择像素 Alpha 或深色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
+- **顶栏**左侧保留「监控｜备忘」及 `Ctrl+1`、`Ctrl+2`。在设置页点击任一分段直接关闭设置并进入对应页。所有页面的顶栏右侧固定为置顶、设置、关闭三键，顶栏不显示编辑按钮。卡片显隐、排序和网卡过滤在设置页管理。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。macOS 按最外层 `.app` 分组并累加 physical footprint，APFS 扫描须避开 firmlink 的重复入口。仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。折线与环形图按窗口缩放系数生成，位图最大为 160 × 84 像素。备忘和设置页暂停图表生成。
 - **Storage `/`** 收起时显示剩余空间与已用百分比环形仪表，禁止添加读写速率和盘温。展开后在后台扫描同文件系统的 **Top 5 一级目录**，用 `MetadataExt::dev()` 校验设备号，跳过挂载点并缓存结果，支持手动刷新。
 - **Network** 为每个接口独立保留最近 60 秒的收发历史，最多 60 点。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
 - **自动更新**通过 GitHub Releases 检查版本。本仓库从 GitHub origin 推导 `1137725141/pulse_pad`，保留 `github_repo` 设置。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，新进程启动失败时回滚旧文件。Linux 保留 v1.1.0 的 `pulse_pad` 资产及同名校验行。Mac 安装包和独立二进制必须来自同一次 ad-hoc 签名，更新时连同受签名保护的元数据一起替换和回滚。
@@ -51,10 +51,10 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
    ```
 
 2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
-3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测 CPU 抽屉与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
+3. **性能抽检。** 改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测四种 Top 10 视图的单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
-推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，在独立的 Release 配置基准进程内驱动真实 AppKit 窗口。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，在独立的 Release 配置基准进程内以 2x 缩放驱动真实 AppKit 窗口，核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响，再核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
 
 ## 6. Git 身份、推送 main、双端 CI 与发版权限
 
