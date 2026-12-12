@@ -56,11 +56,11 @@ struct CpuDelta {
 }
 
 impl CpuDelta {
-    fn update<'a>(&'a mut self, line: &'a [u8], cache: bool) -> Option<(&'a [u8], u64)> {
+    fn update<'a>(&'a mut self, line: &'a [u8], cache: bool) -> Option<(&'a [u8], u64, u64)> {
         // A sleeping process often returns byte-identical stat records. Its
         // contribution is zero, but its name and application count still matter.
         if cache && !self.unchanged_line.is_empty() && self.unchanged_line == line {
-            return Some((&self.name, 0));
+            return Some((&self.name, 0, self.previous?.0));
         }
         let stat = Record::parse(line)?;
         let (start, ticks) = stat.cpu()?;
@@ -75,7 +75,7 @@ impl CpuDelta {
             self.name.clear();
             self.name.extend_from_slice(stat.name);
         }
-        Some((stat.name, ticks.saturating_sub(old)))
+        Some((stat.name, ticks.saturating_sub(old), start))
     }
 }
 
@@ -120,6 +120,7 @@ pub struct Processes {
     groups: BTreeMap<String, Rc<Cell<Usage>>>,
     round: u32,
     pub individual: Vec<(String, f64)>,
+    pub identities: Vec<crate::desktop_state::ProcessIdentity>,
 }
 
 impl Processes {
@@ -167,6 +168,7 @@ impl Processes {
         let field = if memory_group { "statm" } else { "stat" };
         self.round = self.round.wrapping_add(1);
         self.individual.clear();
+        self.identities.clear();
         let mut descriptors = self.files.values().filter(|p| p.file.is_some()).count();
         for entry in fs::read_dir(root).ok()?.flatten() {
             if cancelled() {
@@ -214,17 +216,31 @@ impl Processes {
                     }
                 } else if cpu {
                     // Limit retained stat snapshots to the bounded descriptor cache.
-                    if let Some((name, delta)) = cached.cpu.update(line, cached.file.is_some()) {
+                    if let Some((name, delta, born)) =
+                        cached.cpu.update(line, cached.file.is_some())
+                    {
                         if elapsed > 0. {
                             accumulate(name, &|u| u.ticks += delta);
-                            rank(&mut self.individual, delta as f64, || process_name(name));
+                            super::super::rank_process(
+                                &mut self.individual,
+                                &mut self.identities,
+                                delta as f64,
+                                pid as i32,
+                                born,
+                                || process_name(name),
+                            );
                         }
                     }
                 } else if let Some(stat) = Record::parse(line) {
                     if let Some(pages) = stat.rss_pages() {
-                        rank(&mut top, pages as f64 * unit as f64, || {
-                            process_name(stat.name)
-                        });
+                        super::super::rank_process(
+                            &mut top,
+                            &mut self.identities,
+                            pages as f64 * unit as f64,
+                            pid as i32,
+                            stat.fields().nth(19).and_then(number).unwrap_or(0),
+                            || process_name(stat.name),
+                        );
                     }
                 }
             }
@@ -381,16 +397,16 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 cpu.update(first.as_bytes(), true),
-                Some((&b"task (1)"[..], 0))
+                Some((&b"task (1)"[..], 0, 80))
             );
         }
         assert_eq!(
             cpu.update(stat("task (2)", 205, 80).as_bytes(), true),
-            Some((&b"task (2)"[..], 5))
+            Some((&b"task (2)"[..], 5, 80))
         );
         assert_eq!(
             cpu.update(stat("new", 600, 90).as_bytes(), true),
-            Some((&b"new"[..], 0))
+            Some((&b"new"[..], 0, 90))
         );
     }
 

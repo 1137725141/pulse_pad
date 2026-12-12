@@ -233,7 +233,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
 fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     let d = Desktop::new();
     d.ui.invoke_page(true);
-    assert!(!d.session.clock.running());
+    assert!(d.session.clock.running()); // Low-rate background alerts continue without graphs.
     for title in ["first", "中文", "last"] {
         d.ui.invoke_add(title.into());
     }
@@ -267,7 +267,7 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
 fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     let d = Desktop::new();
     d.click(81., 18.);
-    d.click(295., 54.);
+    d.click(160., 54.);
     assert!(d.ui.get_notes_tab() && !d.ui.get_editing_note());
     d.click(155., 260.);
     assert!(!d.ui.get_editing_note());
@@ -533,4 +533,83 @@ fn grouping_autostart_repository_and_update_state() {
         .unwrap();
     d.ui.invoke_update_ready();
     assert!(!d.ui.get_update_available());
+}
+
+#[test]
+fn mini_preferences_and_clipboard_actions_are_shared_and_ephemeral() {
+    let d = Desktop::new();
+    assert_eq!(d.ui.get_github_repo(), "1137725141/pulse_pad");
+    assert!(d.ui.get_alerts_enabled());
+    d.ui.invoke_toggle_tray();
+    d.ui.invoke_toggle_alerts();
+    assert!(d.config().close_to_tray);
+    assert!(!d.config().alerts_enabled);
+    d.ui.invoke_activate("cpu".into());
+    d.ui.invoke_desktop_action("mini".into());
+    assert!(d.ui.get_mini());
+    assert_eq!(d.ui.get_frame_height(), 36.);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    assert!(d.ui.invoke_drag_at(160., 18.));
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(200);
+    assert!(!d.ui.get_mini());
+    assert_eq!(d.ui.get_frame_height(), 310.);
+    d.session
+        .clipboard
+        .borrow_mut()
+        .record("synthetic clipboard entry");
+    d.session.publish_clipboard(&d.ui);
+    d.ui.invoke_page(true);
+    d.click(260., 54.);
+    assert!(d.ui.get_clipboard_tab());
+    assert_eq!(d.ui.get_clips().row_count(), 1);
+    d.ui.invoke_clipboard_action(0, "task".into());
+    d.ui.invoke_clipboard_action(0, "note".into());
+    d.advance(401);
+    let saved = std::fs::read_to_string(d.dir.join("memos.json")).unwrap();
+    let memo: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(memo["tasks"][0]["text"], "synthetic clipboard entry");
+    assert_eq!(memo["notes"][0]["content"], "synthetic clipboard entry");
+    assert!(memo.get("clipboard").is_none());
+    d.click(160., 54.);
+    assert!(d.ui.get_notes_tab() && !d.ui.get_clipboard_tab());
+    d.click(50., 54.);
+    assert!(!d.ui.get_notes_tab() && !d.ui.get_clipboard_tab());
+    d.ui.invoke_clipboard_action(-1, "clear".into());
+    assert_eq!(d.ui.get_clips().row_count(), 0);
+}
+
+#[test]
+fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
+    let d = Desktop::new();
+    d.ui.invoke_activate("cpu".into());
+    d.ui.invoke_grouping(false);
+    d.session
+        .identities
+        .replace(vec![desktop_state::ProcessIdentity {
+            pid: i32::MAX,
+            born: 1,
+        }]);
+    d.session.publish_pids(&d.ui);
+    d.ui.set_detail_status("".into());
+    d.session.update_rows(vec![DetailRow {
+        label: "synthetic process".into(),
+        value: "1.0%".into(),
+    }]);
+    d.advance(200);
+    d.click(280., 136.);
+    assert_eq!(d.ui.get_confirm_pid(), i32::MAX);
+    d.advance(3001);
+    assert_eq!(d.ui.get_confirm_pid(), 0);
+    d.ui.invoke_terminate(0);
+    d.ui.invoke_terminate(0);
+    assert_eq!(d.ui.get_confirm_pid(), 0);
+    assert!(d.ui.get_feedback().contains("进程已退出"));
+    d.ui.invoke_terminate(0);
+    d.ui.invoke_grouping(true);
+    assert_eq!(d.ui.get_confirm_pid(), 0);
+    d.ui.invoke_terminate(0);
+    assert_eq!(d.ui.get_confirm_pid(), 0);
+    d.ui.invoke_activate("cpu".into());
+    assert_eq!(d.ui.get_detail_pids().row_count(), 0);
 }

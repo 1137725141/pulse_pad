@@ -49,6 +49,7 @@ impl Session {
         if !self.leave_editor(ui) {
             return;
         }
+        ui.set_clipboard_tab(false);
         ui.set_notes_tab(notes);
         if notes {
             self.show_note_list(ui);
@@ -115,7 +116,7 @@ impl Session {
         }
     }
 
-    fn copy_note(&self, ui: &App, text: &str) {
+    pub(super) fn copy_note(&self, ui: &App, text: &str) {
         let platform = WindowInner::from_pub(ui.window()).context().platform();
         platform.set_clipboard_text(text, Clipboard::DefaultClipboard);
         // Winit's setter is best-effort. Verify the selection before

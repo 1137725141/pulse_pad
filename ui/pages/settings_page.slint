@@ -24,6 +24,9 @@ component InterfaceChoice inherits Rectangle {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <bool> close-to-tray;
+    in property <bool> alerts-enabled;
+    callback toggle-tray(); callback toggle-alerts();
     in property <bool> pinned;
     in property <int> interval;
     in property <int> ui-scale-percent;
@@ -51,11 +54,13 @@ export component SettingsPage inherits Rectangle {
         selected: root.ui-scale-percent == percent; triggered => { root.change-scale(percent); }
     }
     Action { x: parent.width - 50px; y: 0px; width: 48px; height: 24px; label: "返回"; triggered => { root.back(); } }
-    outer := ScrollView {
-        x: 0px; y: 30px; width: parent.width; height: parent.height - 30px;
+    Rectangle {
+      x: 0px; y: 32px; width: parent.width; height: parent.height - 32px; clip: true;
+      outer := ScrollView {
+        width: parent.width; height: parent.height;
         viewport-width: self.visible-width; viewport-height: content.height;
         content := Rectangle {
-            width: outer.visible-width; height: 607px;
+            width: outer.visible-width; height: version-group.y + version-group.height + 10px;
             Group {
                 x: 0px; y: 0px; width: parent.width; height: 125px;
                 Caption { x: 12px; y: 6px; height: 22px; text: "窗口不透明度"; }
@@ -102,7 +107,7 @@ export component SettingsPage inherits Rectangle {
                         InterfaceChoice { label: "自动选择活跃网卡"; selected: root.selected-interface == "";
                             triggered => { root.select-interface(""); } }
                         for iface in root.interfaces: Rectangle {
-                            height: 25px;
+                            min-height: 25px; max-height: 25px;
                             InterfaceChoice { width: parent.width - 46px;
                             label: iface.name == iface.label ? iface.name : iface.label + "  ·  " + iface.name;
                             selected: root.selected-interface == iface.name;
@@ -121,7 +126,14 @@ export component SettingsPage inherits Rectangle {
                     text: root.desktop-status; font-family: Theme.notes-font; font-size: 11px; color: Theme.amber; }
             }
             Group {
-                y: root.desktop-status == "" ? 449px : 469px; width: parent.width; height: 138px;
+                y: root.desktop-status == "" ? 449px : 469px; width: parent.width; height: 76px;
+                Toggle { x: 12px; y: 5px; width: parent.width - 24px; height: 31px; label: "关闭时缩进托盘";
+                    checked: root.close-to-tray; triggered => {root.toggle-tray();} }
+                Toggle { x: 12px; y: 39px; width: parent.width - 24px; height: 31px; label: "异常预警";
+                    checked: root.alerts-enabled; triggered => {root.toggle-alerts();} }
+            }
+            version-group := Group {
+                y: root.desktop-status == "" ? 533px : 553px; width: parent.width; height: 138px;
                 Caption { x: 12px; y: 4px; height: 23px; text: "版本与更新"; font-family: Theme.notes-font; }
                 Text { x: parent.width - 105px; y: 7px; width: 90px; horizontal-alignment: right;
                     font-family: Theme.numbers; font-size: 11px; color: Theme.label; text: root.version; }
@@ -144,5 +156,6 @@ export component SettingsPage inherits Rectangle {
                     triggered => {root.install-update();} }
             }
         }
+    }
     }
 }

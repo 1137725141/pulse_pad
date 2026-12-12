@@ -1,6 +1,6 @@
 # PulsePad
 
-`pulse_pad` 是一个标准宽 320 逻辑像素、紧凑宽 272 逻辑像素的 Ubuntu 与 macOS（Apple Silicon）桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办清单与多条轻笔记。Rust + Slint，固定使用 Winit 和软件渲染。
+`pulse_pad` 是一个标准宽 320 逻辑像素、紧凑宽 272 逻辑像素的 Ubuntu 与 macOS（Apple Silicon）桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办、轻笔记与纯文本剪贴板历史。Rust + Slint，固定使用 Winit 和软件渲染。
 
 A compact Ubuntu and Apple Silicon desktop monitor with a task list and pinnable notes. Four 60-unit cards share a smoked-glass panel. Settings offers 85% and 100% interface sizes. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
 
@@ -48,13 +48,15 @@ The download includes a signed arm64 executable, icon and fonts. On a Mac build 
 | 设置 → 监控卡片 / 网络监测接口 | 显隐和排序卡片，选择或过滤网卡 · Manage cards and interfaces in Settings |
 | 卡片 / Card | 展开或收起详情，根目录排名支持手动刷新 · Open one drawer at a time |
 | 顶栏空白 / Toolbar space | 拖动窗口 · Drag the frameless window |
-| `×` / `Ctrl+W` | 保存并关闭 · Flush and close |
+| `×` / `Ctrl+W` | 保存并退出，或按设置缩进可用托盘 · Flush and close or hide to tray |
+| 双击顶栏空白 / Double-click toolbar space | 切换 320 × 36 单行迷你模式 · Toggle Mini Pill |
+| 再次启动 / Launch again | 唤出或隐藏现有实例 · Toggle the existing instance |
 
-备忘页内的「待办」和「笔记」各占整页。待办按 Enter 或点击 + 添加，点击未完成项的文字即可编辑，Enter 保存、Esc 取消。星标优先，完成项沉底，可单条删除或清理已完成。
+备忘页内的「待办」「笔记」「剪贴板」各占整页。待办按 Enter 或点击 + 添加，点击未完成项的文字即可编辑，Enter 保存、Esc 取消。星标优先，完成项沉底，可单条删除或清理已完成。
 
 「笔记」以第一行非空文本为标题，下一行作预览。可新建、复制全文、置顶或删除，置顶优先，同组按最近编辑排序。点击卡片进入多行编辑器，返回时自动丢弃从未输入正文的空白草稿。备忘在最后一次修改后 400ms 原子保存，返回、切页和关闭时立即写入。旧速记会从 `memos.json` 的 `scratch` 或 `scratchpad` 字段自动迁移，保留原文和待办。
 
-The pad supports starred tasks, completion, cleanup and multiline notes. Chart generation stops in the pad and settings. Settings continues to discover network interfaces. CPU and RSS process scans run only while the corresponding drawer is open. Directory scans run in a cancellable worker, skip other mounts and cache the result.
+The pad supports starred tasks, completion, cleanup and multiline notes. Chart generation stops in the pad and settings. Settings continues to discover network interfaces. Summary sampling continues for alerts and Mini Pill; charts and process scans remain paused outside a visible monitor drawer. CPU and RSS process scans run only while the corresponding drawer is open. Directory scans run in a cancellable worker, skip other mounts and cache the result.
 
 **CPU 与内存 Top 10** 默认按应用合并。展开后点「进程」可看单个进程；两个抽屉共享此偏好。Ubuntu 分组依次采用 systemd 应用 scope、可执行文件名和进程名。CPU 为组内单核百分比之和，多核应用可超过 100%。Linux 内存从 `statm` 按页估算：组内私有页之和，加上最大的单进程共享页数。单进程视图显示 RSS。最多展示 10 行，抽屉随实际条数调整高度。根目录排名保留前 5。
 
@@ -72,7 +74,9 @@ always_on_top = true
 refresh_seconds = 1
 group_processes_by_app = true
 auto_check_updates = true
-github_repo = ""  # GitHub owner/repo
+github_repo = "1137725141/pulse_pad"
+close_to_tray = false
+alerts_enabled = true
 order = ["cpu", "memory", "storage", "network"]
 hidden = []
 
@@ -97,9 +101,9 @@ Network filters accept exact names and trailing-star prefix patterns. Per-interf
 
 ## 版本更新 · Updates
 
-设置页底部显示当前版本。构建时从 GitHub `origin` 或 Actions 仓库名推导默认的 `owner/repo`；本地仓库没有 GitHub 地址时，在设置中填写即可。启动检查和手动检查都在后台运行，支持 `HTTPS_PROXY`、`https_proxy`、`ALL_PROXY`、`all_proxy` 和 `NO_PROXY`。
+设置页底部显示当前版本，更新仓库默认预填 `1137725141/pulse_pad`，可自行覆盖。启动检查和手动检查都在后台运行，支持 `HTTPS_PROXY`、`https_proxy`、`ALL_PROXY`、`all_proxy` 和 `NO_PROXY`。
 
-齿轮上的蓝点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载或校验出错时保留原程序。更新来源由设置中的 GitHub 仓库决定。
+齿轮上的蓝点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载或校验出错时保留原程序。重启前会单独验证新版本的原生窗口初始化，再交接单例锁；安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
 
 Linux 优先取 `pulse_pad-linux-x86_64`，旧 Release 可回退到 `pulse_pad`。Mac 取 `pulse_pad-macos-arm64`。已安装的应用还会校验同版压缩包，核对二进制与签名资源，然后原子切换 `Contents`。更新需要当前用户对安装位置有写权限。
 
@@ -129,3 +133,19 @@ SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources
 ```
 
 The X11 regression also checks the desktop window class, per-user autostart file, update settings, grouped and individual views, and save-on-SIGTERM. Offline update tests cover valid and tampered downloads, executable replacement, successful launch and rollback. The workflow builds and tests with two Cargo jobs. Bundled Noto glyphs are distributed under the [SIL Open Font License](ui/assets/OFL.txt).
+
+## 桌面常驻与轻量工具
+
+同一数据目录只运行一个实例，再次启动会显示或隐藏主窗口。窗口位置自动保存，显示器移除后钳制到可见区域。双击顶栏空白切换完整面板与 Mini Pill，再次双击恢复。原生托盘菜单提供显示/隐藏、迷你模式和退出。设置可启用关闭时缩进托盘，没有托盘宿主时正常退出。Linux 使用 D-Bus StatusNotifierItem，macOS 使用 NSStatusBar。
+
+Ubuntu 可在「设置 → 键盘 → 自定义快捷键」中将 Alt+Space 绑定到以下命令。先解除系统已有的 Alt+Space 窗口菜单绑定。
+
+```sh
+~/.local/bin/pulse_pad
+```
+
+Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发送 SIGTERM。自身与 PID ≤ 1 受保护，并核对进程启动标识以防 PID 复用。切换视图或收起抽屉会取消确认。
+
+剪贴板历史仅保留内存中的最近 25 条纯文本，单条上限 8 KiB，自动去重。忽略空白、图片及超长文本，退出后全部清空。点击回写剪贴板，也可转为待办或笔记。监听使用原生 NSPasteboard 或 X11 XFixes，Linux Wayland 依赖桌面的 XWayland 剪贴板桥接。无显示/剪贴板时安静降级。复制敏感内容前可退出程序，或随后清空历史。
+
+异常预警默认开启，设置中可关闭。温度持续超过 88°C、内存持续超过 90% 达 10 秒，或磁盘可用低于 10% 时触发。每类独立冷却 10 分钟，恢复阈值分别为 82°C、85% 与可用 15%。可见窗口短暂高亮边框，迷你模式或隐藏时通过原生通知提醒。macOS 没有温度读数时跳过温度预警。通知权限或 D-Bus 服务缺失时继续正常采样。

@@ -13,12 +13,16 @@ export component MonitorPage inherits VerticalLayout {
     in property <length> memory-drawer;
     in property <bool> grouped;
     callback grouping(bool);
+    in property <[int]> detail-pids;
+    in property <int> confirm-pid;
+    callback terminate(int);
     in property <bool> loading;
     in property <string> detail-status;
     callback activate(string);
     callback refresh();
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
+        detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
         grouped: root.grouped; grouping(g) => {root.grouping(g);}
         slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
         drawer-height: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :

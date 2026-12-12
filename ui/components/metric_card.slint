@@ -9,6 +9,9 @@ export component MetricCard inherits Rectangle {
     in property <bool> expanded;
     in property <bool> grouped;
     callback grouping(bool);
+    in property <[int]> detail-pids;
+    in property <int> confirm-pid;
+    callback terminate(int);
     in property <[string]> detail-labels;
     in property <[string]> detail-values;
     in property <string> detail-status;
@@ -129,12 +132,20 @@ export component MetricCard inherits Rectangle {
                 row-hit := TouchArea { }
             }
             for label[i] in root.detail-labels: Text {
-                x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - 80px) : parent.width - 76px;
+                x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.grouped ? 80px : 115px)) : parent.width - 76px;
                 height: 18px; text: label;
                 vertical-alignment: center; font-family: Theme.label-font(label); color: Theme.text; font-size: root.ranked ? 12px : 11px; overflow: elide;
             }
+            if root.ranked && !root.grouped: Rectangle {
+                for pid[i] in root.detail-pids: Action {
+                    x: parent.width - 35px; y: i * root.row-pitch; width: 35px; height: 18px;
+                    label: root.confirm-pid == pid && pid > 1 ? "确认" : "×"; type-size: 10px;
+                    ink: root.confirm-pid == pid ? Theme.red : Theme.muted; available: pid > 1;
+                    triggered => {root.terminate(i);}
+                }
+            }
             for value[i] in root.detail-values: Text {
-                x: parent.width - self.width - 3px; y: i * root.row-pitch; width: root.ranked ? min(76px, 2px + 8px * value.character-count) : 64px; height: 18px; text: value;
+                x: parent.width - self.width - (root.ranked && !root.grouped ? 38px : 3px); y: i * root.row-pitch; width: root.ranked ? min(76px, 2px + 8px * value.character-count) : 64px; height: 18px; text: value;
                 horizontal-alignment: right; vertical-alignment: center; color: root.data.accent; font-size: root.ranked ? 12px : 11px; font-family: Theme.numbers;
             }
         }

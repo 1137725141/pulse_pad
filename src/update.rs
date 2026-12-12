@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use tempfile::NamedTempFile;
 
@@ -232,11 +232,59 @@ pub fn download(repo: &str, release: &Available, exe: &Path) -> Result<Staged> {
 }
 
 pub fn replace_and_restart(staged: Staged, exe: &Path, running: &fs::Metadata) -> Result<()> {
-    let launch = |path: &Path| Command::new(path).spawn().map(|_| ());
+    let launch = |path: &Path| {
+        let mut command = Command::new(path);
+        command.env("PULSE_PAD_RESTART_FROM", std::process::id().to_string());
+        // Desktop launchers may leave the process in a deleted working directory.
+        if let Some(dir) = path.parent() {
+            command.current_dir(dir);
+        }
+        preflight(path)?;
+        let mut child = command.spawn()?;
+        // A restart waits on the old singleton lock. Detect an early loader or
+        // startup failure while rollback is still possible.
+        std::thread::sleep(Duration::from_millis(150));
+        if let Some(status) = child.try_wait()? {
+            return Err(io::Error::other(format!("更新进程提前退出 ({status})")));
+        }
+        Ok(())
+    };
     match staged {
         Staged::Binary(file) => replace(file, exe, running, launch),
         #[cfg(target_os = "macos")]
         Staged::Bundle(bundle) => bundle.install(exe, running, launch),
+    }
+}
+
+fn preflight(path: &Path) -> io::Result<()> {
+    let mut child = Command::new(path)
+        .arg("--update-check")
+        .current_dir(
+            path.parent()
+                .ok_or_else(|| io::Error::other("找不到安装目录"))?,
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(io::Error::other(format!("新版本窗口初始化失败 ({status})")))
+            };
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "新版本启动检查超时",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(40));
     }
 }
 
@@ -282,6 +330,20 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_preflight_checks_arguments_exit_status_and_loader_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("candidate");
+        fs::write(&exe, b"#!/bin/sh\n[ \"$1\" = --update-check ]\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        preflight(&exe).unwrap();
+        fs::write(&exe, b"#!/bin/sh\nexit 7\n").unwrap();
+        let err = preflight(&exe).unwrap_err().to_string();
+        assert!(err.contains("初始化失败") && err.contains('7'));
+        fs::write(&exe, b"not an executable image").unwrap();
+        assert!(preflight(&exe).is_err());
+    }
 
     #[test]
     fn codesign_display_requires_one_exact_identifier() {

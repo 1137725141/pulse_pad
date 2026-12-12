@@ -19,6 +19,7 @@ pub struct Monitor {
     disk_percent: u8,
     drawn_gauge: Option<(u8, Color, usize)>,
     rates: Vec<network::Rate>,
+    pub alerts: (Option<f64>, Option<f64>, Option<f64>),
     pub cards: [CardData; 4],
     pub values: [CardValues; 4],
     pub charts: [slint::Image; 4],
@@ -131,6 +132,7 @@ impl Monitor {
             ..Default::default()
         });
         Self {
+            alerts: Default::default(),
             cards,
             values: std::array::from_fn(|_| CardValues {
                 primary: "--".into(),
@@ -157,13 +159,20 @@ impl Monitor {
     }
 
     pub fn tick(&mut self, ui: &App, cfg: &Config, now: Instant) {
+        self.sample(ui, cfg, now, true);
+    }
+    pub fn sample(&mut self, ui: &App, cfg: &Config, now: Instant, render: bool) {
         let scale = raster_scale(ui.window().scale_factor());
-        let show = |name: &str| !cfg.hidden.iter().any(|k| k == name);
+        let show = |name: &str| {
+            (name != "network" && (cfg.alerts_enabled || ui.get_mini()))
+                || !cfg.hidden.iter().any(|k| k == name)
+        };
         let theme = ui.global::<Theme>();
         if show("cpu") {
             let c = &mut self.cards[0];
             let values = &mut self.values[0];
             let (total, peak, temp) = self.cpu.sample();
+            self.alerts.0 = temp;
             let heat = temp.unwrap_or(0.);
             c.accent = warning(
                 theme.get_cpu(),
@@ -181,17 +190,21 @@ impl Monitor {
                 .unwrap_or_else(|| "--".into());
             c.badge = temp.map(|t| format!("{t:.0}")).unwrap_or_default().into();
             values.secondary = peak.into();
-            if let Some(p) = total {
+            if let Some(p) = total.filter(|_| render) {
                 self.history[0].push(now, p);
                 self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent, scale);
             } else {
-                self.charts[0] = Default::default();
+                if render {
+                    self.charts[0] = Default::default();
+                }
             }
         }
         if show("memory") {
             let c = &mut self.cards[1];
             let values = &mut self.values[1];
+            self.alerts.1 = None;
             if let Some(m) = native::memory() {
+                self.alerts.1 = Some(m.percent());
                 values.primary = format!(
                     "{:.1} / {:.1} GiB",
                     m.used as f64 / GIB,
@@ -200,8 +213,16 @@ impl Monitor {
                 .into();
                 values.secondary = format!("{:.0}%", m.percent()).into();
                 c.badge = if m.warn() { "SWAP" } else { "" }.into();
-                self.history[1].push(now, m.percent());
-                self.plots[1].percent(&self.history[1], &mut self.charts[1], now, c.accent, scale);
+                if render {
+                    self.history[1].push(now, m.percent());
+                    self.plots[1].percent(
+                        &self.history[1],
+                        &mut self.charts[1],
+                        now,
+                        c.accent,
+                        scale,
+                    );
+                }
             } else {
                 values.primary = "--".into();
                 values.secondary = Default::default();
@@ -216,7 +237,9 @@ impl Monitor {
             self.last_disk = Some(now);
             let c = &mut self.cards[2];
             let values = &mut self.values[2];
+            self.alerts.2 = None;
             let used = if let Some(s) = storage::capacity() {
+                self.alerts.2 = Some(s.free_percent);
                 values.primary = format!("{:.1} GiB", s.available / GIB).into();
                 let percent = s.used_percent.round() as u8;
                 c.gauge_label = format!("{percent}%").into();
@@ -236,7 +259,7 @@ impl Monitor {
             };
             self.disk_percent = used;
         }
-        if show("storage") {
+        if render && show("storage") {
             let accent = self.cards[2].accent;
             let key = (self.disk_percent, accent, scale);
             if self.drawn_gauge != Some(key) {
@@ -244,7 +267,7 @@ impl Monitor {
                 self.drawn_gauge = Some(key);
             }
         }
-        if show("network") {
+        if render && show("network") {
             self.rates = native::network(&mut self.net, now);
             self.interfaces.update(&self.rates, &cfg.network, now);
             let picked = self

@@ -1,11 +1,16 @@
 mod collectors;
 mod config;
+mod desktop;
+mod desktop_session;
+mod desktop_state;
 mod memo;
 mod memo_page;
 mod monitor;
 mod platform;
+mod process_control;
 mod renderer;
 mod repository;
+mod singleton;
 mod update;
 mod window_geometry;
 
@@ -30,6 +35,16 @@ enum UpdateReply {
 type UpdateResult = (String, Result<UpdateReply, String>);
 
 struct Session {
+    instance: RefCell<Option<singleton::Instance>>,
+    desktop: RefCell<Option<desktop::Desktop>>,
+    desktop_clock: Timer,
+    clipboard: RefCell<desktop_state::ClipboardHistory>,
+    confirmation: RefCell<desktop_state::Confirmation>,
+    identities: RefCell<Vec<desktop_state::ProcessIdentity>>,
+    confirm_timer: Timer,
+    feedback_timer: Timer,
+    alert_timer: Timer,
+    alerts: RefCell<desktop_state::Alerts>,
     ui: slint::Weak<App>,
     dir: PathBuf,
     autostart_file: PathBuf,
@@ -89,6 +104,16 @@ impl Session {
         })?;
         let (update_tx, update_rx) = std::sync::mpsc::channel();
         Ok(Rc::new(Self {
+            instance: Default::default(),
+            desktop: Default::default(),
+            desktop_clock: Timer::default(),
+            clipboard: Default::default(),
+            confirmation: Default::default(),
+            identities: Default::default(),
+            confirm_timer: Timer::default(),
+            feedback_timer: Timer::default(),
+            alert_timer: Timer::default(),
+            alerts: Default::default(),
             ui: ui.as_weak(),
             dir,
             autostart_file,
@@ -218,6 +243,9 @@ impl Session {
     }
 
     fn reset_drawer(&self, ui: &App) {
+        self.reset_confirmation(ui);
+        self.identities.borrow_mut().clear();
+        ui.set_detail_pids(model(Vec::new()));
         self.cancel(ui);
         self.cpu_cache.take();
         ui.set_drawer_key("".into());
@@ -276,6 +304,10 @@ impl Session {
                 ui.set_detail_status("无法读取".into());
                 continue;
             };
+            if reply.detail != Detail::Storage {
+                *self.identities.borrow_mut() = reply.identities;
+                self.publish_pids(ui);
+            }
             let mut rows = monitor::format_rows(reply.detail, rows);
             if reply.detail == Detail::Cpu {
                 let individual = monitor::format_rows(Detail::Cpu, reply.individual);
@@ -303,20 +335,28 @@ impl Session {
             .window()
             .with_winit_window(|w| w.is_minimized() == Some(true) || w.is_visible() == Some(false))
             .unwrap_or(false);
-        if self.occluded.get() || invisible || (ui.get_pad() && !ui.get_settings()) {
+        let render = !self.occluded.get()
+            && !invisible
+            && !ui.get_pad()
+            && !ui.get_settings()
+            && !ui.get_mini();
+        if !render {
             self.pause(ui);
-            return;
-        }
-        if ui.get_settings() {
-            self.pause(ui);
-            self.monitor.borrow_mut().discover_interfaces();
-            self.render_cards(ui);
+            self.monitor
+                .borrow_mut()
+                .sample(ui, &self.cfg.borrow(), Instant::now(), false);
+            self.check_alerts(ui);
+            if ui.get_settings() {
+                self.monitor.borrow_mut().discover_interfaces();
+                self.render_cards(ui);
+            }
             return;
         }
         let resumed = self.paused.replace(false);
         self.monitor
             .borrow_mut()
             .tick(ui, &self.cfg.borrow(), Instant::now());
+        self.check_alerts(ui);
         // Publish summary and process rows together when the worker completes.
         // A slow or busy worker must not stall subsequent summary samples.
         let drawer = ui.get_drawer_key();
@@ -334,10 +374,6 @@ impl Session {
 
     fn start_clock(self: &Rc<Self>, ui: &App) {
         self.clock.stop();
-        if ui.get_pad() && !ui.get_settings() {
-            self.pause(ui);
-            return;
-        }
         let delay = Duration::from_secs(self.cfg.borrow().refresh_seconds);
         let weak = Rc::downgrade(self);
         self.clock.start(TimerMode::Repeated, delay, move || {
@@ -522,10 +558,12 @@ impl Session {
     }
 
     fn group(&self, ui: &App, grouped: bool) {
+        self.reset_confirmation(ui);
         if ui.get_grouped() == grouped {
             return;
         }
         ui.set_grouped(grouped);
+        self.publish_pids(ui);
         self.cfg.borrow_mut().group_processes_by_app = grouped;
         self.save_config(ui);
         match ui.get_drawer_key().as_str() {
@@ -665,6 +703,34 @@ impl Session {
                 window_geometry::apply_scale(&w, base);
                 s.save_config(&w);
             }
+        });
+        bind!(on_desktop_action, |s, w, action| {
+            s.desktop_action(&w, action.as_str());
+        });
+        bind!(on_toggle_tray, |s, w| {
+            let enabled = !w.get_close_to_tray();
+            w.set_close_to_tray(enabled);
+            s.cfg.borrow_mut().close_to_tray = enabled;
+            s.save_config(&w);
+        });
+        bind!(on_toggle_alerts, |s, w| {
+            let enabled = !w.get_alerts_enabled();
+            w.set_alerts_enabled(enabled);
+            s.cfg.borrow_mut().alerts_enabled = enabled;
+            s.alerts.replace(Default::default());
+            s.save_config(&w);
+        });
+        bind!(on_select_clipboard, |s, w| {
+            if s.leave_editor(&w) {
+                w.set_clipboard_tab(true);
+                s.publish_clipboard(&w);
+            }
+        });
+        bind!(on_clipboard_action, |s, w, index, action| {
+            s.clipboard_action(&w, index, action.as_str());
+        });
+        bind!(on_terminate, |s, w, row| {
+            s.terminate(&w, row);
         });
         bind!(on_grouping, |s, w, value| {
             s.group(&w, value);
@@ -807,25 +873,22 @@ impl Session {
             s.edit_note(&w, text.as_str());
         });
         bind!(on_close_app, |s, w| {
-            if s.flush(&w) {
-                let _ = slint::quit_event_loop();
-            }
+            s.close(&w, false);
         });
         let weak = Rc::downgrade(self);
         ui.window().on_close_requested(move || {
             if let Some(s) = weak.upgrade() {
                 if let Some(w) = s.ui.upgrade() {
-                    if !s.flush(&w) {
-                        return slint::CloseRequestResponse::KeepWindowShown;
-                    }
+                    s.close(&w, false);
                 }
             }
-            slint::CloseRequestResponse::HideWindow
+            slint::CloseRequestResponse::KeepWindowShown
         });
         let weak = Rc::downgrade(self);
         let mut ctrl = false;
         let mut pointer = None;
         let mut native_drag = false;
+        let mut last_press: Option<(Instant, f32, f32)> = None;
         // Winit can defer native window creation until the event loop starts.
         let mut probe_glass = true;
         ui.window().on_winit_window_event(move |window, event| {
@@ -836,6 +899,12 @@ impl Session {
             match event {
                 WindowEvent::CursorMoved { position, .. } => {
                     pointer = Some(position.to_logical::<f32>(f64::from(window.scale_factor())));
+                }
+                WindowEvent::Moved(pos) => {
+                    if let Some(s) = weak.upgrade() {
+                        s.cfg.borrow_mut().window_position = Some([pos.x, pos.y]);
+                        s.schedule_config_save();
+                    }
                 }
                 WindowEvent::CursorLeft { .. } => pointer = None,
                 WindowEvent::MouseInput {
@@ -849,6 +918,18 @@ impl Session {
                             (pointer, weak.upgrade().and_then(|s| s.ui.upgrade()))
                         {
                             if ui.invoke_drag_at(pos.x, pos.y) {
+                                let now = Instant::now();
+                                let double = last_press.is_some_and(|(t, x, y)| {
+                                    now.duration_since(t) < Duration::from_millis(450)
+                                        && (pos.x - x).abs() < 6.
+                                        && (pos.y - y).abs() < 6.
+                                });
+                                last_press = Some((now, pos.x, pos.y));
+                                if double {
+                                    last_press = None;
+                                    ui.invoke_desktop_action("mini".into());
+                                    return EventResult::PreventDefault;
+                                }
                                 // The WM can consume the release. Start the move before Slint's
                                 // TouchArea receives the press, so it cannot retain a pointer grab.
                                 native_drag = window
@@ -955,6 +1036,8 @@ fn initialize(
     ui.global::<Theme>()
         .set_panel_opacity(cfg.window_opacity as f32);
     ui.set_ui_scale_percent(cfg.ui_scale_percent);
+    ui.set_close_to_tray(cfg.close_to_tray);
+    ui.set_alerts_enabled(cfg.alerts_enabled);
     ui.set_pinned(cfg.always_on_top);
     let theme = ui.global::<Theme>();
     let ui_font = theme.get_ui_font();
@@ -1008,6 +1091,27 @@ mod memory_metric;
 mod measure_macos;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A verified update must initialize its native software window before the
+    // running instance commits to the handoff. Never touch user data here.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--update-check")) {
+        slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name("software".into())
+            .with_winit_window_attributes_hook(platform::window_attributes)
+            .select()?;
+        let ui = App::new()?;
+        ui.show()?;
+        let weak = ui.as_weak();
+        Timer::single_shot(Duration::from_millis(100), move || {
+            if let Some(ui) = weak.upgrade() {
+                let _ = ui.hide();
+            }
+            let _ = slint::quit_event_loop();
+        });
+        slint::run_event_loop_until_quit()?;
+        return Ok(());
+    }
+
     #[cfg(target_os = "linux")]
     {
         let mut args = std::env::args_os().skip(1);
@@ -1023,6 +1127,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _isolated_config = measure_macos::isolate()?;
     let term = platform::block_termination()?;
     let dir = config::directory()?;
+    let Some(instance) = singleton::Instance::acquire(&dir)? else {
+        return Ok(());
+    };
     let (cfg, memo) = load(&dir)?;
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -1036,8 +1143,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_animate_drawer(false);
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
+    *s.instance.borrow_mut() = Some(instance);
     platform::watch_termination(term, ui.as_weak())?;
     ui.show()?;
+    s.restore_position(&ui);
+    s.start_desktop(&ui);
     Session::apply_pin(&ui);
     let weak = ui.as_weak();
     Timer::single_shot(Duration::from_millis(100), move || {
@@ -1051,7 +1161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(all(test, target_os = "macos"))]
     let measurement = measure_macos::start(&ui);
-    slint::run_event_loop()?;
+    slint::run_event_loop_until_quit()?;
     s.cancel(&ui);
     if !s.flush(&ui) {
         return Err("PulsePad could not save changes".into());

@@ -1,0 +1,234 @@
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+};
+use zbus::{
+    blocking::{connection::Builder, Connection, Proxy},
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
+};
+type SendAction = Arc<dyn Fn(&str) + Send + Sync>;
+struct Item(SendAction);
+#[zbus::interface(name = "org.kde.StatusNotifierItem")]
+impl Item {
+    fn activate(&self, _x: i32, _y: i32) {
+        (self.0)("toggle");
+    }
+    fn secondary_activate(&self, _x: i32, _y: i32) {
+        (self.0)("mini");
+    }
+    fn context_menu(&self, _x: i32, _y: i32) {}
+    #[zbus(property)]
+    fn category(&self) -> &str {
+        "SystemServices"
+    }
+    #[zbus(property)]
+    fn id(&self) -> &str {
+        "pulse_pad"
+    }
+    #[zbus(property)]
+    fn title(&self) -> &str {
+        "PulsePad"
+    }
+    #[zbus(property)]
+    fn status(&self) -> &str {
+        "Active"
+    }
+    #[zbus(property)]
+    fn icon_name(&self) -> &str {
+        "pulse_pad"
+    }
+    #[zbus(property)]
+    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        let mut pixels = vec![0u8; 22 * 22 * 4];
+        for x in 2..20 {
+            let y = if x < 8 {
+                11
+            } else if x < 11 {
+                5
+            } else if x < 14 {
+                16
+            } else {
+                11
+            };
+            for dy in 0..2 {
+                let i = ((y + dy) * 22 + x) * 4;
+                pixels[i..i + 4].copy_from_slice(&[255, 102, 173, 255]);
+            }
+        }
+        vec![(22, 22, pixels)]
+    }
+    #[zbus(property)]
+    fn menu(&self) -> OwnedObjectPath {
+        OwnedObjectPath::try_from("/Menu").unwrap()
+    }
+    #[zbus(property)]
+    fn item_is_menu(&self) -> bool {
+        false
+    }
+}
+struct Menu(SendAction);
+type Properties = HashMap<String, OwnedValue>;
+type Layout = (i32, Properties, Vec<OwnedValue>);
+fn properties(id: i32) -> Properties {
+    let mut p = Properties::new();
+    if id == 0 {
+        p.insert(
+            "children-display".into(),
+            Value::from("submenu").try_to_owned().unwrap(),
+        );
+    }
+    if let Some(label) = ["", "显示 / 隐藏", "迷你模式", "退出"].get(id as usize) {
+        p.insert("label".into(), Value::from(*label).try_to_owned().unwrap());
+        p.insert("enabled".into(), true.into());
+        p.insert("visible".into(), true.into());
+    }
+    p
+}
+#[zbus::interface(name = "com.canonical.dbusmenu")]
+impl Menu {
+    fn get_layout(
+        &self,
+        parent_id: i32,
+        _recursion_depth: i32,
+        _property_names: Vec<String>,
+    ) -> (u32, Layout) {
+        let children = if parent_id == 0 {
+            (1..=3)
+                .map(|id| {
+                    Value::from((id, properties(id), Vec::<OwnedValue>::new()))
+                        .try_to_owned()
+                        .unwrap()
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        (1, (parent_id, properties(parent_id), children))
+    }
+    fn get_group_properties(&self, ids: Vec<i32>, _names: Vec<String>) -> Vec<(i32, Properties)> {
+        ids.into_iter().map(|id| (id, properties(id))).collect()
+    }
+    fn event(&self, id: i32, event_id: &str, _data: OwnedValue, _timestamp: u32) {
+        if event_id == "clicked" {
+            if let Some(action) = ["", "toggle", "mini", "quit"].get(id as usize) {
+                (self.0)(action);
+            }
+        }
+    }
+    fn about_to_show(&self, _id: i32) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn version(&self) -> u32 {
+        3
+    }
+    #[zbus(property)]
+    fn text_direction(&self) -> &str {
+        "ltr"
+    }
+    #[zbus(property)]
+    fn status(&self) -> &str {
+        "normal"
+    }
+}
+
+pub struct Desktop {
+    pub available: Arc<AtomicBool>,
+    clipboard: std::cell::RefCell<Option<super::clipboard_x11::Reader>>,
+    tx: mpsc::SyncSender<String>,
+}
+impl Desktop {
+    pub fn new(ui: slint::Weak<crate::App>) -> Self {
+        let available = Arc::new(AtomicBool::new(false));
+        let ready = available.clone();
+        let (tx, rx) = mpsc::sync_channel::<String>(4);
+        // All bus discovery and notifications stay off the software event thread.
+        let _ = std::thread::Builder::new()
+            .name("pulse-desktop".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let callback: SendAction = Arc::new(move |action| {
+                    let action = action.to_owned();
+                    let _ =
+                        ui.upgrade_in_event_loop(move |w| w.invoke_desktop_action(action.into()));
+                });
+                let Ok(c) = Builder::session()
+                    .and_then(|b| b.serve_at("/StatusNotifierItem", Item(callback.clone())))
+                    .and_then(|b| b.serve_at("/Menu", Menu(callback)))
+                    .and_then(|b| b.build())
+                else {
+                    return;
+                };
+                loop {
+                    // GNOME's tray extension can appear after application startup.
+                    // Re-register on this slow worker and detect host disappearance.
+                    ready.store(register_tray(&c), Ordering::Release);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                    loop {
+                        match rx.recv_timeout(
+                            deadline.saturating_duration_since(std::time::Instant::now()),
+                        ) {
+                            Ok(text) => notify(&c, &text),
+                            Err(mpsc::RecvTimeoutError::Timeout) => break,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        }
+                    }
+                }
+            });
+        Self {
+            available,
+            tx,
+            clipboard: std::cell::RefCell::new(super::clipboard_x11::Reader::new()),
+        }
+    }
+    pub fn clipboard(&self) -> Option<String> {
+        self.clipboard.borrow_mut().as_mut()?.poll()
+    }
+    pub fn notify(&self, text: &str) {
+        let _ = self.tx.try_send(text.to_owned());
+    }
+    pub fn available(&self) -> bool {
+        self.available.load(Ordering::Acquire)
+    }
+}
+fn register_tray(c: &Connection) -> bool {
+    let Ok(watcher) = Proxy::new(
+        c,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    ) else {
+        return false;
+    };
+    watcher
+        .get_property::<bool>("IsStatusNotifierHostRegistered")
+        .unwrap_or(false)
+        && watcher
+            .call::<_, _, ()>("RegisterStatusNotifierItem", &"/StatusNotifierItem")
+            .is_ok()
+}
+fn notify(c: &Connection, text: &str) {
+    if let Ok(p) = Proxy::new(
+        c,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    ) {
+        let _: zbus::Result<u32> = p.call(
+            "Notify",
+            &(
+                "PulsePad",
+                0u32,
+                "pulse_pad",
+                "PulsePad",
+                text,
+                Vec::<String>::new(),
+                HashMap::<String, OwnedValue>::new(),
+                6000i32,
+            ),
+        );
+    }
+}
