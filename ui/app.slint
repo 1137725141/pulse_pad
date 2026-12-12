@@ -11,6 +11,19 @@ import { SettingsPage } from "pages/settings_page.slint";
 export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
 
 export component App inherits Window {
+    in property <bool> mini;
+    in property <string> mini-text;
+    in property <bool> alert-pulse;
+    in property <string> feedback;
+    in property <bool> close-to-tray;
+    in property <bool> alerts-enabled;
+    in property <bool> clipboard-tab;
+    in property <[string]> clips;
+    in property <[int]> detail-pids;
+    in property <int> confirm-pid;
+    callback terminate(int); callback desktop-action(string);
+    callback toggle-tray(); callback toggle-alerts();
+    callback select-clipboard(); callback clipboard-action(int,string);
     in-out property <bool> pad;
     in-out property <bool> pinned;
     in property <bool> frameless: true;
@@ -79,7 +92,7 @@ export component App inherits Window {
         + max(0, root.cards.length - 1) * Theme.gap
         + root.cpu-drawer + root.memory-drawer
         + (root.drawer-key == "storage" || root.drawer-key == "network" ? Theme.drawer-height : 0px);
-    out property <length> frame-height: 52px + root.content-height;
+    out property <length> frame-height: root.mini ? 36px : 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
     // Winit owns the changing physical constraints after mapping. Keep the
@@ -89,7 +102,7 @@ export component App inherits Window {
     background: transparent; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
     public pure function drag-at(px: float, py: float) -> bool {
-        return toolbar.drag-at(px * 1px, py * 1px);
+        return root.mini ? py >= 0 && py < 36 : toolbar.drag-at(px * 1px, py * 1px);
     }
     forward-focus: keys;
     keys := FocusScope {
@@ -115,9 +128,14 @@ export component App inherits Window {
             }
             Rectangle { x: 0px; y: 14px; width: parent.width; height: parent.height - 28px;
                 background: @linear-gradient(180deg, glass.top, glass.bottom); }
-            Rectangle { border-radius: 14px; border-width: 1px; border-color: Theme.frame; }
+            Rectangle { border-radius: 14px; border-width: 1px; border-color: root.alert-pulse ? Theme.amber : Theme.frame;
+                animate border-color { duration: 500ms; easing: ease-in-out; } }
         }
-        toolbar := TopBar {
+        if root.mini: Text {x: 12px; width: parent.width - 24px; height: 36px; text: root.mini-text;
+            color: Theme.text; font-family: Theme.numbers; font-size: 13px; vertical-alignment: center; horizontal-alignment: center;}
+        if root.feedback != "" && !root.mini: Text {x: 110px; y: 8px; width: 110px; height: 22px; text: root.feedback;
+            overflow: elide; color: Theme.amber; font-size: 11px; vertical-alignment: center;}
+        toolbar := TopBar { visible: !root.mini;
             x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
             page(p) => { root.page(p); } pin => { root.pin(); }
             close => { root.close-app(); }
@@ -127,17 +145,19 @@ export component App inherits Window {
             x: 112px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
             vertical-alignment: center;
         }
-        if !root.pad && !root.settings: MonitorPage {
+        if !root.mini && !root.pad && !root.settings: MonitorPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
             cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values;
+            detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
             grouped: root.grouped; grouping(g) => {root.grouping(g);}
             cpu-drawer: root.cpu-drawer; memory-drawer: root.memory-drawer;
             active: root.drawer-key; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); }
             refresh => { root.refresh(); }
         }
-        if root.pad && !root.settings: MemoPage {
+        if !root.mini && root.pad && !root.settings: MemoPage {
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
+            clipboard-tab: root.clipboard-tab; clips: root.clips; select-clipboard => {root.select-clipboard();} clipboard-action(i,a) => {root.clipboard-action(i,a);}
             tasks: root.tasks; draft <=> root.draft; notes: root.notes; notes-tab: root.notes-tab;
             editing-note: root.editing-note; note-count: root.note-count; note-pinned: root.note-pinned;
             note-status: root.note-status; copy-status: root.copy-status; note-body <=> root.note-body;
@@ -147,9 +167,10 @@ export component App inherits Window {
             rename-task(i,s) => { root.rename-task(i,s); }
             clear-done => { root.clear-done(); } changed-text(s) => { root.changed-text(s); }
         }
-        if root.settings: SettingsPage {
+        if !root.mini && root.settings: SettingsPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
             ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
+            close-to-tray: root.close-to-tray; alerts-enabled: root.alerts-enabled; toggle-tray => {root.toggle-tray();} toggle-alerts => {root.toggle-alerts();}
             pinned: root.pinned; interval: root.interval; cards: root.cards;
             interfaces: root.interfaces; selected-interface: root.selected-interface;
             autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;

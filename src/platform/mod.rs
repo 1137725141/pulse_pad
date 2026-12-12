@@ -54,7 +54,10 @@ pub fn watch_termination(set: libc::sigset_t, ui: slint::Weak<crate::App>) -> io
         .spawn(move || {
             let mut sig = 0;
             while unsafe { libc::sigwait(&set, &mut sig) } == 0 {
-                if ui.upgrade_in_event_loop(|w| w.invoke_close_app()).is_err() {
+                if ui
+                    .upgrade_in_event_loop(|w| w.invoke_desktop_action("quit".into()))
+                    .is_err()
+                {
                     break;
                 }
             }

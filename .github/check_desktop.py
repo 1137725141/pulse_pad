@@ -118,12 +118,12 @@ def verify(binary, temp):
     def height(px):
         wait_for(lambda: int(geometry()["HEIGHT"]) == px, f"expected window height {px}, got {geometry()}")
 
-    def tenth_row(card_center):
+    def tenth_row(card_center, grouped=True):
         # Sample both text columns in row ten, below the segmented control.
         y = card_center - 30 + 60 + 23 + 9 * 19
         pixel = capture(win)
         return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
-                   for x, width in [(21, 184), (224, 75)])
+                   for x, width in [(21, 165), (233, 64) if grouped else (185, 76)])
 
     def click(x, y):
         output("xdotool", "mousemove", "--window", win, x, y, "click", 1)
@@ -135,7 +135,7 @@ def verify(binary, temp):
         output("xdotool", "type", "--clearmodifiers", text)
 
     def open_first_note():
-        click(275, 54)
+        click(160, 54)
         click(58, 140)
         click(57, 148)
 
@@ -161,6 +161,17 @@ def verify(binary, temp):
 
     with process([binary], env=env) as app:
         win = window(app)
+        height(310)
+        # The second invocation toggles this instance, then exits immediately.
+        assert subprocess.run([binary], env=env, timeout=5).returncode == 0
+        wait_for(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid)],
+                                         stdout=subprocess.DEVNULL).returncode != 0,
+                 "singleton did not hide the first instance")
+        assert subprocess.run([binary], env=env, timeout=5).returncode == 0
+        win = window(app)
+        output("xdotool", "mousemove", "--window", win, 180, 19, "click", "--repeat", 2, "--delay", 150, "1")
+        height(36)
+        output("xdotool", "mousemove", "--window", win, 180, 18, "click", "--repeat", 2, "--delay", 150, "1")
         height(310)
         wait_for(is_above, "window manager did not apply default pin")
         wait_for(lambda: abs(alpha(win, 151, 8) - 230) <= 2, "default glass opacity")
@@ -224,24 +235,24 @@ def verify(binary, temp):
         output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
         time.sleep(.3)
         autostart = temp / "autostart" / "pulse_pad.desktop"
-        click(281, 231)
+        click(281, 147)
         wait_for(autostart.exists, "autostart toggle failed")
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
-        click(281, 231)
+        click(281, 147)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
-        click(281, 295)
+        click(281, 310)
         setting("auto_check_updates", "true")
-        click(281, 295)
+        click(281, 310)
         setting("auto_check_updates", "false")
-        click(105, 326)
+        click(105, 340)
         key("ctrl+a")
         entered("invalid-repository")
         setting("github_repo", '"invalid-repository"')
         def status_pixels():
             pixel = capture(win)
-            return tuple(pixel(x, y) for y in range(343, 364) for x in range(23, 216))
+            return tuple(pixel(x, y) for y in range(354, 374) for x in range(23, 216))
         before_check = status_pixels()
-        click(61, 378)
+        click(61, 389)
         wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
         height(310)
@@ -260,7 +271,7 @@ def verify(binary, temp):
                 click(278, y + 40)
                 setting("group_processes_by_app", "false")
                 height(530)
-                wait_for(lambda: tenth_row(y), "tenth process name or value is missing")
+                wait_for(lambda: tenth_row(y, False), "tenth process name or value is missing")
                 click(233, y + 40)
                 setting("group_processes_by_app", "true")
             if y == 204:
@@ -309,7 +320,7 @@ def verify(binary, temp):
         height(428)
         click(81, 19)
         height(391)
-        click(275, 54)
+        click(160, 54)
         assert read_memo()["notes"][0]["content"] == "桥梁温度\n"
         click(232, 143)  # Copy the migrated card without opening it.
         click(280, 94)
@@ -404,7 +415,7 @@ def verify_retina(binary, temp):
         wait_for(lambda: "640x782" in output("xdotool", "getwindowgeometry", win),
                  "2x pad did not resize")
         # The far right of the full-width Notes segment must take the click.
-        output("xdotool", "mousemove", "--window", win, 596, 112, "click", 1)
+        output("xdotool", "mousemove", "--window", win, 380, 112, "click", 1)
         wait_for(lambda: contrast_on_white(capture(win), (503, 161, 106, 52)) >= 4.5,
                  "2x notes toolbar missing its New button")
         output("xdotool", "mousemove", "--window", win, 594, 38, "click", 1)

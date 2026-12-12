@@ -32,6 +32,7 @@ pub struct Processes {
     round: u32,
     groups: HashMap<Rc<str>, (u64, usize)>,
     pub individual: Vec<(String, f64)>,
+    pub identities: Vec<crate::desktop_state::ProcessIdentity>,
 }
 
 #[allow(deprecated)]
@@ -118,6 +119,7 @@ impl Processes {
             Some(1.)
         };
         self.individual.clear();
+        self.identities.clear();
         let mut top = Vec::new();
         // Reuse the group table. Its keys share the cached process names so
         // each successful read can be ranked immediately.
@@ -156,16 +158,28 @@ impl Processes {
             s.ticks = ticks;
             if let Some(scale) = scale {
                 if cpu {
-                    rank(&mut self.individual, value as f64 * scale, || {
-                        s.name.clone()
-                    });
+                    super::super::rank_process(
+                        &mut self.individual,
+                        &mut self.identities,
+                        value as f64 * scale,
+                        pid,
+                        s.start,
+                        || s.name.clone(),
+                    );
                 }
                 if cpu || grouped {
                     let g = self.groups.entry(Rc::clone(&s.group)).or_default();
                     g.0 = g.0.saturating_add(value);
                     g.1 += 1;
                 } else {
-                    rank(&mut top, value as f64, || s.name.clone());
+                    super::super::rank_process(
+                        &mut top,
+                        &mut self.identities,
+                        value as f64,
+                        pid,
+                        s.start,
+                        || s.name.clone(),
+                    );
                 }
             }
         }

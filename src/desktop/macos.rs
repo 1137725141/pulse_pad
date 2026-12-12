@@ -1,0 +1,101 @@
+use objc2::{
+    class, declare_class, msg_send, msg_send_id, mutability,
+    rc::{autoreleasepool, Allocated, Retained},
+    runtime::AnyObject,
+    sel, ClassType, DeclaredClass,
+};
+use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
+use std::cell::Cell;
+
+declare_class!(
+    struct MenuTarget;
+    unsafe impl ClassType for MenuTarget {
+        type Super = NSObject;
+        type Mutability = mutability::MainThreadOnly;
+        const NAME: &'static str = "PulsePadMenuTarget";
+    }
+    impl DeclaredClass for MenuTarget { type Ivars = slint::Weak<crate::App>; }
+    unsafe impl NSObjectProtocol for MenuTarget {}
+    unsafe impl MenuTarget {
+        #[method(perform:)]
+        fn perform(&self, sender: &AnyObject) {
+            let tag:isize=unsafe {msg_send![sender, tag]};
+            if let Some(ui)=self.ivars().upgrade() {
+                ui.invoke_desktop_action(match tag {1=>"mini",2=>"quit",_=>"toggle"}.into());
+            }
+        }
+    }
+);
+pub struct Desktop {
+    item: Retained<AnyObject>,
+    _target: Retained<MenuTarget>,
+    count: Cell<isize>,
+}
+impl Desktop {
+    pub fn new(ui: slint::Weak<crate::App>) -> Self {
+        autoreleasepool(|_| unsafe {
+            // Created from the AppKit event thread after the production window.
+            assert_ne!(libc::pthread_main_np(), 0);
+            let mtm = MainThreadMarker::new_unchecked();
+            let target = mtm.alloc::<MenuTarget>().set_ivars(ui);
+            let target: Retained<MenuTarget> = msg_send_id![super(target), init];
+            let bar: Retained<AnyObject> = msg_send_id![class!(NSStatusBar), systemStatusBar];
+            let item: Retained<AnyObject> = msg_send_id![&*bar,statusItemWithLength:28f64];
+            let button: *mut AnyObject = msg_send![&*item, button];
+            let _: () = msg_send![button,setTitle:&*NSString::from_str("⌁")];
+            let menu: Retained<AnyObject> = msg_send_id![class!(NSMenu), new];
+            for (tag, title) in ["显示 / 隐藏", "迷你模式", "退出"].iter().enumerate() {
+                let entry: Allocated<AnyObject> = msg_send_id![class!(NSMenuItem), alloc];
+                let entry: Retained<AnyObject> = msg_send_id![entry,initWithTitle:&*NSString::from_str(title) action:sel!(perform:) keyEquivalent:&*NSString::from_str("")];
+                let _: () = msg_send![&*entry,setTarget:&*target];
+                let _: () = msg_send![&*entry,setTag:tag as isize];
+                let _: () = msg_send![&*menu,addItem:&*entry];
+            }
+            let _: () = msg_send![&*item,setMenu:&*menu];
+            Self {
+                item,
+                _target: target,
+                count: Cell::new(-1),
+            }
+        })
+    }
+    pub fn available(&self) -> bool {
+        true
+    }
+    pub fn clipboard(&self) -> Option<String> {
+        autoreleasepool(|_| unsafe {
+            let board: Retained<AnyObject> = msg_send_id![class!(NSPasteboard), generalPasteboard];
+            let count: isize = msg_send![&*board, changeCount];
+            if self.count.replace(count) == count {
+                return None;
+            }
+            let text: Option<Retained<NSString>> =
+                msg_send_id![&*board,stringForType:&*NSString::from_str("public.utf8-plain-text")];
+            let text = text?;
+            // Bound the UTF-16 length before allocating a Rust copy.
+            if text.length() > 8192 {
+                return None;
+            }
+            Some(text.to_string())
+        })
+    }
+    #[allow(deprecated)]
+    pub fn notify(&self, text: &str) {
+        use objc2_foundation::{NSUserNotification, NSUserNotificationCenter};
+        autoreleasepool(|_| unsafe {
+            // Native delivery is best-effort when the app has no notification permission.
+            let n = NSUserNotification::new();
+            n.setTitle(Some(&NSString::from_str("PulsePad")));
+            n.setInformativeText(Some(&NSString::from_str(text)));
+            NSUserNotificationCenter::defaultUserNotificationCenter().deliverNotification(&n);
+        });
+    }
+}
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        autoreleasepool(|_| unsafe {
+            let bar: Retained<AnyObject> = msg_send_id![class!(NSStatusBar), systemStatusBar];
+            let _: () = msg_send![&*bar,removeStatusItem:&*self.item];
+        });
+    }
+}

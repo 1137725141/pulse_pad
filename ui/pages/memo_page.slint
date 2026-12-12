@@ -10,6 +10,9 @@ export component MemoPage inherits Rectangle {
     in property <[NoteRow]> notes;
     in property <int> note-count;
     in property <bool> notes-tab;
+    in property <bool> clipboard-tab;
+    in property <[string]> clips;
+    callback select-clipboard(); callback clipboard-action(int,string);
     in property <bool> editing-note;
     in property <bool> note-pinned;
     in property <string> note-status;
@@ -22,25 +25,25 @@ export component MemoPage inherits Rectangle {
     Rectangle {
         x: 0px; y: 0px; width: parent.width; height: 32px; border-radius: 9px; background: Theme.card;
         border-width: 1px; border-color: Theme.divider;
-        for title[i] in ["待办 · " + (root.tasks.length - root.completed), "笔记 · " + root.note-count]: Action {
-            width: (parent.width - 6px) / 2; x: 2px + i * (self.width + 2px); y: 2px; height: 28px; selected: root.notes-tab == (i == 1);
+        for title[i] in ["待办 · " + (root.tasks.length - root.completed), "笔记 · " + root.note-count, "剪贴板 · " + root.clips.length]: Action {
+            width: (parent.width - 8px) / 3; x: 2px + i * (self.width + 2px); y: 2px; height: 28px; selected: root.clipboard-tab ? i == 2 : root.notes-tab == (i == 1) && i < 2;
             label: title; family: Theme.ui-font; type-size: 12px; ink: Theme.label;
-            triggered => { root.memo-tab(i == 1); }
+            triggered => { if i == 2 {root.select-clipboard();} else {root.memo-tab(i == 1);} }
         }
     }
-    if !root.notes-tab: Tasks {
+    if !root.clipboard-tab && !root.notes-tab: Tasks {
         y: 38px; width: parent.width; height: parent.height - self.y;
         tasks: root.tasks; draft <=> root.draft; completed: root.completed;
         add(s) => {root.add(s);} task-action(i,s) => {root.task-action(i,s);}
         rename-task(i,s) => {root.rename-task(i,s);} clear-done => {root.clear-done();}
     }
-    if root.notes-tab && root.editing-note: NoteEditor {
+    if !root.clipboard-tab && root.notes-tab && root.editing-note: NoteEditor {
         y: 38px; width: parent.width; height: parent.height - self.y;
         body <=> root.note-body; status: root.copy-status != "" ? root.copy-status : root.note-status; pinned: root.note-pinned;
         back => { root.memo-tab(true); } action(a) => {root.note-action(-1, a);}
         changed-text(s) => {root.changed-text(s);}
     }
-    if root.notes-tab && !root.editing-note: Rectangle {
+    if !root.clipboard-tab && root.notes-tab && !root.editing-note: Rectangle {
         y: 38px; width: parent.width; height: parent.height - self.y;
         Text { x: 7px; y: 0px; height: 26px; text: root.copy-status != "" ? root.copy-status : "共 " + root.note-count + " 条笔记"; font-family: Theme.captions;
             font-size: 12px; color: Theme.label; vertical-alignment: center; }
@@ -74,6 +77,28 @@ export component MemoPage inherits Rectangle {
                         triggered => {root.note-action(note.index-key, "pin");} }
                     Action { x: parent.width - 27px; y: 20px; width: 24px; height: 28px; label: "×";
                         description: "删除笔记"; triggered => {root.note-action(note.index-key, "delete");} }
+                }
+            }
+        }
+    }
+
+    if root.clipboard-tab: Rectangle {
+        y: 38px; width: parent.width; height: parent.height - self.y;
+        Text { x: 7px; height: 26px; text: root.copy-status != "" ? root.copy-status : "仅在内存保留最近 25 条";
+            font-size: 11px; color: Theme.label; vertical-alignment: center; }
+        Action {x: parent.width - 48px; width: 48px; height: 26px; label: "清空"; triggered => {root.clipboard-action(-1,"clear");}}
+        if root.clips.length == 0: Text {y: 35px; width: parent.width; height: parent.height - self.y;
+            text: "复制文本后显示在这里，重启即清空"; font-size: 12px; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center;}
+        clip-list := ListView {
+            y: 34px; width: parent.width; height: parent.height - self.y;
+            for text[i] in root.clips: Rectangle {
+                width: clip-list.visible-width; height: 64px;
+                Rectangle { height: 58px; width: parent.width; border-radius: 10px; background: Theme.card;
+                    Text {x: 10px; y: 6px; width: parent.width - 20px; height: 22px; text: text;
+                        overflow: elide; color: Theme.text; font-family: Theme.notes-font; font-size: 12px;}
+                    TouchArea {width: parent.width; height: 30px; mouse-cursor: pointer; clicked => {root.clipboard-action(i,"copy");}}
+                    Action {x: parent.width - 102px; y: 30px; width: 50px; height: 24px; label: "转笔记"; type-size: 11px; triggered => {root.clipboard-action(i,"note");}}
+                    Action {x: parent.width - 52px; y: 30px; width: 50px; height: 24px; label: "转待办"; type-size: 11px; triggered => {root.clipboard-action(i,"task");}}
                 }
             }
         }

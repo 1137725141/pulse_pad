@@ -30,6 +30,7 @@ pub struct Reply {
     pub generation: u64,
     pub detail: Detail,
     pub individual: Vec<(String, f64)>,
+    pub identities: Vec<crate::desktop_state::ProcessIdentity>,
     pub rows: Option<Vec<(String, f64)>>,
 }
 
@@ -84,6 +85,7 @@ impl Workers {
                                     generation: id,
                                     detail,
                                     rows,
+                                    identities: std::mem::take(&mut proc.identities),
                                     individual: std::mem::take(&mut proc.individual),
                                 })
                                 .is_ok()
@@ -160,10 +162,14 @@ pub(super) fn known_app(name: &str) -> Option<&'static str> {
 
 pub(super) const TOP_PROCESSES: usize = 10;
 
-pub(super) fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce() -> String) {
+pub(super) fn rank(
+    top: &mut Vec<(String, f64)>,
+    value: f64,
+    label: impl FnOnce() -> String,
+) -> Option<usize> {
     if top.len() == TOP_PROCESSES {
         if value <= top[TOP_PROCESSES - 1].1 {
-            return;
+            return None;
         }
         top.pop();
     }
@@ -171,6 +177,7 @@ pub(super) fn rank(top: &mut Vec<(String, f64)>, value: f64, label: impl FnOnce(
     let index =
         top.partition_point(|(name, score)| *score > value || (*score == value && name <= &label));
     top.insert(index, (label, value));
+    Some(index)
 }
 
 fn group_label(name: &str, count: usize) -> String {
@@ -178,5 +185,19 @@ fn group_label(name: &str, count: usize) -> String {
         format!("{name} ({count})")
     } else {
         name.into()
+    }
+}
+
+pub(super) fn rank_process(
+    top: &mut Vec<(String, f64)>,
+    ids: &mut Vec<crate::desktop_state::ProcessIdentity>,
+    value: f64,
+    pid: i32,
+    born: u64,
+    label: impl FnOnce() -> String,
+) {
+    if let Some(index) = rank(top, value, label) {
+        ids.insert(index, crate::desktop_state::ProcessIdentity { pid, born });
+        ids.truncate(TOP_PROCESSES);
     }
 }

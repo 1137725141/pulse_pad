@@ -70,6 +70,9 @@ impl Network {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub close_to_tray: bool,
+    pub alerts_enabled: bool,
+    pub window_position: Option<[i32; 2]>,
     pub group_processes_by_app: bool,
     pub github_repo: String,
     pub auto_check_updates: bool,
@@ -87,8 +90,11 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            close_to_tray: false,
+            alerts_enabled: true,
+            window_position: None,
             group_processes_by_app: true,
-            github_repo: env!("PULSE_PAD_REPO").to_owned(),
+            github_repo: "1137725141/pulse_pad".into(),
             auto_check_updates: true,
             frameless: true,
             window_opacity: 0.90,
