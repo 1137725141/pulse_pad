@@ -12,58 +12,86 @@ const TOP: f32 = 3.5;
 const BOTTOM: f32 = HEIGHT as f32 - 3.5;
 
 #[derive(Default)]
-pub struct History(VecDeque<(Instant, f64)>);
+pub struct History {
+    // A break belongs to the first point *after* an interruption.
+    samples: VecDeque<(Instant, f64, bool)>,
+    interrupted: bool,
+}
 
 impl History {
-    pub fn push(&mut self, now: Instant, value: f64) {
-        if self.0.len() == 60 {
-            self.0.pop_front();
-        }
+    pub fn interrupt(&mut self) {
+        self.interrupted = true;
+    }
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+    pub fn prune(&mut self, now: Instant) {
         while self
-            .0
+            .samples
             .front()
-            .is_some_and(|&(t, _)| now.duration_since(t) > WINDOW)
+            .is_some_and(|v| now.duration_since(v.0) > WINDOW)
         {
-            self.0.pop_front();
+            self.samples.pop_front();
         }
-        self.0.push_back((now, value.max(0.)));
+    }
+    pub fn push(&mut self, now: Instant, value: f64) {
+        self.prune(now);
+        // A page change may force an extra tick in the same sampling slot.
+        let mut gap = std::mem::take(&mut self.interrupted);
+        if self
+            .samples
+            .back()
+            .is_some_and(|p| now.duration_since(p.0) < Duration::from_millis(500))
+        {
+            gap |= self.samples.pop_back().unwrap().2;
+        }
+        self.samples.push_back((now, value.max(0.), gap));
     }
 
     #[cfg(test)]
     pub(crate) fn samples(&self) -> Vec<f64> {
-        self.0.iter().map(|v| v.1).collect()
+        self.samples.iter().map(|v| v.1).collect()
     }
 
     // Fixed subpixel coordinates keep timer jitter below a visible pixel from
     // invalidating a flat trace. Collinear horizontal runs need two endpoints.
     fn trace(&self, now: Instant, ceiling: f64, color: Color) -> Trace {
-        let mut points = Vec::with_capacity(self.0.len());
+        let mut points = Vec::with_capacity(self.samples.len());
         // Use the history already available during warm-up; timestamps retain
         // their relative spacing and the full window never exceeds 60 seconds.
         let span = self
-            .0
+            .samples
             .front()
             .map_or(WINDOW, |v| now.duration_since(v.0))
             .min(WINDOW)
             .as_secs_f32()
             .max(1.);
-        for &(t, sample) in &self.0 {
+        let mut breaks = Vec::new();
+        for &(t, sample, gap) in &self.samples {
+            if gap && !points.is_empty() {
+                breaks.push(points.len());
+            }
             let age = now.duration_since(t).as_secs_f32() / span;
             let x = RIGHT - age * (RIGHT - LEFT);
             let y = BOTTOM - (sample / ceiling).clamp(0., 1.) as f32 * (BOTTOM - TOP);
             let point = ((x * 8.).round() as i16, (y * 8.).round() as i16);
-            match points.as_mut_slice() {
+            match &mut points[breaks.last().copied().unwrap_or(0)..] {
                 [.., (_, a), last] if *a == point.1 && last.1 == point.1 => *last = point,
                 _ => points.push(point),
             }
         }
-        Trace { points, color }
+        Trace {
+            points,
+            breaks,
+            color,
+        }
     }
 }
 
 #[derive(PartialEq)]
 struct Trace {
     points: Vec<(i16, i16)>,
+    breaks: Vec<usize>,
     color: Color,
 }
 
@@ -74,7 +102,7 @@ impl Trace {
         let factor = scale as f32;
         let bottom_edge = (BOTTOM - top_row as f32) * factor;
         let stroke = 0.75 * factor + 0.5;
-        let tip_radius = 1.75 * factor + 0.5;
+
         let color = self.color;
         let mut points = self.points.iter().map(|&(x, y)| {
             (
@@ -86,7 +114,14 @@ impl Trace {
             return;
         };
         mask.fill(0);
-        for next in points {
+        let mut breaks = self.breaks.iter().copied().peekable();
+        for (i, next) in points.enumerate() {
+            if breaks.peek() == Some(&(i + 1)) {
+                breaks.next();
+                self.tip(pixels, scale, last);
+                last = next;
+                continue;
+            }
             let (dx, dy) = (next.0 - last.0, next.1 - last.1);
             let length_squared = (dx * dx + dy * dy).max(f32::EPSILON);
             for x in (last.0 - stroke).floor().max(0.) as usize
@@ -120,6 +155,13 @@ impl Trace {
                 over(dst, color, f32::from(coverage) / 255.);
             }
         }
+        self.tip(pixels, scale, last);
+    }
+    fn tip(&self, pixels: &mut [Rgba8Pixel], scale: usize, last: (f32, f32)) {
+        let width = WIDTH * scale;
+        let height = pixels.len() / width;
+        let tip_radius = 1.75 * scale as f32 + 0.5;
+        let color = self.color;
         let tip = Color::from_rgb_u8(255, 255, 255).mix(&color, 0.42);
         for y in (last.1 - tip_radius).max(0.) as usize
             ..((last.1 + tip_radius).ceil() as usize).min(height)
@@ -197,7 +239,7 @@ impl Plot {
     ) {
         let ceiling = series
             .iter()
-            .flat_map(|h| h.0.iter().map(|v| v.1))
+            .flat_map(|h| h.samples.iter().map(|v| v.1))
             .fold(1024., f64::max)
             * 1.1;
         self.publish(
@@ -216,14 +258,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gaps_break_flat_lines_and_shading_at_both_scales() {
+        let t = Instant::now();
+        let mut h = History::default();
+        for i in [0, 1, 2, 20, 21, 22] {
+            if i == 20 {
+                h.interrupt();
+            }
+            h.push(t + Duration::from_secs(i), 50.);
+        }
+        for scale in [1, 2] {
+            let mut pixels = vec![Rgba8Pixel::default(); WIDTH * HEIGHT * scale * scale];
+            let trace = h.trace(
+                t + Duration::from_secs(22),
+                100.,
+                Color::from_rgb_u8(255, 255, 255),
+            );
+            let mut mask = vec![0; pixels.len()];
+            trace.draw(&mut pixels, 0, scale, &mut mask);
+            for x in [5, WIDTH - 5] {
+                assert!(pixels
+                    .chunks_exact(WIDTH * scale)
+                    .any(|row| row[x * scale].a > 0));
+            }
+            assert!(pixels
+                .chunks_exact(WIDTH * scale)
+                .all(|row| row[40 * scale].a == 0));
+        }
+        h.prune(t + Duration::from_secs(63));
+        assert_eq!(h.samples().len(), 3);
+    }
+
+    #[test]
     fn history_is_seconds_not_samples() {
         let t = Instant::now();
         let mut h = History::default();
         for i in 0..=31 {
             h.push(t + Duration::from_secs(i * 2), i as f64);
         }
-        assert_eq!(h.0.len(), 31);
-        assert_eq!(h.0.front().unwrap().1, 1.);
+        assert_eq!(h.samples.len(), 31);
+        assert_eq!(h.samples.front().unwrap().1, 1.);
     }
 
     #[test]
@@ -233,10 +307,10 @@ mod tests {
         let color = Color::from_rgb_u8(45, 212, 191);
         let mut plot = Plot::default();
         let mut image = Image::default();
-        for i in 0..60 {
+        for i in 0..=60 {
             h.push(start + Duration::from_secs(i), 50.);
         }
-        plot.percent(&h, &mut image, start + Duration::from_secs(59), color, 1);
+        plot.percent(&h, &mut image, start + WINDOW, color, 1);
         let first = image.clone();
         let mut full = vec![Rgba8Pixel::default(); WIDTH * HEIGHT];
         plot.last[0].draw(&mut full, 0, 1, &mut vec![0; WIDTH * HEIGHT]);
@@ -247,14 +321,20 @@ mod tests {
             image.to_rgba8_premultiplied().unwrap().as_slice()
         );
         assert_eq!(plot.last[0].points.len(), 2);
-        h.push(start + WINDOW, 50.);
-        plot.percent(&h, &mut image, start + WINDOW, color, 1);
-        assert_eq!(image, first);
-        h.push(start + WINDOW + Duration::from_secs(1), 80.);
+        h.push(start + WINDOW + Duration::from_secs(1), 50.);
         plot.percent(
             &h,
             &mut image,
             start + WINDOW + Duration::from_secs(1),
+            color,
+            1,
+        );
+        assert_eq!(image, first);
+        h.push(start + WINDOW + Duration::from_secs(2), 80.);
+        plot.percent(
+            &h,
+            &mut image,
+            start + WINDOW + Duration::from_secs(2),
             color,
             1,
         );

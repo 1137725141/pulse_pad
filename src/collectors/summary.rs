@@ -1,0 +1,228 @@
+//! Native sampling shared by the GUI and the headless service.
+use super::{
+    memory::{Memory, Pressure},
+    native,
+    network::Rate,
+    storage::{self, Capacity},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::CStr,
+    net::Ipv4Addr,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+// Instant alone can exclude suspend time. Anchor a suspend-aware OS clock in
+// Instant's domain so existing differential samplers can use the same timestamps.
+pub fn now() -> Instant {
+    #[cfg(target_os = "linux")]
+    let clock = libc::CLOCK_BOOTTIME;
+    #[cfg(target_os = "macos")]
+    let clock = libc::CLOCK_MONOTONIC;
+    static START: OnceLock<(Instant, Duration)> = OnceLock::new();
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(clock, &mut t) } != 0 {
+        return Instant::now();
+    }
+    let boot = Duration::new(t.tv_sec as u64, t.tv_nsec as u32);
+    let (origin, base) = START.get_or_init(|| (Instant::now(), boot));
+    *origin + boot.saturating_sub(*base)
+}
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+pub struct Addresses {
+    #[serde(rename = "lan")]
+    pub lan_ip: Option<Ipv4Addr>,
+    pub tailscale: Option<Ipv4Addr>,
+}
+impl Addresses {
+    fn consider(&mut self, name: &str, addr: Ipv4Addr) {
+        if addr.is_loopback()
+            || addr.is_link_local()
+            || addr.is_unspecified()
+            || addr.is_multicast()
+            || addr.is_broadcast()
+        {
+            return;
+        }
+        let [a, b, ..] = addr.octets();
+        if a == 100 && (64..128).contains(&b) || name.starts_with("tailscale") {
+            self.tailscale = Some(addr);
+        } else if name.starts_with("utun") {
+            self.tailscale.get_or_insert(addr);
+        } else if addr.is_private()
+            && !["docker", "veth", "br-", "bridge", "tun", "virbr"]
+                .iter()
+                .any(|p| name.starts_with(p))
+        {
+            if name.starts_with("en")
+                || name.starts_with("wl")
+                || name.starts_with("eth")
+                || self.lan_ip.is_none()
+            {
+                self.lan_ip = Some(addr);
+            }
+        }
+    }
+    pub fn read() -> Self {
+        let mut result = Self::default();
+        let mut head = std::ptr::null_mut();
+        if unsafe { libc::getifaddrs(&mut head) } != 0 {
+            return result;
+        }
+        let mut p = head;
+        // All addresses and names belong to the list until freeifaddrs.
+        while !p.is_null() {
+            let item = unsafe { &*p };
+            p = item.ifa_next;
+            if item.ifa_name.is_null()
+                || item.ifa_addr.is_null()
+                || item.ifa_flags & libc::IFF_UP as u32 == 0
+                || unsafe { (*item.ifa_addr).sa_family as i32 } != libc::AF_INET
+            {
+                continue;
+            }
+            let addr = unsafe { (*item.ifa_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr };
+            if let Ok(name) = unsafe { CStr::from_ptr(item.ifa_name) }.to_str() {
+                result.consider(name, Ipv4Addr::from(addr.to_ne_bytes()));
+            }
+        }
+        unsafe { libc::freeifaddrs(head) };
+        result
+    }
+}
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+pub struct Flags {
+    pub hot: bool,
+    pub memory: bool,
+    pub low_disk: bool,
+}
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+pub struct Summary {
+    pub sampled_at: u64,
+    pub cpu: Option<f64>,
+    pub peak: Option<f64>,
+    pub temperature: Option<f64>,
+    pub memory: Option<Memory>,
+    pub storage: Option<Capacity>,
+    pub network: Vec<Rate>,
+    pub addresses: Addresses,
+    pub alerts: Flags,
+}
+impl Summary {
+    pub fn severity(&self) -> i32 {
+        if self.alerts.hot
+            || self.alerts.low_disk
+            || self.alerts.memory
+            || self
+                .memory
+                .is_some_and(|m| m.pressure == Pressure::Critical)
+        {
+            2
+        } else if self
+            .memory
+            .is_some_and(|m| m.pressure == Pressure::Elevated)
+        {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Sampler {
+    cpu: native::Cpu,
+    links: native::Network,
+    disk: Option<Capacity>,
+    last_disk: Option<Instant>,
+    last: Option<Instant>,
+}
+impl Sampler {
+    pub fn reset(&mut self) {
+        self.cpu.reset();
+        self.links = Default::default();
+        self.last = None;
+    }
+    pub fn read(&mut self, now: Instant, interval: u64, network: bool, addresses: bool) -> Summary {
+        if self
+            .last
+            .is_some_and(|t| now.duration_since(t) > Duration::from_millis(interval * 1700))
+        {
+            self.reset();
+        }
+        self.last = Some(now);
+        let (cpu, peak, temperature) = self.cpu.sample();
+        let memory = native::memory();
+        if self
+            .last_disk
+            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
+        {
+            self.disk = storage::capacity();
+            self.last_disk = Some(now);
+        }
+        Summary {
+            sampled_at: crate::memo::now() / 1000,
+            cpu,
+            peak,
+            temperature,
+            memory,
+            storage: self.disk,
+            network: if network {
+                native::network(&mut self.links, now)
+            } else {
+                Vec::new()
+            },
+            addresses: if addresses {
+                Addresses::read()
+            } else {
+                Addresses::default()
+            },
+            alerts: Flags {
+                hot: temperature.is_some_and(|t| t > 88.),
+                memory: memory.is_some_and(|m| m.percent() > 90.),
+                low_disk: self.disk.is_some_and(|d| d.free_percent < 10.),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_and_overlay_addresses_are_separate() {
+        let mut ips = Addresses::default();
+        ips.consider("lo", Ipv4Addr::LOCALHOST);
+        ips.consider("en0", Ipv4Addr::new(10, 0, 0, 1));
+        assert_eq!(ips.lan_ip, Some(Ipv4Addr::new(10, 0, 0, 1)));
+        for b in [63, 128] {
+            ips.consider("other", Ipv4Addr::new(100, b, 0, 1));
+        }
+        assert!(ips.tailscale.is_none());
+        for b in [64, 127] {
+            let ip = Ipv4Addr::new(100, b, 0, 1);
+            ips.consider("other", ip);
+            ips.consider("utun2", Ipv4Addr::new(10, 0, 1, 1));
+            assert_eq!(ips.tailscale, Some(ip));
+        }
+    }
+    #[test]
+    fn pause_and_suspend_restart_cpu_and_link_baselines() {
+        let mut s = Sampler::default();
+        let t = now();
+        s.read(t, 1, true, false);
+        for secs in [10, 11] {
+            let m = s.read(t + Duration::from_secs(secs), 1, true, false);
+            assert!(m.cpu.is_none());
+            assert!(m.network.iter().all(|r| r.up == 0. && r.down == 0.));
+            s.reset();
+        }
+    }
+}

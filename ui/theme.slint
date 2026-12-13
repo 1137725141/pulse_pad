@@ -32,6 +32,12 @@ export global Theme {
     out property <length> gap: 6px;
 }
 
+export struct HealthRow { name: string, level: int, text: string }
+export component Dot inherits Rectangle {
+    in property <int> level;
+    width: 6px; height: 6px; border-radius: 3px;
+    background: level < 0 ? Theme.muted : level == 0 ? Theme.storage : level == 1 ? Theme.amber : Theme.red;
+}
 export struct CardSlot { key: string, index: int, shown: bool }
 export struct CardData {
     title: string, badge: string,

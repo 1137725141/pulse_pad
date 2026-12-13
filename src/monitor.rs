@@ -1,4 +1,9 @@
-use crate::collectors::{memory::GIB, native, network, storage, Detail};
+use crate::collectors::{
+    memory::GIB,
+    native, network,
+    summary::{Addresses, Summary},
+    Detail,
+};
 use crate::config::Config;
 use crate::renderer::{
     gauge, raster_scale,
@@ -10,9 +15,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub struct Monitor {
-    cpu: native::Cpu,
-    net: native::Network,
-    last_disk: Option<Instant>,
+    last: Option<Instant>,
+    pub memory_line: String,
+    pub severity: i32,
+    pub addresses: Addresses,
     history: [History; 2],
     plots: [Plot; 3],
     interfaces: InterfaceTraces,
@@ -39,12 +45,26 @@ impl InterfaceTraces {
                 Some(history) => history,
                 None => self.history.entry(r.name.clone()).or_default(),
             };
-            history[0].push(now, r.up);
-            history[1].push(now, r.down);
+            for (h, value) in history.iter_mut().zip([r.up, r.down]) {
+                if r.baseline {
+                    h.interrupt();
+                    h.prune(now);
+                } else {
+                    h.push(now, value);
+                }
+            }
         }
         if self.history.len() > rates.len() {
-            self.history
-                .retain(|name, _| rates.iter().any(|r| r.name == *name));
+            self.history.retain(|name, series| {
+                if rates.iter().any(|r| r.name == *name) {
+                    return true;
+                }
+                for h in series.iter_mut() {
+                    h.interrupt();
+                    h.prune(now);
+                }
+                !series[0].is_empty()
+            });
         }
         // Rates are sorted by combined throughput. Explicit selection and link
         // loss take effect immediately; short bursts on another link do not.
@@ -139,12 +159,13 @@ impl Monitor {
                 ..Default::default()
             }),
             charts: Default::default(),
-            cpu: Default::default(),
-            net: Default::default(),
+            severity: 0,
+            memory_line: Default::default(),
+            addresses: Default::default(),
             rates: Vec::new(),
             history: Default::default(),
             plots: Default::default(),
-            last_disk: None,
+            last: None,
             interfaces: Default::default(),
             disk_percent: 0,
             drawn_gauge: None,
@@ -152,16 +173,39 @@ impl Monitor {
     }
 
     pub fn pause(&mut self) {
-        self.cpu.reset();
-        self.net = Default::default();
-        self.history = Default::default();
-        self.interfaces = Default::default();
+        self.last = None;
+        self.interfaces.challenger = None;
+        for history in self
+            .history
+            .iter_mut()
+            .chain(self.interfaces.history.values_mut().flatten())
+        {
+            history.interrupt();
+        }
     }
 
-    pub fn tick(&mut self, ui: &App, cfg: &Config, now: Instant) {
-        self.sample(ui, cfg, now, true);
-    }
-    pub fn sample(&mut self, ui: &App, cfg: &Config, now: Instant, render: bool) {
+    pub fn apply(
+        &mut self,
+        ui: &App,
+        cfg: &Config,
+        now: Instant,
+        render: bool,
+        summary: Summary,
+        interval: u64,
+    ) {
+        self.severity = summary.severity();
+        if render {
+            if self
+                .last
+                .is_some_and(|t| now.duration_since(t) > Duration::from_millis(interval * 1700))
+            {
+                self.pause();
+            }
+            self.last = Some(now);
+            for h in &mut self.history {
+                h.prune(now);
+            }
+        }
         let scale = raster_scale(ui.window().scale_factor());
         let show = |name: &str| {
             (name != "network" && (cfg.alerts_enabled || ui.get_mini()))
@@ -171,7 +215,7 @@ impl Monitor {
         if show("cpu") {
             let c = &mut self.cards[0];
             let values = &mut self.values[0];
-            let (total, peak, temp) = self.cpu.sample();
+            let (total, peak, temp) = (summary.cpu, summary.peak, summary.temperature);
             self.alerts.0 = temp;
             let heat = temp.unwrap_or(0.);
             c.accent = warning(
@@ -190,20 +234,20 @@ impl Monitor {
                 .unwrap_or_else(|| "--".into());
             c.badge = temp.map(|t| format!("{t:.0}")).unwrap_or_default().into();
             values.secondary = peak.into();
-            if let Some(p) = total.filter(|_| render) {
-                self.history[0].push(now, p);
-                self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent, scale);
-            } else {
-                if render {
-                    self.charts[0] = Default::default();
+            if render {
+                if let Some(p) = total {
+                    self.history[0].push(now, p);
+                } else {
+                    self.history[0].interrupt();
                 }
+                self.plots[0].percent(&self.history[0], &mut self.charts[0], now, c.accent, scale);
             }
         }
         if show("memory") {
             let c = &mut self.cards[1];
             let values = &mut self.values[1];
             self.alerts.1 = None;
-            if let Some(m) = native::memory() {
+            if let Some(m) = summary.memory {
                 self.alerts.1 = Some(m.percent());
                 values.primary = format!(
                     "{:.1} / {:.1} GiB",
@@ -212,7 +256,8 @@ impl Monitor {
                 )
                 .into();
                 values.secondary = format!("{:.0}%", m.percent()).into();
-                c.badge = if m.warn() { "SWAP" } else { "" }.into();
+                c.badge = m.pressure.badge().into();
+                self.memory_line = m.summary();
                 if render {
                     self.history[1].push(now, m.percent());
                     self.plots[1].percent(
@@ -227,18 +272,24 @@ impl Monitor {
                 values.primary = "--".into();
                 values.secondary = Default::default();
                 c.badge = Default::default();
+                self.memory_line = "Swap 不可用".into();
+                self.history[1].interrupt();
+                if render {
+                    self.plots[1].percent(
+                        &self.history[1],
+                        &mut self.charts[1],
+                        now,
+                        c.accent,
+                        scale,
+                    );
+                }
             }
         }
-        if show("storage")
-            && self
-                .last_disk
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
-        {
-            self.last_disk = Some(now);
+        if show("storage") {
             let c = &mut self.cards[2];
             let values = &mut self.values[2];
             self.alerts.2 = None;
-            let used = if let Some(s) = storage::capacity() {
+            let used = if let Some(s) = summary.storage {
                 self.alerts.2 = Some(s.free_percent);
                 values.primary = format!("{:.1} GiB", s.available / GIB).into();
                 let percent = s.used_percent.round() as u8;
@@ -268,7 +319,8 @@ impl Monitor {
             }
         }
         if render && show("network") {
-            self.rates = native::network(&mut self.net, now);
+            self.addresses = summary.addresses;
+            self.rates = summary.network;
             self.interfaces.update(&self.rates, &cfg.network, now);
             let picked = self
                 .rates
@@ -300,14 +352,11 @@ impl Monitor {
                 values.secondary = "↓ --".into();
                 self.charts[3] = Default::default();
             }
-        } else if !self.interfaces.history.is_empty() {
-            self.interfaces = Default::default();
-            self.net = Default::default();
         }
     }
 
     pub fn discover_interfaces(&mut self) {
-        self.rates = native::network(&mut self.net, Instant::now());
+        self.rates = native::network(&mut Default::default(), Instant::now());
     }
 
     pub fn interfaces(&self, cfg: &Config) -> Vec<InterfaceRow> {
@@ -325,12 +374,24 @@ impl Monitor {
     }
 
     pub fn network_rows(&self) -> Vec<DetailRow> {
+        let mut rows = Vec::new();
+        for (label, addr) in [
+            ("LAN", self.addresses.lan_ip),
+            ("Tailscale", self.addresses.tailscale),
+        ] {
+            if let Some(ip) = addr {
+                rows.push(DetailRow {
+                    label: label.into(),
+                    value: ip.to_string().into(),
+                });
+            }
+        }
         let Some(rate) = self
             .rates
             .iter()
             .find(|r| Some(&r.name) == self.interfaces.active.as_ref())
         else {
-            return Vec::new();
+            return rows;
         };
         let volume = |bytes: u64| {
             if bytes as f64 >= GIB {
@@ -339,17 +400,19 @@ impl Monitor {
                 format!("{:.2} MiB", bytes as f64 / 1_048_576.)
             }
         };
-        [
-            ("接口", rate.name.clone()),
-            ("累计上传", volume(rate.sent)),
-            ("累计下载", volume(rate.received)),
-        ]
-        .into_iter()
-        .map(|(key, value)| DetailRow {
-            label: key.into(),
-            value: value.into(),
-        })
-        .collect()
+        rows.extend(
+            [
+                ("接口", rate.name.clone()),
+                ("累计上传", volume(rate.sent)),
+                ("累计下载", volume(rate.received)),
+            ]
+            .into_iter()
+            .map(|(key, value)| DetailRow {
+                label: key.into(),
+                value: value.into(),
+            }),
+        );
+        rows
     }
 }
 
@@ -402,6 +465,8 @@ mod tests {
         sample(&mut state, &config, t + Duration::from_secs(12), 100., 2.);
         assert_eq!(state.active.as_deref(), Some("tun0"));
         state.update(&[], &config, t + Duration::from_secs(13));
+        assert!(state.active.is_none() && !state.history.is_empty());
+        state.update(&[], &config, t + Duration::from_secs(73));
         assert!(state.active.is_none() && state.history.is_empty());
     }
 
@@ -424,9 +489,9 @@ mod tests {
             let traces = &state.history[name];
             assert_eq!(
                 traces[0].samples(),
-                (5..65).map(|i| base + f64::from(i)).collect::<Vec<_>>()
+                (4..65).map(|i| base + f64::from(i)).collect::<Vec<_>>()
             );
-            assert_eq!(traces[1].samples(), vec![0.; 60]);
+            assert_eq!(traces[1].samples(), vec![0.; 61]);
         }
     }
 }

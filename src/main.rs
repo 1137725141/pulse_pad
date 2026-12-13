@@ -1,13 +1,17 @@
+mod agent;
 mod collectors;
 mod config;
 mod desktop;
 mod desktop_session;
 mod desktop_state;
+mod focus;
 mod memo;
 mod memo_page;
 mod monitor;
 mod platform;
+mod probes;
 mod process_control;
+mod remote;
 mod renderer;
 mod repository;
 mod singleton;
@@ -35,6 +39,13 @@ enum UpdateReply {
 type UpdateResult = (String, Result<UpdateReply, String>);
 
 struct Session {
+    sampler: RefCell<collectors::summary::Sampler>,
+    selected: Cell<usize>,
+    hosts: RefCell<Vec<remote::Host>>,
+    host_rows: Rc<VecModel<HealthRow>>,
+    probes: RefCell<probes::Checks>,
+    focus: RefCell<focus::Focus>,
+    focus_clock: Timer,
     instance: RefCell<Option<singleton::Instance>>,
     desktop: RefCell<Option<desktop::Desktop>>,
     desktop_clock: Timer,
@@ -104,6 +115,18 @@ impl Session {
         })?;
         let (update_tx, update_rx) = std::sync::mpsc::channel();
         Ok(Rc::new(Self {
+            sampler: Default::default(),
+            selected: Cell::new(0),
+            host_rows: Default::default(),
+            hosts: RefCell::new(
+                cfg.remote_hosts
+                    .iter()
+                    .map(|_| remote::Host::default())
+                    .collect(),
+            ),
+            probes: Default::default(),
+            focus: RefCell::new(focus::Focus::new(cfg.focus_minutes)),
+            focus_clock: Timer::default(),
             instance: Default::default(),
             desktop: Default::default(),
             desktop_clock: Timer::default(),
@@ -149,7 +172,16 @@ impl Session {
 
     fn render_cards(&self, ui: &App) {
         let cfg = self.cfg.borrow();
-        let monitor = self.monitor.borrow();
+        let local = self.monitor.borrow();
+        let hosts = self.hosts.borrow();
+        let monitor = if self.selected.get() == 0 || ui.get_settings() {
+            &*local
+        } else {
+            hosts[self.selected.get() - 1].monitor.as_ref().unwrap()
+        };
+        if ui.get_memory_line().as_str() != monitor.memory_line {
+            ui.set_memory_line(monitor.memory_line.as_str().into());
+        }
         // Slot geometry depends only on card identity/order. Image updates can
         // invalidate the small plot without invalidating the card layout.
         for (i, reading) in monitor.cards.iter().enumerate() {
@@ -248,6 +280,7 @@ impl Session {
         ui.set_detail_pids(model(Vec::new()));
         self.cancel(ui);
         self.cpu_cache.take();
+        ui.set_health(model(Vec::new()));
         ui.set_drawer_key("".into());
         self.update_rows(Vec::new());
         ui.set_detail_status("".into());
@@ -257,6 +290,10 @@ impl Session {
         if !self.paused.replace(true) {
             self.cancel(ui);
             self.monitor.borrow_mut().pause();
+            if let Some(i) = self.selected.get().checked_sub(1) {
+                let mut hosts = self.hosts.borrow_mut();
+                hosts[i].pause();
+            }
         }
     }
 
@@ -267,6 +304,10 @@ impl Session {
         let Some(kind) = monitor::detail(ui.get_drawer_key().as_str()) else {
             return;
         };
+        if self.selected.get() != 0 {
+            self.poll_hosts(ui, true, false);
+            return;
+        }
         if kind == Detail::Storage {
             if let Some(cache) = self.disk_cache.borrow().as_ref() {
                 if ui.get_detail_labels().row_count() == 0 {
@@ -340,23 +381,54 @@ impl Session {
             && !ui.get_pad()
             && !ui.get_settings()
             && !ui.get_mini();
+        let now = collectors::summary::now();
+        let resumed = render && self.paused.replace(false);
         if !render {
             self.pause(ui);
-            self.monitor
-                .borrow_mut()
-                .sample(ui, &self.cfg.borrow(), Instant::now(), false);
-            self.check_alerts(ui);
+        }
+        if resumed {
+            self.sampler.borrow_mut().reset();
+        }
+        let active = render && self.selected.get() == 0;
+        let network = active && ui.get_drawer_key() == "network";
+        {
+            let cfg = self.cfg.borrow();
+            if render || cfg.alerts_enabled || ui.get_mini() {
+                let links = active && !cfg.hidden.iter().any(|key| key == "network");
+                let summary =
+                    self.sampler
+                        .borrow_mut()
+                        .read(now, cfg.refresh_seconds, links, network);
+                self.monitor.borrow_mut().apply(
+                    ui,
+                    &cfg,
+                    now,
+                    active,
+                    summary,
+                    cfg.refresh_seconds,
+                );
+                self.check_alerts(ui);
+            }
+        }
+        if !render {
             if ui.get_settings() {
                 self.monitor.borrow_mut().discover_interfaces();
                 self.render_cards(ui);
             }
             return;
         }
-        let resumed = self.paused.replace(false);
-        self.monitor
-            .borrow_mut()
-            .tick(ui, &self.cfg.borrow(), Instant::now());
-        self.check_alerts(ui);
+        self.poll_hosts(ui, resumed, false);
+        if !active {
+            if resumed {
+                self.render_cards(ui);
+            }
+            return;
+        }
+        if network {
+            self.probes
+                .borrow_mut()
+                .poll(ui, &self.cfg.borrow().probes, true);
+        }
         // Publish summary and process rows together when the worker completes.
         // A slow or busy worker must not stall subsequent summary samples.
         let drawer = ui.get_drawer_key();
@@ -401,6 +473,14 @@ impl Session {
                 self.clock.restart();
             }
             if key == "network" {
+                if self.selected.get() == 0 {
+                    self.monitor.borrow_mut().addresses = collectors::summary::Addresses::read();
+                    self.probes
+                        .borrow_mut()
+                        .poll(ui, &self.cfg.borrow().probes, true);
+                } else {
+                    self.poll_hosts(ui, true, false);
+                }
                 self.render_cards(ui);
             } else {
                 self.request(ui);
@@ -566,6 +646,13 @@ impl Session {
         self.publish_pids(ui);
         self.cfg.borrow_mut().group_processes_by_app = grouped;
         self.save_config(ui);
+        if self.selected.get() != 0 {
+            self.cancel(ui);
+            self.update_rows(Vec::new());
+            ui.set_detail_status("正在采样…".into());
+            self.request(ui);
+            return;
+        }
         match ui.get_drawer_key().as_str() {
             "cpu" => {
                 if let Some((apps, individual)) = self.cpu_cache.borrow().as_ref() {
@@ -704,6 +791,12 @@ impl Session {
                 s.save_config(&w);
             }
         });
+        bind!(on_focus_action, |s, w, action| {
+            s.focus_action(&w, action.as_str());
+        });
+        bind!(on_select_host, |s, w, idx| {
+            s.select_host(&w, idx);
+        });
         bind!(on_desktop_action, |s, w, action| {
             s.desktop_action(&w, action.as_str());
         });
@@ -785,6 +878,13 @@ impl Session {
         });
         bind!(on_refresh, |s, w| {
             if w.get_drawer_key().as_str() == "storage" && !s.busy.get() {
+                if s.selected.get() != 0 {
+                    s.cancel(&w);
+                    w.set_loading(true);
+                    w.set_detail_status("正在统计根目录…".into());
+                    s.poll_hosts(&w, true, true);
+                    return;
+                }
                 s.disk_cache.replace(None);
                 s.update_rows(Vec::new());
                 s.request(&w);
@@ -792,6 +892,12 @@ impl Session {
         });
         bind!(on_worker_ready, |s, w| {
             s.deliver(&w);
+            s.deliver_hosts(&w);
+            if !s.paused.get() && s.selected.get() == 0 && w.get_drawer_key() == "network" {
+                s.probes
+                    .borrow_mut()
+                    .poll(&w, &s.cfg.borrow().probes, false);
+            }
         });
         bind!(on_toggle, |s, w, key| {
             s.cfg.borrow_mut().toggle(key.as_str());
@@ -1019,7 +1125,9 @@ impl Session {
 
 fn load(dir: &Path) -> io::Result<(Config, Memo)> {
     let mut cfg: Config = config::read(&dir.join("config.toml"), |s| {
-        toml::from_str(s).map_err(config::invalid)
+        toml::from_str(s).map_err(|e: toml::de::Error| {
+            config::invalid(format!("invalid config.toml at {:?}", e.span()))
+        })
     })?;
     cfg.normalize();
     let memo = Memo::load(&dir.join("memos.json"))?;
@@ -1068,7 +1176,9 @@ fn initialize(
     let s = Session::new(ui, dir, autostart_file, cfg, memo)?;
     ui.set_autostart(s.autostart_file.is_file());
     s.connect(ui);
+    s.focus_action(ui, "init");
     ui.set_readings(s.readings.clone().into());
+    ui.set_hosts(s.host_rows.clone().into());
     ui.set_values(s.values.clone().into());
     ui.set_charts(s.charts.clone().into());
     ui.set_cards(s.cards.clone().into());
@@ -1091,6 +1201,9 @@ mod memory_metric;
 mod measure_macos;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--agent")) {
+        return Ok(agent::run()?);
+    }
     // A verified update must initialize its native software window before the
     // running instance commits to the handoff. Never touch user data here.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--update-check")) {

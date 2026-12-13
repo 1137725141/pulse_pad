@@ -1,16 +1,25 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
-import { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
+import { Theme, HealthRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
+import { Action, Dot } from "theme.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
+export { Theme, HealthRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
 
 export component App inherits Window {
+    in property <[HealthRow]> hosts;
+    in property <int> active-host;
+    callback select-host(int);
+    in property <[HealthRow]> health;
+    in property <string> memory-line;
+    in property <string> focus-label;
+    in property <bool> focusing;
+    callback focus-action(string);
     in property <bool> mini;
     in property <string> mini-text;
     in property <bool> alert-pulse;
@@ -82,16 +91,18 @@ export component App inherits Window {
     property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
     in property <bool> animate-drawer: true;
     property <length> cpu-target: root.drawer-key == "cpu" ? root.ranked-height : 0px;
-    property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height : 0px;
+    property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height + 18px : 0px;
     property <length> animated-cpu: root.cpu-target;
     property <length> animated-memory: root.memory-target;
     animate animated-cpu, animated-memory { duration: 130ms; easing: ease-out; }
     property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
     property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
+    property <length> host-height: root.hosts.length > 0 ? 34px : 0px;
+    property <length> network-height: max(Theme.drawer-height, 32px + 18px * (root.detail-labels.length + root.health.length));
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
-        + root.cpu-drawer + root.memory-drawer
-        + (root.drawer-key == "storage" || root.drawer-key == "network" ? Theme.drawer-height : 0px);
+        + root.host-height + root.cpu-drawer + root.memory-drawer
+        + (root.drawer-key == "storage" ? Theme.drawer-height : root.drawer-key == "network" ? root.network-height : 0px);
     out property <length> frame-height: root.mini ? 36px : 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
@@ -102,7 +113,7 @@ export component App inherits Window {
     background: transparent; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
     public pure function drag-at(px: float, py: float) -> bool {
-        return root.mini ? py >= 0 && py < 36 : toolbar.drag-at(px * 1px, py * 1px);
+        return root.mini ? px < 228 && py >= 0 && py < 36 : toolbar.drag-at(px * 1px, py * 1px);
     }
     forward-focus: keys;
     keys := FocusScope {
@@ -131,8 +142,22 @@ export component App inherits Window {
             Rectangle { border-radius: 14px; border-width: 1px; border-color: root.alert-pulse ? Theme.amber : Theme.frame;
                 animate border-color { duration: 500ms; easing: ease-in-out; } }
         }
-        if root.mini: Text {x: 12px; width: parent.width - 24px; height: 36px; text: root.mini-text;
-            color: Theme.text; font-family: Theme.numbers; font-size: 13px; vertical-alignment: center; horizontal-alignment: center;}
+        if root.mini: Rectangle {
+            Text { x: 8px; y: 0px; width: 217px; height: 36px; text: root.mini-text;
+                color: Theme.text; font-family: Theme.numbers; font-size: 12px;
+                vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
+            Rectangle { x: 228px; y: 5px; width: 85px; height: 26px; border-radius: 10px; background: Theme.field;
+                Action { x: 0px; width: 51px; height: parent.height; label: root.focus-label;
+                    selected: root.focusing; ink: Theme.text; type-size: 12px; family: Theme.numbers;
+                    triggered => {root.focus-action("toggle");} }
+                Rectangle { x: 51px; y: 6px; width: 1px; height: 14px; background: Theme.edge; }
+                Action { x: 52px; width: 33px; height: parent.height;
+                    property <bool> idle: root.focus-label == "25m" || root.focus-label == "45m";
+                    label: self.idle ? (root.focus-label == "25m" ? "45m" : "25m") : "复位";
+                    family: self.idle ? Theme.numbers : Theme.notes-font; type-size: 10px; ink: Theme.label;
+                    triggered => {root.focus-action(self.idle ? "preset" : "reset");} }
+            }
+        }
         if root.feedback != "" && !root.mini: Text {x: 110px; y: 8px; width: 110px; height: 22px; text: root.feedback;
             overflow: elide; color: Theme.amber; font-size: 11px; vertical-alignment: center;}
         toolbar := TopBar { visible: !root.mini;
@@ -145,8 +170,25 @@ export component App inherits Window {
             x: 112px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
             vertical-alignment: center;
         }
+        if root.hosts.length > 0 && !root.mini && !root.pad && !root.settings: Flickable {
+            x: 10px; y: 42px; width: 300px; height: 28px;
+            viewport-width: max(300px, root.hosts.length * 100px); viewport-height: self.height;
+            for host[i] in root.hosts: Rectangle {
+                property <length> pitch: root.hosts.length == 2 ? 150px : 100px;
+                x: i * self.pitch; y: 0px; width: self.pitch - 2px; height: 28px;
+                border-radius: 8px; background: touch.pressed ? Theme.edge : root.active-host == i ? Theme.hover : touch.has-hover ? Theme.card : Theme.field;
+                Dot { x: 7px; y: 11px; level: host.level; }
+                Text { x: 18px; y: host.text == "" ? 0px : 1px; width: parent.width - 22px;
+                    height: host.text == "" ? 28px : 14px; vertical-alignment: center; overflow: elide;
+                    font-size: 11px; font-family: Theme.label-font(host.name); text: host.name; color: root.active-host == i ? Theme.cpu : Theme.text; }
+                Text { x: 18px; y: 14px; width: parent.width - 22px; height: 13px; text: host.text;
+                    font-size: 10px; color: Theme.label; overflow: elide; font-family: Theme.notes-font; }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { root.select-host(i); } }
+            }
+        }
         if !root.mini && !root.pad && !root.settings: MonitorPage {
-            x: 10px; y: 42px; width: parent.width - 20px; height: parent.height - 52px;
+            x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
+            network-height: root.network-height; memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
             cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values;
             detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
             grouped: root.grouped; grouping(g) => {root.grouping(g);}

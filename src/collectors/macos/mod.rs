@@ -100,11 +100,15 @@ pub fn memory() -> Option<Memory> {
     let pages = u64::from(v.internal_page_count.saturating_sub(v.purgeable_count))
         + u64::from(v.wire_count)
         + u64::from(v.compressor_page_count);
-    let swap_used = unsafe { sysctl::<libc::xsw_usage>(c"vm.swapusage") }.map_or(0, |s| s.xsu_used);
+    let swap = unsafe { sysctl::<libc::xsw_usage>(c"vm.swapusage") };
+    let level = unsafe { sysctl::<u32>(c"kern.memorystatus_vm_pressure_level") };
     Some(Memory {
         total,
         used: (pages * page as u64).min(total),
-        swap_used,
+        swap_used: swap.as_ref().map_or(0, |s| s.xsu_used),
+        swap_total: swap.map(|s| s.xsu_total),
+        psi: None,
+        pressure: super::memory::Pressure::darwin(level),
     })
 }
 

@@ -1,7 +1,11 @@
-import { Theme, CardSlot, CardData, CardValues } from "../theme.slint";
+import { Theme, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 
 export component MonitorPage inherits VerticalLayout {
+    in property <length> network-height;
+    in property <[HealthRow]> health;
+    in property <string> memory-line;
+    in property <bool> remote;
     in property <[CardSlot]> cards;
     in property <[CardData]> readings;
     in property <[CardValues]> values;
@@ -22,11 +26,12 @@ export component MonitorPage inherits VerticalLayout {
     callback refresh();
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
+        memory-line: root.memory-line; health: root.health; remote: root.remote;
         detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
         grouped: root.grouped; grouping(g) => {root.grouping(g);}
         slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
         drawer-height: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
-            self.expanded ? Theme.drawer-height : 0px;
+            self.expanded ? (card.key == "network" ? root.network-height : Theme.drawer-height) : 0px;
         detail-labels: root.detail-labels; detail-values: root.detail-values;
         detail-status: root.detail-status; loading: root.loading;
         activate => { root.activate(card.key); }

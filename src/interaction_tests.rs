@@ -220,8 +220,12 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
         assert!(d.ui.get_readings().row_data(0).unwrap().badge.is_empty());
     }
     d.ui.invoke_activate("network".into());
-    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), loopback);
-    assert_eq!(d.ui.get_detail_labels().row_data(2).unwrap(), "累计下载");
+    let offset = d.ui.get_detail_values().row_count() - 3;
+    assert_eq!(d.ui.get_detail_values().row_data(offset).unwrap(), loopback);
+    assert_eq!(
+        d.ui.get_detail_labels().row_data(offset + 2).unwrap(),
+        "累计下载"
+    );
     d.ui.invoke_opacity_change(0.50);
     d.ui.invoke_close_app();
     assert_eq!(d.config().window_opacity, 0.50);
@@ -382,12 +386,15 @@ fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
             );
             d.advance(1);
             d.advance(150);
-            assert_eq!(height(), 310 + 30 + 19 * count);
+            assert_eq!(
+                height(),
+                310 + 30 + 19 * count + if key == "memory" { 18 } else { 0 }
+            );
         }
         d.ui.invoke_activate(key.into());
         d.advance(1);
         d.advance(60);
-        assert!((311..530).contains(&height()));
+        assert!((311..if key == "memory" { 548 } else { 530 }).contains(&height()));
         d.advance(100);
         assert_eq!(height(), 310);
     }
@@ -612,4 +619,59 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
     assert_eq!(d.ui.get_confirm_pid(), 0);
     d.ui.invoke_activate("cpu".into());
     assert_eq!(d.ui.get_detail_pids().row_count(), 0);
+}
+
+#[test]
+fn mini_focus_controls_are_outside_the_drag_region() {
+    let d = Desktop::new();
+    assert_eq!(d.ui.get_hosts().row_count(), 0);
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(100);
+    assert!(!d.ui.invoke_drag_at(250., 18.));
+    assert_eq!(d.ui.get_focus_label(), "25m");
+    d.click(294., 18.);
+    assert_eq!(d.config().focus_minutes, 45);
+    d.click(252., 18.);
+    assert!(d.ui.get_focusing() && d.session.focus_clock.running());
+    d.click(252., 18.);
+    assert!(!d.ui.get_focusing() && !d.session.focus_clock.running());
+    d.click(294., 18.);
+    assert_eq!(d.ui.get_focus_label(), "45m");
+}
+
+#[test]
+fn host_strip_routes_only_remote_data_and_never_publishes_process_actions() {
+    let d = Desktop::new();
+    d.session
+        .cfg
+        .borrow_mut()
+        .remote_hosts
+        .push(remote::HostConfig {
+            name: "fixture".into(),
+            url: String::new(),
+            inline_key: None,
+            token_file: None,
+            poll_interval_secs: 5,
+        });
+    d.session.hosts.borrow_mut().push(Default::default());
+    d.session.tick(&d.ui);
+    d.advance(50);
+    assert_eq!(d.ui.get_hosts().row_count(), 2);
+    d.click(222., 55.);
+    assert_eq!(d.ui.get_active_host(), 1);
+    assert_eq!(d.ui.get_frame_height(), 344.);
+    d.ui.invoke_activate("memory".into());
+    d.ui.invoke_grouping(false);
+    d.session
+        .identities
+        .borrow_mut()
+        .push(desktop_state::ProcessIdentity { pid: 42, born: 7 });
+    d.session.publish_pids(&d.ui);
+    assert_eq!(d.ui.get_detail_pids().row_count(), 0);
+    d.ui.invoke_terminate(0);
+    assert_eq!(d.ui.get_confirm_pid(), 0);
+    d.click(41., 55.);
+    assert_eq!(d.ui.get_active_host(), 0);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    assert!(d.ui.get_memory_line().starts_with("Swap "));
 }
