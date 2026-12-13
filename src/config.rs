@@ -67,9 +67,14 @@ impl Network {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub focus_minutes: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remote_hosts: Vec<crate::remote::HostConfig>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub probes: Vec<crate::probes::Probe>,
     pub close_to_tray: bool,
     pub alerts_enabled: bool,
     pub window_position: Option<[i32; 2]>,
@@ -90,6 +95,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            focus_minutes: 25,
+            remote_hosts: Vec::new(),
+            probes: Vec::new(),
             close_to_tray: false,
             alerts_enabled: true,
             window_position: None,
@@ -120,6 +128,9 @@ impl Config {
         };
         if self.ui_scale_percent != 85 {
             self.ui_scale_percent = 100;
+        }
+        if self.focus_minutes != 45 {
+            self.focus_minutes = 25;
         }
         self.refresh_seconds = self.refresh_seconds.clamp(1, 3);
         let selected = self.network.selected.take();

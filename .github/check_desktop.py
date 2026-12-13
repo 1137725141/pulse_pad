@@ -120,7 +120,7 @@ def verify(binary, temp):
 
     def tenth_row(card_center, grouped=True):
         # Sample both text columns in row ten, below the segmented control.
-        y = card_center - 30 + 60 + 23 + 9 * 19
+        y = card_center - 30 + 60 + 23 + 9 * 19 + (18 if card_center == 138 else 0)
         pixel = capture(win)
         return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
                    for x, width in [(21, 165), (233, 64) if grouped else (185, 76)])
@@ -170,6 +170,11 @@ def verify(binary, temp):
         assert subprocess.run([binary], env=env, timeout=5).returncode == 0
         win = window(app)
         output("xdotool", "mousemove", "--window", win, 180, 19, "click", "--repeat", 2, "--delay", 150, "1")
+        height(36)
+        click(294, 18)
+        setting("focus_minutes", "45")
+        click(252, 18)
+        click(294, 18)
         height(36)
         output("xdotool", "mousemove", "--window", win, 180, 18, "click", "--repeat", 2, "--delay", 150, "1")
         height(310)
@@ -264,13 +269,13 @@ def verify(binary, temp):
         print("Native drag, pin, settings and live opacity passed.", flush=True)
         for y in (72, 138, 204, 270):
             click(297, y - 17)
-            height(530 if y in (72, 138) else 432)
+            height({72: 530, 138: 548}.get(y, 432))
             observe(2.3)
             if y in (72, 138):
                 assert tenth_row(y), "tenth application name or value is missing"
                 click(278, y + 40)
                 setting("group_processes_by_app", "false")
-                height(530)
+                height(530 if y == 72 else 548)
                 wait_for(lambda: tenth_row(y, False), "tenth process name or value is missing")
                 click(233, y + 40)
                 setting("group_processes_by_app", "true")
@@ -341,7 +346,7 @@ def verify(binary, temp):
 
         for drawer, center in (("CPU", 72), ("Memory", 138)):
             click(145, center)
-            height(530)
+            height(530 if drawer == "CPU" else 548)
             for grouped in (True, False):
                 click(233 if grouped else 278, center + 40)
                 setting("group_processes_by_app", str(grouped).lower())
@@ -386,6 +391,78 @@ def verify(binary, temp):
         assert read_memo()["notes"][0]["content"].endswith(" restored!")
     print(f"Peak VmRSS {peak_rss / 1e6:.2f} MB; kernel VmHWM {peak_hwm / 1e6:.2f} MB")
     assert max(peak_rss, peak_hwm) < 50_000_000
+
+
+def verify_agent(binary, temp):
+    import http.client
+    import secrets
+    import socket
+    config = temp / "agent-test"
+    config.mkdir()
+    key = secrets.token_hex(32)
+    private = config / "fixture"
+    private.write_text(key)
+    private.chmod(0o600)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        address, port = sock.getsockname()
+    endpoint = f"{address}:{port}"
+    env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="1")
+    env.pop("WAYLAND_DISPLAY", None)
+    headless = env.copy()
+    headless.pop("DISPLAY", None)
+    with process([binary, "--agent", "--listen", endpoint, "--token-file", private], env=headless) as agent:
+        def get_summary():
+            client = http.client.HTTPConnection(address, port, timeout=3)
+            try:
+                client.request("GET", "/v1/summary", headers={"Authorization": f"Bearer {key}"})
+                response = client.getresponse()
+                return response.status == 200 and json.loads(response.read())["memory"]["total"] > 0
+            except ConnectionRefusedError:
+                return False
+            finally:
+                client.close()
+        wait_for(get_summary, "headless agent did not serve a summary")
+        assert not (config / "config.toml").exists()
+        settings = config / "config.toml"
+        settings.write_text(f'''auto_check_updates = false
+[[remote_hosts]]
+name = "Fixture"
+url = "http://{endpoint}"
+token_file = "{private}"
+poll_interval_secs = 1
+''')
+        with process([binary], env=env) as app:
+            win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid", app.pid,
+                         "--name", "^PulsePad$").splitlines()[0]
+
+            def height(px):
+                wait_for(lambda: f"320x{px}" in output("xdotool", "getwindowgeometry", win),
+                         f"multi-host window did not resize to {px}")
+
+            def click(x, y):
+                output("xdotool", "mousemove", "--window", win, x, y, "click", 1)
+
+            height(344)
+            click(225, 54)
+            click(150, 172)
+            height(582)
+            click(278, 212)
+            wait_for(lambda: "group_processes_by_app = false" in settings.read_text(),
+                     "remote grouping toggle did not persist")
+            height(582)
+            agent.terminate()
+            agent.wait(timeout=5)
+            # The status dot changes to neutral gray without losing the last readings.
+            def offline():
+                pixel = capture(win)(170, 56)
+                return abs((pixel & 255) - ((pixel >> 16) & 255)) < 40
+            wait_for(offline, "offline host was not marked")
+            click(42, 54)
+            height(344)
+            click(297, 19)
+            assert app.wait(timeout=5) == 0
+        print("Headless loopback, host switch, remote Memory Top 10 and disconnect passed.")
 
 
 def verify_retina(binary, temp):
@@ -438,5 +515,6 @@ if __name__ == "__main__":
             wait_for(lambda: "window id" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "WM did not start")
             with process(["xcompmgr", "-n"]) as compositor:
                 wait_for(lambda: compositor_ready(compositor), "X11 compositor never took the selection")
+                verify_agent(binary, temp)
                 verify_retina(binary, temp)
                 verify(binary, temp)

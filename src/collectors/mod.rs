@@ -10,6 +10,7 @@ pub mod native;
 pub mod network;
 use native::Processes;
 pub mod storage;
+pub mod summary;
 
 use std::path::Path;
 use std::sync::{

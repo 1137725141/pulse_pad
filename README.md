@@ -97,7 +97,7 @@ docker0 = false
 
 不透明度滑块支持 50%–100%，默认 90%。在带合成器的 32 位 X11 窗口中，滑块调节玻璃背景。macOS 由 AppKit 裁切圆角并合成阴影，滑块控制整窗透明度，文字也随之变化。缺少合成器的 X11 环境和当前 Wayland 软件缓冲区使用深色底板。设置 `frameless = false` 可启用系统标题栏。
 
-Network filters accept exact names and trailing-star prefix patterns. Per-interface switches override the filters. In automatic mode, a challenger must exceed the current interface’s throughput by 20% for at least four continuous seconds. A disconnected interface is replaced immediately. Settings also supports choosing a device explicitly. The network drawer shows the interface name and cumulative TX/RX. Refresh choices are 1, 2 and 3 seconds. Pin defaults to on and respects an existing `pinned` preference from older configs. Each detected interface has its own TX/RX history, capped at 60 points over 60 seconds. Root capacity is sampled every ten seconds. The ring image is reused while its displayed percentage and warning color stay the same.
+Network filters accept exact names and trailing-star prefix patterns. Per-interface switches override the filters. In automatic mode, a challenger must exceed the current interface’s throughput by 20% for at least four continuous seconds. A disconnected interface is replaced immediately. Settings also supports choosing a device explicitly. The network drawer shows the interface name and cumulative TX/RX. Refresh choices are 1, 2 and 3 seconds. Pin defaults to on and respects an existing `pinned` preference from older configs. Each detected interface has its own TX/RX history, covering the most recent 60 seconds. Root capacity is sampled every ten seconds. The ring image is reused while its displayed percentage and warning color stay the same.
 
 ## 版本更新 · Updates
 
@@ -149,3 +149,80 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 剪贴板历史仅保留内存中的最近 25 条纯文本，单条上限 8 KiB，自动去重。忽略空白、图片及超长文本，退出后全部清空。点击回写剪贴板，也可转为待办或笔记。监听使用原生 NSPasteboard 或 X11 XFixes，Linux Wayland 依赖桌面的 XWayland 剪贴板桥接。无显示/剪贴板时安静降级。复制敏感内容前可退出程序，或随后清空历史。
 
 异常预警默认开启，设置中可关闭。温度持续超过 88°C、内存持续超过 90% 达 10 秒，或磁盘可用低于 10% 时触发。每类独立冷却 10 分钟，恢复阈值分别为 82°C、85% 与可用 15%。可见窗口短暂高亮边框，迷你模式或隐藏时通过原生通知提醒。macOS 没有温度读数时跳过温度预警。通知权限或 D-Bus 服务缺失时继续正常采样。
+
+## 内存、历史与专注
+
+- **内存**主卡只显示已用量和总量。Linux 用 `MemAvailable` 计算占用，读取 PSI 的 `some avg10`。近 10 秒等待占比达到 1% 时提示「压力升高」，达到 10% 时提示「压力紧绷」。没有 PSI 时按占用 95% 和 98% 保守估算。macOS 读取系统压力等级。正常或未知时隐藏徽章。展开卡片查看实际 Swap 用量、容量和可用的 PSI 读数。
+- **历史**按主机、接口保留最近 60 秒的样本。切页、隐藏窗口或休眠后，未采样时段留白，恢复时重新建立差分基线。
+- **专注**双击顶栏空白进入 Mini Pill。右侧主按钮开始或暂停计时，旁边的小按钮在空闲时切换 25 / 45 分钟并保存预设，计时中或暂停时可复位。到点后边框高亮并尝试发送原生通知。预设也可在 TOML 顶层设置 `focus_minutes = 45`。迷你条始终显示本机资源。
+
+## 网络抽屉与可选探针
+
+展开网络卡片查看 LAN 和 Tailscale IPv4。地址来自系统接口枚举，按共享地址段、`tailscale*` 和 `utun*` 推断，其他 VPN 也可能匹配。没有匹配地址时隐藏对应行。可在配置末尾追加最多四个自己管理的 TCP 服务，默认无探针。仅在本机网络抽屉可见时检查。默认间隔 20 秒，连接预算 1.5 秒。绿灯表示低于 300 ms，黄灯表示较慢，红灯表示超时或离线。成功建连仅代表端口可达。
+
+```toml
+[[probes]]
+name = "本机代理"
+address = "127.0.0.1:7890"
+interval_secs = 20
+
+[[probes]]
+name = "开发服务"
+address = "<service_host>:443"
+```
+
+## 无头采集与多主机
+
+在远端 Ubuntu 上下载对应架构的 Release，核对 `SHA256SUMS.txt`。在二进制所在目录执行下列命令。首次启动生成仅当前用户可读的随机凭据，以后复用同一文件。默认只监听回环。跨主机使用时，将监听地址改为**本机的 Tailscale 地址**，并通过访问控制限定允许连接的客户端。
+
+```bash
+chmod +x ./pulse_pad-linux-x86_64
+(umask 077 && mkdir -p ~/.config/pulse_pad && cd ~/.config/pulse_pad && { test -s agent.token || openssl rand -hex 32 > agent.token; })
+./pulse_pad-linux-x86_64 --agent --listen 127.0.0.1:19190 --token-file ~/.config/pulse_pad/agent.token
+```
+
+也可由服务管理器提供环境变量 `PULSE_PAD_AGENT_TOKEN`。文件优先，凭据缺失或为空时拒绝启动。服务直接提供 HTTP，**只在回环或可信加密隧道内使用，不要暴露到公网**。不要把凭据放进 URL、启动参数、日志或仓库。运行时无需图形会话，服务不启动托盘、剪贴板或自动更新。
+
+### 可选的 systemd 用户服务
+
+将二进制放到 `~/.local/bin/pulse_pad-linux-x86_64`，保留上面生成的凭据。将以下内容放入 `~/.config/systemd/user/pulse-pad-agent.service`。根据部署环境修改监听地址。
+
+```ini
+[Unit]
+Description=PulsePad read-only monitor
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/pulse_pad-linux-x86_64 --agent --listen 127.0.0.1:19190 --token-file %h/.config/pulse_pad/agent.token
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+退出前台实例后执行 `systemctl --user daemon-reload && systemctl --user enable --now pulse-pad-agent.service`。无登录会话时需确保用户服务管理器仍在运行。
+
+### 桌面端
+
+将凭据通过安全渠道复制到客户端私有文件并设置权限 `0600`。退出桌面客户端，将以下内容追加到 `config.toml`，用实际地址和客户端文件的绝对路径替换占位符，然后重新启动。每台主机对应一个表。也支持 `token` 字段，但它会以明文保存在配置中，建议使用 `token_file`。
+
+```toml
+[[remote_hosts]]
+name = "开发机"
+url = "http://<tailscale_address>:19190"
+token_file = "<absolute_path_to_private_file>"
+poll_interval_secs = 5
+```
+
+没有配置时不显示主机栏。配置后点击主机名称切换，主机较多时可横向拖动。圆点显示正常、告警或离线，时间表示距上次采样的时长，离线时保留最后读数。选中的远端默认每 5 秒采样，其他主机至少间隔 30 秒且只读取摘要。切页、隐藏或进入迷你模式时暂停远端轮询。仅当前远端展开的抽屉请求排行，远端不提供结束进程操作。
+
+| HTTP/1.1 GET 路径 | 内容 |
+| --- | --- |
+| `/v1/summary` | 采样 Unix 秒、资源使用量、内存压力、交换空间、网卡和告警标记 |
+| `/v1/top/cpu?grouped=true`、`/v1/top/memory?grouped=false` | 前十项名称与数值，CPU 单位为单核百分比，内存为字节 |
+| `/v1/top/storage` | 根目录前五项及字节数。扫描期间返回 202，结果缓存 5 分钟，追加 `?refresh=true` 可刷新 |
+
+所有请求使用 Bearer 鉴权，未授权返回 401。客户端直连并拒绝重定向。探针和远程轮询均不调用外部命令。

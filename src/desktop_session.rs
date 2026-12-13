@@ -36,7 +36,7 @@ impl Session {
     }
     fn toggle_visible(&self, ui: &App) {
         if Self::visible(ui) {
-            self.cancel(ui);
+            self.pause(ui);
             let _ = ui.hide();
         } else {
             let _ = ui.show();
@@ -112,7 +112,7 @@ impl Session {
             .is_some_and(|d| d.available());
         if !force && self.cfg.borrow().close_to_tray && tray {
             let _ = ui.hide();
-            self.cancel(ui);
+            self.pause(ui);
         } else {
             let _ = slint::quit_event_loop();
         }
@@ -168,7 +168,7 @@ impl Session {
         ui.set_confirm_pid(0);
     }
     pub(super) fn publish_pids(&self, ui: &App) {
-        ui.set_detail_pids(model(if ui.get_grouped() {
+        ui.set_detail_pids(model(if self.selected.get() != 0 || ui.get_grouped() {
             Vec::new()
         } else {
             self.identities
@@ -179,7 +179,10 @@ impl Session {
         }));
     }
     pub(super) fn terminate(self: &Rc<Self>, ui: &App, row: i32) {
-        if ui.get_grouped() || !matches!(ui.get_drawer_key().as_str(), "cpu" | "memory") {
+        if self.selected.get() != 0
+            || ui.get_grouped()
+            || !matches!(ui.get_drawer_key().as_str(), "cpu" | "memory")
+        {
             return;
         }
         let Some(who) = self
@@ -250,21 +253,24 @@ impl Session {
             .borrow_mut()
             .sample(temp, mem, free, Instant::now())
         {
-            if ui.get_mini() || !Self::visible(ui) {
-                if let Some(d) = self.desktop.borrow().as_ref() {
-                    d.notify(text);
-                }
+            self.remind(ui, text, false);
+        }
+    }
+    pub(super) fn remind(&self, ui: &App, text: &str, always_notify: bool) {
+        if always_notify || ui.get_mini() || !Self::visible(ui) {
+            if let Some(d) = self.desktop.borrow().as_ref() {
+                d.notify(text);
             }
-            if Self::visible(ui) {
-                ui.set_alert_pulse(true);
-                let weak = ui.as_weak();
-                self.alert_timer
-                    .start(TimerMode::SingleShot, Duration::from_secs(3), move || {
-                        if let Some(ui) = weak.upgrade() {
-                            ui.set_alert_pulse(false);
-                        }
-                    });
-            }
+        }
+        if Self::visible(ui) {
+            ui.set_alert_pulse(true);
+            let weak = ui.as_weak();
+            self.alert_timer
+                .start(TimerMode::SingleShot, Duration::from_secs(3), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_alert_pulse(false);
+                    }
+                });
         }
     }
 }

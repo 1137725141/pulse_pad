@@ -1,11 +1,12 @@
 use std::{collections::BTreeMap, time::Instant};
 
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub struct Rate {
     pub name: String,
     pub received: u64,
     pub sent: u64,
     pub down: f64,
+    pub baseline: bool,
     pub up: f64,
 }
 
@@ -32,11 +33,13 @@ impl Network {
             let mut rate = Rate {
                 name: name.into(),
                 received: rx,
+                baseline: true,
                 sent: tx,
                 ..Rate::default()
             };
             if let Some(&(old_rx, old_tx)) = self.previous.get(name) {
                 if elapsed > 0.0 {
+                    rate.baseline = false;
                     rate.down = rx.saturating_sub(old_rx) as f64 / elapsed;
                     rate.up = tx.saturating_sub(old_tx) as f64 / elapsed;
                 }

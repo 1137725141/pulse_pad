@@ -38,5 +38,9 @@ impl Cpu {
 }
 
 pub fn memory() -> Option<Memory> {
-    Memory::parse(&std::fs::read_to_string("/proc/meminfo").ok()?)
+    let m = Memory::parse(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
+    let wait = std::fs::read_to_string("/proc/pressure/memory")
+        .ok()
+        .and_then(|s| memory::psi(&s));
+    Some(m.with_psi(wait))
 }
