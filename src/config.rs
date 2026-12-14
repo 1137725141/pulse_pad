@@ -129,7 +129,7 @@ impl Config {
         if self.ui_scale_percent != 85 {
             self.ui_scale_percent = 100;
         }
-        if self.focus_minutes != 45 {
+        if !(1..=99).contains(&self.focus_minutes) {
             self.focus_minutes = 25;
         }
         self.refresh_seconds = self.refresh_seconds.clamp(1, 3);

@@ -1,5 +1,6 @@
 //! Read-only hosts. The GUI thread owns all models. Each request is bounded,
 //! carries its drawer generation, and returns only plain Rust data.
+mod configure;
 use crate::{
     agent::{credential, Rows},
     collectors::{
@@ -7,10 +8,13 @@ use crate::{
         Detail,
     },
     monitor::{self, Monitor},
-    update_row, App, HealthRow, Session,
+    update_row, App, ServerRow, Session,
 };
+use configure::endpoint;
+pub(super) use configure::LIMIT;
+pub(crate) use configure::SETUP;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -38,15 +42,7 @@ struct Client {
 }
 impl Client {
     fn new(cfg: &HostConfig) -> Option<Self> {
-        let base = cfg.url.trim_end_matches('/');
-        let uri = base.parse::<ureq::http::Uri>().ok()?;
-        if !matches!(uri.scheme_str(), Some("http" | "https"))
-            || uri.authority()?.as_str().contains('@')
-            || uri.query().is_some()
-            || uri.path() != "/"
-        {
-            return None;
-        }
+        let (base, _) = endpoint(&cfg.url).ok()?;
         let key = credential(cfg.token_file.as_deref(), cfg.inline_key.as_deref()).ok()?;
         // An agent request must never follow a redirect or inherit a proxy.
         let http = ureq::Agent::config_builder()
@@ -57,19 +53,19 @@ impl Client {
             .timeout_resolve(Some(Duration::from_millis(1500)))
             .build()
             .into();
-        Some(Self {
-            http,
-            base: base.into(),
-            key,
-        })
+        Some(Self { http, base, key })
     }
-    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, ()> {
+    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, &'static str> {
         let mut response = self
             .http
             .get(format!("{}{path}", self.base))
             .header("Authorization", format!("Bearer {}", self.key))
             .call()
-            .map_err(|_| ())?;
+            .map_err(|err| match err {
+                ureq::Error::StatusCode(401 | 403) => "令牌无效",
+                ureq::Error::Timeout(_) => "请求超时",
+                _ => "请检查采集端",
+            })?;
         match response.status().as_u16() {
             202 => Ok(None),
             200 => {
@@ -78,13 +74,20 @@ impl Client {
                     .with_config()
                     .limit(128 * 1024)
                     .read_to_vec()
-                    .map_err(|_| ())?;
-                serde_json::from_slice(&bytes).map(Some).map_err(|_| ())
+                    .map_err(|_| "响应异常")?;
+                serde_json::from_slice(&bytes)
+                    .map(Some)
+                    .map_err(|_| "响应异常")
             }
-            _ => Err(()),
+            _ => Err("响应异常"),
         }
     }
-    fn top(&self, kind: Detail, grouped: bool, refresh: bool) -> Result<Option<Rows>, ()> {
+    fn top(
+        &self,
+        kind: Detail,
+        grouped: bool,
+        refresh: bool,
+    ) -> Result<Option<Rows>, &'static str> {
         let path = match kind {
             Detail::Cpu => format!("/v1/top/cpu?grouped={grouped}"),
             Detail::Memory => format!("/v1/top/memory?grouped={grouped}"),
@@ -96,7 +99,7 @@ impl Client {
             v.len() > if kind == Detail::Storage { 5 } else { 10 }
                 || v.iter().any(|(name, _)| name.len() > 512)
         }) {
-            return Err(());
+            return Err("响应异常");
         }
         Ok(rows)
     }
@@ -104,9 +107,61 @@ impl Client {
 
 struct Reply {
     generation: u64,
+    ping: Option<u64>,
+    problem: &'static str,
     summary: Option<Summary>,
-    detail: Option<(Detail, Result<Option<Rows>, ()>)>,
+    detail: Option<(Detail, Result<Option<Rows>, &'static str>)>,
 }
+impl Reply {
+    fn read(
+        cfg: &HostConfig,
+        kind: Option<Detail>,
+        generation: u64,
+        grouped: bool,
+        refresh: bool,
+    ) -> Self {
+        let mut reply = Self {
+            generation,
+            ping: None,
+            problem: "",
+            summary: None,
+            detail: None,
+        };
+        if let Err(problem) = reply.fetch(cfg, kind, grouped, refresh) {
+            reply.problem = problem;
+        }
+        reply
+    }
+
+    fn fetch(
+        &mut self,
+        cfg: &HostConfig,
+        kind: Option<Detail>,
+        grouped: bool,
+        refresh: bool,
+    ) -> Result<(), &'static str> {
+        let (_, address) = endpoint(&cfg.url)?;
+        let ms = crate::probes::connect(&address, Instant::now(), Duration::from_millis(1500))
+            .map_err(|_| "无法连接")?;
+        self.ping = Some(ms);
+        if !cfg.metrics() {
+            return Ok(());
+        }
+        let client = Client::new(cfg).ok_or("请检查令牌")?;
+        let s = client.get::<Summary>("/v1/summary")?.ok_or("等待采样")?;
+        if s.network.len() > 256
+            || s.network
+                .iter()
+                .any(|r| r.name.len() > 128 || r.up < 0. || r.down < 0.)
+        {
+            return Err("响应异常");
+        }
+        self.summary = Some(s);
+        self.detail = kind.map(|k| (k, client.top(k, grouped, refresh)));
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Host {
     pub monitor: Option<Monitor>,
@@ -114,6 +169,9 @@ pub struct Host {
     last_seen: Option<Instant>,
     failed: Option<Instant>,
     severity: i32,
+    usage: Option<[f32; 3]>,
+    ping: Option<u64>,
+    problem: &'static str,
     pending: Option<mpsc::Receiver<Reply>>,
     refresh: bool,
 }
@@ -124,7 +182,7 @@ impl Host {
             m.pause();
         }
     }
-    fn row(&self, name: &str, t: Instant) -> HealthRow {
+    fn row(&self, cfg: &HostConfig, t: Instant) -> ServerRow {
         let age = |start: Instant| {
             let s = t.saturating_duration_since(start).as_secs();
             if s < 60 {
@@ -134,17 +192,39 @@ impl Host {
             }
         };
         let (level, text) = if let Some(failed) = self.failed {
-            (
-                -1,
-                format!("离线 {}", age(self.last_seen.unwrap_or(failed))),
-            )
+            if self.ping.is_some() {
+                // A reachable port and a failed API request are different states.
+                (
+                    1,
+                    self.last_seen
+                        .map_or_else(String::new, |at| format!("{} 前", age(at))),
+                )
+            } else {
+                (
+                    -1,
+                    format!("离线 {}", age(self.last_seen.unwrap_or(failed))),
+                )
+            }
         } else if let Some(at) = self.last_seen {
             (self.severity, format!("{} 前", age(at)))
         } else {
             (-1, "…".into())
         };
-        HealthRow {
-            name: name.into(),
+        let [cpu, memory, disk] = self.usage.unwrap_or([-1.; 3]);
+        let ping = match self.ping {
+            Some(0) => "<1 ms".into(),
+            Some(ms) => format!("{ms} ms"),
+            None => "--".into(),
+        };
+        ServerRow {
+            name: cfg.name.as_str().into(),
+            url: cfg.url.as_str().into(),
+            metrics: cfg.metrics(),
+            cpu,
+            memory,
+            disk,
+            ping: ping.into(),
+            problem: self.problem.into(),
             text: text.into(),
             level,
         }
@@ -155,6 +235,12 @@ impl Host {
             let age = (crate::memo::now() / 1000).saturating_sub(m.sampled_at);
             self.last_seen = Some(t.checked_sub(Duration::from_secs(age)).unwrap_or(t));
             self.severity = m.severity();
+            let percent = |v: Option<f64>| v.map_or(-1., |n| n.clamp(0., 100.) as f32);
+            self.usage = Some([
+                percent(m.cpu),
+                percent(m.memory.map(|v| v.percent())),
+                percent(m.storage.map(|v| v.used_percent)),
+            ]);
             self.failed = None;
         } else {
             self.failed.get_or_insert(t);
@@ -182,34 +268,15 @@ impl Host {
         let result = std::thread::Builder::new()
             .name("pulse-host".into())
             .spawn(move || {
-                let client = Client::new(&cfg);
-                let summary = client
-                    .as_ref()
-                    .and_then(|c| c.get::<Summary>("/v1/summary").ok().flatten())
-                    .filter(|s| {
-                        s.network.len() <= 256
-                            && s.network
-                                .iter()
-                                .all(|r| r.name.len() <= 128 && r.up >= 0. && r.down >= 0.)
-                    });
-                let detail = if summary.is_some() {
-                    kind.and_then(|k| Some((k, client.as_ref()?.top(k, grouped, refresh))))
-                } else {
-                    None
-                };
-                if tx
-                    .send(Reply {
-                        generation,
-                        summary,
-                        detail,
-                    })
-                    .is_ok()
-                {
+                let reply = Reply::read(&cfg, kind, generation, grouped, refresh);
+                if tx.send(reply).is_ok() {
                     let _ = weak.upgrade_in_event_loop(|w| w.invoke_worker_ready());
                 }
             });
         if result.is_err() {
             self.pending = None;
+            self.problem = "连接中断";
+            self.ping = None;
             self.record(t, None);
         }
     }
@@ -218,35 +285,30 @@ impl Host {
 impl Session {
     fn publish_hosts(&self) {
         let cfg = self.cfg.borrow();
-        if cfg.remote_hosts.is_empty() {
-            return;
-        }
         let t = now();
-        let mut rows = vec![HealthRow {
-            name: "本机".into(),
-            level: self.monitor.borrow().severity,
-            text: "".into(),
-        }];
-        rows.extend(
-            self.hosts
-                .borrow()
-                .iter()
-                .zip(&cfg.remote_hosts)
-                .map(|(h, c)| h.row(&c.name, t)),
-        );
-        for (i, row) in rows.into_iter().enumerate() {
-            update_row(&self.host_rows, i, row);
+        let hosts = self.hosts.borrow();
+        for (i, (host, conf)) in hosts.iter().zip(&cfg.remote_hosts).enumerate() {
+            update_row(&self.host_rows, i, host.row(conf, t));
+        }
+        while self.host_rows.row_count() > hosts.len() {
+            self.host_rows.remove(self.host_rows.row_count() - 1);
         }
     }
     pub(super) fn select_host(&self, ui: &App, index: i32) {
         let n = index as usize;
-        if n == self.selected.get() || n > self.hosts.borrow().len() {
+        if !ui.get_vps()
+            || ui.get_settings()
+            || n == self.selected.get()
+            || n > self.hosts.borrow().len()
+            || (n != 0 && !self.cfg.borrow().remote_hosts[n - 1].metrics())
+        {
             return;
         }
         self.reset_drawer(ui);
         self.pause(ui);
         self.selected.set(n);
         ui.set_active_host(index);
+        ui.set_grouped(n == 0 && self.cfg.borrow().group_processes_by_app);
 
         if n != 0 {
             let mut hosts = self.hosts.borrow_mut();
@@ -257,31 +319,41 @@ impl Session {
         self.tick(ui);
     }
     pub(super) fn poll_hosts(&self, ui: &App, force: bool, refresh: bool) {
-        if self.paused.get() || self.hosts.borrow().is_empty() {
+        if !ui.get_vps() || self.paused.get() || self.hosts.borrow().is_empty() {
             return;
         }
         let selected = self.selected.get();
         let cfg = self.cfg.borrow();
         let t = now();
         let mut hosts = self.hosts.borrow_mut();
-        let mut busy = hosts.iter().filter(|h| h.pending.is_some()).count();
-        // Reserve one slot for the visible host, even with many offline agents.
+        // At most one in-flight request per server, including DNS resolution.
         for (i, (host, conf)) in hosts.iter_mut().zip(&cfg.remote_hosts).enumerate() {
             let active = i + 1 == selected;
-            if active && force {
+            if (active || selected == 0) && force {
                 host.last_attempt = None;
                 host.refresh |= refresh;
             }
             let delay = conf
                 .poll_interval_secs
                 .clamp(1, 3600)
-                .max(if active { 1 } else { 30 });
-            if host.pending.is_some()
-                || busy >= if active { 4 } else { 3 }
-                || host.last_attempt.is_some_and(|last| {
-                    t.duration_since(last) + Duration::from_millis(50) < Duration::from_secs(delay)
-                })
-            {
+                .max(if active || selected == 0 { 1 } else { 30 });
+            if host.pending.is_some() {
+                // System name resolution can outlive the TCP timeout. Give
+                // feedback without queuing more work behind a stalled lookup.
+                if host
+                    .last_attempt
+                    .is_some_and(|last| t.duration_since(last) > Duration::from_secs(8))
+                    && host.failed.is_none()
+                {
+                    host.ping = None;
+                    host.problem = "请求超时";
+                    host.record(t, None);
+                }
+                continue;
+            }
+            if host.last_attempt.is_some_and(|last| {
+                t.duration_since(last) + Duration::from_millis(50) < Duration::from_secs(delay)
+            }) {
                 continue;
             }
             let detail = if active {
@@ -290,7 +362,6 @@ impl Session {
                 None
             };
             host.launch(ui, conf, detail, self.workers.current(), t);
-            busy += 1;
         }
         drop(hosts);
         self.publish_hosts();
@@ -312,13 +383,15 @@ impl Session {
                 Err(mpsc::TryRecvError::Empty) => continue,
                 Err(_) => Reply {
                     generation: self.workers.current(),
+                    ping: None,
+                    problem: "连接中断",
                     summary: None,
                     detail: None,
                 },
                 Ok(r) => r,
             };
             h.pending = None;
-            if self.paused.get() {
+            if !ui.get_vps() || self.paused.get() {
                 h.last_attempt = None;
                 continue;
             }
@@ -328,7 +401,15 @@ impl Session {
                 retry = true;
                 continue;
             }
-            h.record(t, reply.summary.as_ref());
+            h.ping = reply.ping;
+            h.problem = reply.problem;
+            if reply.summary.is_none() && reply.problem.is_empty() {
+                h.last_seen = Some(t);
+                h.failed = None;
+                h.severity = i32::from(reply.ping.is_some_and(|ms| ms >= 300));
+            } else {
+                h.record(t, reply.summary.as_ref());
+            }
             if !active {
                 continue;
             }
@@ -344,7 +425,7 @@ impl Session {
                     m.apply(ui, &cfg, t, true, summary, interval);
                 }
             } else if monitor::detail(ui.get_drawer_key().as_str()).is_some() {
-                ui.set_detail_status("主机离线".into());
+                ui.set_detail_status(reply.problem.into());
             }
             if let Some((kind, result)) = reply.detail {
                 let status = match result {
@@ -362,7 +443,7 @@ impl Session {
                 ui.set_detail_status(status.into());
             }
         }
-        if self.paused.get() {
+        if !ui.get_vps() || self.paused.get() {
             return;
         }
         self.publish_hosts();
@@ -420,6 +501,35 @@ mod tests {
     }
 
     #[test]
+    fn tcp_only_never_sends_http_and_wrong_key_is_actionable() {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let endpoint = listener.local_addr().unwrap();
+        let mut cfg = HostConfig {
+            name: "fixture".into(),
+            url: format!("http://{endpoint}"),
+            token_file: None,
+            inline_key: None,
+            poll_interval_secs: 5,
+        };
+        let worker = std::thread::spawn(move || {
+            use std::io::Read;
+            let (mut stream, _) = listener.accept().unwrap();
+            assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
+            let mut service = crate::agent::Service::new(&std::process::id().to_string());
+            for stream in listener.incoming().take(2) {
+                service.handle(stream.unwrap()).unwrap();
+            }
+        });
+        let ping = Reply::read(&cfg, Some(Detail::Cpu), 1, false, false);
+        assert!(ping.ping.is_some() && ping.summary.is_none() && ping.detail.is_none());
+        cfg.inline_key = Some(format!("test-{}", endpoint.port()));
+        let wrong = Reply::read(&cfg, None, 2, false, false);
+        assert!(wrong.ping.is_some() && wrong.summary.is_none());
+        assert_eq!(wrong.problem, "令牌无效");
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn defaults_and_age_survive_disconnect() {
         let cfg: crate::Config = toml::from_str(
             r#"
@@ -442,13 +552,16 @@ mod tests {
             ..Default::default()
         };
         h.record(t, Some(&sample));
-        assert_eq!(h.row("example", t + Duration::from_secs(2)).text, "2s 前");
+        assert_eq!(
+            h.row(&cfg.remote_hosts[0], t + Duration::from_secs(2)).text,
+            "2s 前"
+        );
         h.record(t + Duration::from_secs(10), None);
-        let row = h.row("example", t + Duration::from_secs(180));
+        let row = h.row(&cfg.remote_hosts[0], t + Duration::from_secs(180));
         assert_eq!(row.level, -1);
         assert_eq!(row.text, "离线 3m");
         sample.alerts.low_disk = true;
         h.record(t, Some(&sample));
-        assert_eq!(h.row("example", t).level, 2);
+        assert_eq!(h.row(&cfg.remote_hosts[0], t).level, 2);
     }
 }

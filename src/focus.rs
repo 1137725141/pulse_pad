@@ -43,11 +43,14 @@ impl Focus {
             return true;
         }
         match action {
-            "preset" => *self = Self::new(if self.minutes == 25 { 45 } else { 25 }),
             "reset" => *self = Self::new(self.minutes),
             "toggle" if self.deadline.is_some() => self.deadline = None,
             "toggle" => self.deadline = Some(t + self.remaining),
-            _ => {}
+            value => {
+                if let Ok(minutes @ 1..=99) = value.parse::<u64>() {
+                    *self = Self::new(minutes);
+                }
+            }
         }
         false
     }
@@ -56,12 +59,14 @@ impl Focus {
 impl Session {
     pub(super) fn focus_action(self: &Rc<Self>, ui: &App, action: &str) {
         let mut f = self.focus.borrow_mut();
+        let before = f.minutes;
         let done = f.action(action, now());
+        ui.set_focus_minutes(f.minutes as i32);
         ui.set_focus_label(f.label().into());
         ui.set_focusing(f.deadline.is_some());
         ui.set_focus_paused(f.paused());
         ui.set_focus_remaining(f.fraction());
-        if action == "preset" {
+        if before != f.minutes {
             self.cfg.borrow_mut().focus_minutes = f.minutes;
             self.save_config(ui);
         }
@@ -109,7 +114,7 @@ mod tests {
     fn pause_resume_switch_and_expire_once_even_after_sleep() {
         let t = now();
         let mut f = Focus::new(25);
-        f.action("preset", t);
+        f.action("45", t);
         assert_eq!(f.label(), "45:00");
         f.action("toggle", t);
         f.action("toggle", t + Duration::from_secs(1));

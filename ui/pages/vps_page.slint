@@ -1,0 +1,215 @@
+import { Theme, ServerRow, Action, Dot } from "../theme.slint";
+
+component Caption inherits Text {
+    font-family: Theme.captions;
+    font-size: 13px; color: Theme.label;
+    vertical-alignment: center; overflow: elide;
+}
+component Button inherits Action {
+    family: Theme.captions; ink: Theme.label; height: 26px;
+}
+component Primary inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 26px; border-radius: 9px;
+    background: hit.pressed ? #8cc6ff : hit.has-hover ? #80bbff : Theme.cpu;
+    Caption { text: root.label; color: #101c30; horizontal-alignment: center; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); }
+        accessible-role: button; accessible-label: root.label; accessible-action-default => { root.clicked(); } }
+}
+component Gauge inherits Rectangle {
+    in property <string> title;
+    in property <color> accent;
+    in property <float> usage;
+    width: 83px; height: 27px;
+    Text { x: 0px; height: 18px; text: root.title; color: Theme.label;
+        font-family: Theme.ui-font; font-size: 11px; vertical-alignment: center; }
+    Text { height: 18px; width: parent.width; text: root.usage < 0 ? "--" : round(root.usage) + "%";
+        font-family: Theme.numbers; font-size: 12px; color: Theme.text;
+        horizontal-alignment: right; vertical-alignment: center; }
+    Rectangle { y: 22px; height: 3px; width: parent.width; border-radius: 2px; background: Theme.divider;
+        Rectangle { x: 0px; width: max(0px,parent.width * root.usage / 100);
+            height: parent.height; border-radius: 2px; background: root.accent; }
+    }
+}
+component ServerCard inherits Rectangle {
+    in property <ServerRow> server;
+    callback open(); callback edit();
+    height: 84px; border-radius: 11px;
+    background: body.pressed ? Theme.open : body.has-hover ? Theme.hover : Theme.card;
+    border-width: 1px; border-color: body.has-hover ? Theme.edge : Theme.divider;
+    Dot { x: 13px; y: 15px; level: root.server.level; }
+    Caption { x: 26px; y: 6px; width: 146px; height: 23px; color: Theme.text;
+        text: root.server.name; font-family: Theme.label-font(root.server.name); font-size: 14px; }
+    Text { x: 173px; y: 6px; width: 67px; height: 23px; horizontal-alignment: right;
+        text: root.server.ping; font-family: Theme.captions; font-size: 13px;
+        color: root.server.level < 0 ? Theme.muted : Theme.upload; vertical-alignment: center; }
+    Caption { x: 26px; y: 25px; width: 220px; height: 21px; font-size: 11px; color: root.server.level == 1 ? Theme.amber : Theme.muted;
+        font-family: root.server.problem == "" ? Theme.captions : Theme.notes-font;
+        text: root.server.problem != "" ? root.server.problem + (root.server.text == "" ? "" : "  ·  " + root.server.text) :
+            (root.server.metrics ? "资源监控" : "仅延迟") + "  ·  " + root.server.text; }
+    if root.server.metrics: Rectangle {
+        y: 49px; height: 28px; width: parent.width;
+        Gauge { x: 13px; title: "CPU"; accent: Theme.cpu; usage: root.server.cpu; }
+        Gauge { x: 108px; title: "MEM"; accent: Theme.memory; usage: root.server.memory; }
+        Gauge { x: 203px; title: "DISK"; accent: Theme.storage; usage: root.server.disk; }
+    }
+    if !root.server.metrics: Caption { x: 13px; y: 49px; width: 272px; height: 26px;
+        text: "接入采集端，查看资源与进程  ›"; color: Theme.cpu; }
+    body := TouchArea { x: 0px; y: 0px; width: 247px; height: parent.height;
+        mouse-cursor: pointer; clicked => { root.open(); }
+        accessible-role: button; accessible-label: root.server.name; accessible-action-default => { root.open(); } }
+    Button { x: 249px; y: 5px; width: 44px; label: "编辑"; triggered => { root.edit(); } }
+    TouchArea { x: 247px; y: 32px; width: 53px; height: parent.height - self.y;
+        mouse-cursor: pointer; clicked => { root.open(); } }
+}
+export component ServerHeader inherits Rectangle {
+    in property <ServerRow> server;
+    callback back();
+    Button { x: 0px; y: 1px; width: 50px; label: "‹ 返回"; ink: Theme.cpu; triggered => { root.back(); } }
+    Dot { x: 60px; y: 11px; level: root.server.level; }
+    Caption { x: 74px; y: 1px; width: 118px; height: 26px; text: root.server.name; color: Theme.text;
+        font-family: Theme.label-font(root.server.name); }
+    Caption { x: 194px; y: 1px; width: 101px; height: 26px; horizontal-alignment: right;
+        font-family: root.server.problem == "" ? Theme.captions : Theme.notes-font;
+        color: root.server.problem == "" ? Theme.upload : Theme.amber;
+        text: root.server.problem != "" ? (root.server.level == 1 ? root.server.problem : root.server.text) : root.server.ping; }
+}
+component Field inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> masked;
+    in-out property <string> value;
+    callback submit();
+    height: 37px; width: 300px; border-radius: 9px; background: Theme.card;
+    border-width: 1px; border-color: entry.has-focus ? Theme.cpu.with-alpha(0.7) : Theme.divider;
+    Caption { x: 12px; width: 44px; height: parent.height; text: root.title; }
+    if root.value == "": Caption { x: 61px; width: 227px; height: parent.height; text: root.hint; color: Theme.muted; }
+    Rectangle { x: 60px; y: 0px; width: 228px; height: parent.height; clip: true;
+        entry := TextInput {
+            single-line: true; width: parent.width; height: parent.height; color: Theme.text;
+            input-type: !root.masked ? InputType.text : InputType.password;
+            font-family: root.masked ? Theme.ui-font : Theme.label-font(root.value); font-size: root.masked ? 10px : 13px; vertical-alignment: center;
+            text <=> root.value; accepted => { root.submit(); } accessible-label: root.title;
+        }
+    }
+    forward-focus: entry;
+}
+component Guide inherits Rectangle {
+    in property <string> copied;
+    callback back(); callback copy();
+    Button { x: 0px; y: 0px; width: 52px; label: "‹ 返回"; ink: Theme.cpu; triggered => { root.back(); } }
+    Caption { x: 65px; y: 0px; width: 170px; height: 26px; text: "接入指南"; color: Theme.text; horizontal-alignment: center; }
+    Rectangle { y: 35px; width: parent.width; height: 66px; background: Theme.card; border-radius: 11px;
+        Caption { x: 12px; y: 8px; height: 20px; color: Theme.upload; text: "只测延迟  ·  TCP Ping"; }
+        Caption { x: 12px; y: 32px; height: 22px; text: "填地址和开放的端口即可，无需安装。"; }
+    }
+    Rectangle { y: 109px; width: parent.width; height: 235px; background: Theme.card; border-radius: 11px;
+        Caption { x: 12px; y: 9px; height: 22px; text: "查看资源  ·  Ubuntu x86_64"; color: Theme.cpu; }
+        for item[i] in ["两端连接同一 Tailscale 私网", "在 VPS 终端粘贴命令，输入其私网 IP", "将输出的地址和令牌填回资源监控"]: Rectangle {
+            x: 12px; y: 40px + i * 31px; width: 276px; height: 24px;
+            Rectangle { x: 0px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: #66adff24;
+                Text { text: i + 1; font-family: Theme.numbers; font-size: 11px; color: Theme.cpu;
+                    horizontal-alignment: center; vertical-alignment: center; } }
+            Caption { x: 28px; height: parent.height; width: 249px; text: item; }
+        }
+        Rectangle { x: 12px; y: 136px; width: 276px; height: 1px; background: Theme.divider; }
+        Caption { x: 12px; y: 144px; height: 20px; text: "命令会下载、校验并前台启动采集端。"; }
+        Caption { x: 12px; y: 165px; height: 20px; text: "保持终端开启，不要分享令牌。"; }
+        Primary { x: 12px; y: 196px; width: 276px; height: 29px; label: root.copied == "" ? "复制安装与启动命令" : root.copied;
+            clicked => { root.copy(); } }
+    }
+}
+export component VpsPage inherits Rectangle {
+    in property <[ServerRow]> hosts;
+    in property <string> copy-status;
+    callback select-host(int); callback copy-setup();
+    callback configure-host(int,string,string,bool,string,bool) -> string;
+    callback expanded(bool);
+    property <bool> setup-visible: root.help || root.editing >= 0;
+    changed setup-visible => { root.expanded(root.setup-visible); }
+    private property <bool> help;
+    private property <int> editing: -1;
+    private property <string> name;
+    private property <string> address;
+    private property <string> credential;
+    private property <bool> metrics;
+    private property <bool> existing;
+    private property <string> error-message;
+    private property <bool> confirming;
+    changed name => { root.clear-feedback(); }
+    changed address => { root.clear-feedback(); }
+    changed credential => { root.clear-feedback(); }
+    function clear-feedback() {
+        root.error-message = "";
+        root.confirming = false;
+    }
+    function edit(i: int) {
+        root.existing = i > 0 && root.hosts[i - 1].metrics;
+        root.metrics = root.existing;
+        root.name = i > 0 ? root.hosts[i - 1].name : "";
+        root.address = i > 0 ? root.hosts[i - 1].url : "";
+        root.credential = "";
+        root.clear-feedback();
+        root.editing = i;
+    }
+    function finish(remove: bool) {
+        root.error-message = root.configure-host(root.editing,root.name,root.address,root.metrics,root.credential,remove);
+        if root.error-message == "" { root.credential = ""; root.editing = -1; }
+    }
+    if root.help: Guide {
+        copied: root.copy-status; back => { root.help = false; } copy => { root.copy-setup(); }
+    }
+    if !root.help && root.editing < 0: Rectangle {
+        Caption { x: 6px; y: 0px; height: 26px; text: "主机  " + root.hosts.length + " / 3"; color: Theme.text; }
+        Button { x: root.hosts.length == 3 ? 220px : 140px; y: 0px; width: 77px; label: "接入指南"; triggered => { root.confirming = false; root.help = true; } }
+        if root.hosts.length < 3: Primary { x: 226px; y: 0px; width: 73px; label: "+ 添加"; clicked => { root.edit(0); } }
+        if root.hosts.length == 0: Rectangle {
+            y: 36px; height: 306px; width: parent.width; border-radius: 12px;
+            background: Theme.card; border-color: Theme.divider; border-width: 1px;
+            Rectangle { x: 117px; y: 42px; width: 66px; height: 66px; border-radius: 24px; background: #66adff12;
+                for i in [0,1]: Rectangle { x: 15px; y: 16px + i * 19px; width: 36px; height: 15px;
+                    border-radius: 5px; border-width: 1px; border-color: #83bbfa; background: #66adff18;
+                    Rectangle { x: 6px; y: 6px; width: 11px; height: 3px; border-radius: 2px; background: Theme.cpu; }
+                    Dot { x: 24px; y: 5px; level: 0; }
+                }
+            }
+            Caption { y: 125px; height: 24px; width: parent.width; horizontal-alignment: center; color: Theme.text; font-size: 16px; text: "添加第一台主机"; }
+            Caption { y: 160px; height: 22px; width: parent.width; horizontal-alignment: center; text: "最多 3 台，填地址即可测 TCP 延迟"; }
+            Caption { y: 183px; height: 22px; width: parent.width; horizontal-alignment: center; text: "接入采集端可看资源和 Top 10 进程"; }
+            Button { x: 65px; y: 233px; width: 170px; label: "如何接入采集端  ›"; ink: Theme.cpu; triggered => { root.confirming = false; root.help = true; } }
+        }
+        for host[i] in root.hosts: ServerCard {
+            y: 36px + i * 91px; width: parent.width; server: host;
+            open => { if host.metrics { root.select-host(i + 1); } else { root.edit(i + 1); root.metrics = true; } }
+            edit => { root.edit(i + 1); }
+        }
+        if root.hosts.length > 0: Caption { x: 5px; y: 40px + 91px * root.hosts.length; height: 27px; width: 290px; text: "TCP Ping   ·   点击主机查看资源与进程"; font-size: 12px; color: Theme.muted; }
+    }
+    if !root.help && root.editing >= 0: Rectangle {
+        Button { x: 0px; y: 0px; width: 44px; label: "取消"; triggered => { root.credential = ""; root.editing = -1; } }
+        Caption { x: 65px; y: 0px; width: 170px; height: 26px; horizontal-alignment: center;
+            text: root.editing == 0 ? "添加主机" : "编辑主机"; color: Theme.text; }
+        Primary { x: 242px; y: 0px; width: 57px; label: "保存"; clicked => { root.finish(false); } }
+        Rectangle { y: 38px; height: 31px; width: parent.width; border-radius: 10px; background: Theme.field;
+            for title[i] in ["仅延迟", "资源监控"]: Button {
+                x: 3px + 147px * i; y: 3px; width: 147px; height: 25px; label: title; selected: root.metrics == (i == 1);
+                triggered => { root.metrics = i == 1; root.clear-feedback(); }
+            }
+        }
+        Field { y: 80px; title: "名称"; hint: "选填，默认使用地址"; value <=> root.name; submit => { endpoint.focus(); } }
+        endpoint := Field { y: 123px; title: "地址"; hint: "主机名或 IP:端口"; value <=> root.address;
+            submit => { if root.metrics { key.focus(); } else { root.finish(false); } } }
+        key := Field { visible: root.metrics; y: 166px; title: "令牌"; masked: true; value <=> root.credential;
+            hint: root.existing ? "地址不变时可留空保留" : "粘贴采集端输出的令牌"; submit => { root.finish(false); } }
+        Caption { x: 6px; y: root.metrics ? 212px : 171px; height: 21px; width: 290px;
+            text: root.metrics ? "仅在可信私网或 HTTPS 下使用。" : "TCP Ping 显示建连延迟，无需采集端。"; }
+        Caption { x: 6px; y: root.metrics ? 234px : 193px; height: 21px; width: 290px;
+            text: root.metrics ? "默认端口 19190，令牌存于本机配置。" : root.existing ? "切换为仅延迟会移除已保存的令牌。" : "填写开放端口，如 443。默认 19190。"; }
+        Caption { x: 6px; y: 263px; height: 23px; width: 290px; color: Theme.amber; font-family: Theme.notes-font; text: root.error-message; }
+        Rectangle { y: 295px; width: parent.width; height: 1px; background: Theme.divider; }
+        Button { x: 0px; y: 307px; width: 138px; label: "接入指南与命令  ›"; ink: Theme.cpu; triggered => { root.confirming = false; root.help = true; } }
+        if root.editing > 0: Button { x: 194px; y: 307px; width: 106px; ink: Theme.red; label: root.confirming ? "确认移除" : "移除主机";
+            triggered => { if root.confirming { root.finish(true); } else { root.confirming = true; } } }
+    }
+}

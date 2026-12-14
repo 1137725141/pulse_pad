@@ -45,12 +45,27 @@ impl History {
         {
             gap |= self.samples.pop_back().unwrap().2;
         }
+        // A quick page switch resets rate baselines, not the trend. Allow
+        // a normal 3 s tick plus scheduling jitter, but never bridge a sleep.
+        gap &= self
+            .samples
+            .back()
+            .is_some_and(|p| now.duration_since(p.0) > Duration::from_secs(4));
         self.samples.push_back((now, value.max(0.), gap));
     }
 
     #[cfg(test)]
     pub(crate) fn samples(&self) -> Vec<f64> {
         self.samples.iter().map(|v| v.1).collect()
+    }
+
+    // A lone sample before a break has no slope. Keep the live point only:
+    // old isolated dots must not squash the useful part of a warming plot.
+    fn visible(&self) -> impl Iterator<Item = &(Instant, f64, bool)> {
+        self.samples.iter().enumerate().filter_map(|(i, p)| {
+            let isolated = (i == 0 || p.2) && self.samples.get(i + 1).is_some_and(|next| next.2);
+            (!isolated).then_some(p)
+        })
     }
 
     // Fixed subpixel coordinates keep timer jitter below a visible pixel from
@@ -60,14 +75,14 @@ impl History {
         // Use the history already available during warm-up; timestamps retain
         // their relative spacing and the full window never exceeds 60 seconds.
         let span = self
-            .samples
-            .front()
+            .visible()
+            .next()
             .map_or(WINDOW, |v| now.duration_since(v.0))
             .min(WINDOW)
             .as_secs_f32()
             .max(1.);
         let mut breaks = Vec::new();
-        for &(t, sample, gap) in &self.samples {
+        for &(t, sample, gap) in self.visible() {
             if gap && !points.is_empty() {
                 breaks.push(points.len());
             }
@@ -118,7 +133,6 @@ impl Trace {
         for (i, next) in points.enumerate() {
             if breaks.peek() == Some(&(i + 1)) {
                 breaks.next();
-                self.tip(pixels, scale, last);
                 last = next;
                 continue;
             }
@@ -239,7 +253,7 @@ impl Plot {
     ) {
         let ceiling = series
             .iter()
-            .flat_map(|h| h.samples.iter().map(|v| v.1))
+            .flat_map(|h| h.visible().map(|v| v.1))
             .fold(1024., f64::max)
             * 1.1;
         self.publish(
@@ -287,6 +301,32 @@ mod tests {
         }
         h.prune(t + Duration::from_secs(63));
         assert_eq!(h.samples().len(), 3);
+    }
+
+    #[test]
+    fn quick_resume_joins_real_samples_and_old_singletons_do_not_squeeze_the_plot() {
+        let start = Instant::now();
+        let mut h = History::default();
+        for i in [0, 11, 23, 26, 27] {
+            h.interrupt();
+            h.push(start + Duration::from_secs(i), 50.);
+        }
+        let trace = h.trace(
+            start + Duration::from_secs(27),
+            100.,
+            Color::from_rgb_u8(255, 255, 255),
+        );
+        assert!(trace.breaks.is_empty());
+        assert_eq!(trace.points.len(), 2);
+        for scale in [1, 2] {
+            let mut pixels = vec![Rgba8Pixel::default(); WIDTH * HEIGHT * scale * scale];
+            let mut mask = vec![0; pixels.len()];
+            trace.draw(&mut pixels, 0, scale, &mut mask);
+            for x in 4 * scale..(WIDTH - 4) * scale {
+                assert!(pixels.chunks_exact(WIDTH * scale).any(|row| row[x].a > 0));
+            }
+        }
+        assert_eq!(h.samples().len(), 5);
     }
 
     #[test]
