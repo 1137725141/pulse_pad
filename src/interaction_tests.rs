@@ -109,7 +109,8 @@ impl Drop for Desktop {
 #[test]
 fn hit_testing_toolbar_cards_and_return_navigation() {
     let d = Desktop::new();
-    assert!(d.ui.invoke_drag_at(145., 18.));
+    assert!(d.ui.invoke_drag_at(165., 18.));
+    assert!(!d.ui.invoke_drag_at(127., 18.));
     for (x, y) in [
         (81., 18.),
         (239., 19.),
@@ -666,45 +667,98 @@ fn mini_focus_controls_are_outside_the_drag_region() {
     assert_eq!(d.ui.get_focus_label(), "25:00");
     assert!(!d.ui.get_focus_paused() && !d.session.focus_clock.running());
     d.click(300., 18.);
+    assert!(!d.ui.invoke_drag_at(20., 18.));
+    d.click(124., 18.);
+    d.click(285., 18.);
     assert_eq!(d.config().focus_minutes, 45);
     d.click(230., 18.);
     assert!(d.ui.get_focusing() && d.session.focus_clock.running());
-    // The former preset area pauses the running timer, never resets it.
     d.click(300., 18.);
+    d.click(55., 18.);
+    d.click(19., 18.); // Cancelling a draft must not reset or stop a countdown.
+    assert!(d.ui.get_focusing() && d.session.focus_clock.running());
+    d.click(252., 18.);
     assert!(d.ui.get_focus_paused() && !d.session.focus_clock.running());
-    d.click(252., 18.);
-    assert!(d.ui.get_focusing() && !d.ui.get_focus_paused());
-    d.click(252., 18.);
-    assert!(d.ui.get_focus_paused());
     d.click(300., 18.);
+    d.click(230., 18.);
     assert_eq!(d.ui.get_focus_label(), "45:00");
     assert_eq!(d.ui.get_focus_remaining(), 1.);
     assert!(!d.ui.get_focus_paused() && !d.session.focus_clock.running());
+    d.click(300., 18.);
+    d.key("3");
+    d.key("7");
+    d.key(slint::platform::Key::Return);
+    assert_eq!(d.config().focus_minutes, 37);
+    assert_eq!(d.ui.get_focus_label(), "37:00");
 }
 
 #[test]
-fn host_strip_routes_only_remote_data_and_never_publishes_process_actions() {
+fn vps_editor_manages_three_hosts_and_preserves_the_local_monitor() {
     let d = Desktop::new();
-    d.session
-        .cfg
-        .borrow_mut()
-        .remote_hosts
-        .push(remote::HostConfig {
-            name: "fixture".into(),
-            url: String::new(),
-            inline_key: None,
-            token_file: None,
-            poll_interval_secs: 5,
-        });
-    d.session.hosts.borrow_mut().push(Default::default());
-    d.session.tick(&d.ui);
-    d.advance(50);
+    d.click(125., 18.);
+    assert!(d.ui.get_vps());
+    assert_eq!(d.ui.get_hosts().row_count(), 0);
+    let save = |i, port, remove| {
+        d.ui.invoke_configure_host(
+            i,
+            "demo".into(),
+            format!("127.0.0.1:{port}").into(),
+            false,
+            "".into(),
+            remove,
+        )
+    };
+    assert_eq!(save(0, 1, false), "");
+    assert_ne!(save(0, 1, false), "");
+    assert_eq!(save(0, 2, false), "");
+    assert_eq!(save(0, 3, false), "");
+    assert_ne!(save(0, 4, false), "");
+    assert_eq!(d.config().remote_hosts.len(), 3);
+    assert_eq!(save(2, 4, false), "");
+    assert_eq!(d.ui.get_hosts().row_data(1).unwrap().name, "demo");
+    assert!(d.config().remote_hosts[1].url.ends_with(":4"));
+    d.ui.invoke_select_host(2);
+    assert_eq!(d.ui.get_active_host(), 0); // TCP-only hosts cannot open a process view.
+    d.click(282., 93.);
+    d.click(264., 363.);
+    assert_eq!(d.config().remote_hosts.len(), 3);
+    d.click(264., 363.);
+    assert_eq!(d.config().remote_hosts.len(), 2);
     assert_eq!(d.ui.get_hosts().row_count(), 2);
-    d.click(222., 55.);
+    d.click(36., 18.);
+    assert!(!d.ui.get_vps());
+    assert_eq!(d.ui.get_frame_height(), 310.);
+    assert_ne!(save(1, 1, true), "");
+}
+
+#[test]
+fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    let key = format!("fixture-{}", std::process::id());
+    d.session.clipboard.borrow_mut().record(&key);
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "fixture".into(),
+            "127.0.0.1:1".into(),
+            true,
+            key.into(),
+            false
+        ),
+        ""
+    );
+    assert!(d.session.clipboard.borrow().0.is_empty());
+    d.advance(50);
+    assert_eq!(d.ui.get_hosts().row_count(), 1);
+    d.click(121., 110.);
     assert_eq!(d.ui.get_active_host(), 1);
-    assert_eq!(d.ui.get_frame_height(), 344.);
+    assert_eq!(d.ui.get_frame_height(), 346.);
+    assert!(!d.ui.get_grouped());
     d.ui.invoke_activate("memory".into());
+    d.ui.invoke_grouping(true);
     d.ui.invoke_grouping(false);
+    assert!(d.config().group_processes_by_app);
     d.session
         .identities
         .borrow_mut()
@@ -716,5 +770,7 @@ fn host_strip_routes_only_remote_data_and_never_publishes_process_actions() {
     d.click(41., 55.);
     assert_eq!(d.ui.get_active_host(), 0);
     assert_eq!(d.ui.get_drawer_key(), "");
+    assert!(d.ui.get_grouped());
+    d.click(36., 18.);
     assert!(d.ui.get_memory_line().starts_with("Swap "));
 }

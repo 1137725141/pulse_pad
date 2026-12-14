@@ -1,6 +1,6 @@
 # PulsePad
 
-`pulse_pad` 是一个标准宽 320 逻辑像素、紧凑宽 272 逻辑像素的 Ubuntu 与 macOS（Apple Silicon）桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办、轻笔记与纯文本剪贴板历史。Rust + Slint，固定使用 Winit 和软件渲染。
+`pulse_pad` 是一个标准宽 320 逻辑像素、紧凑宽 272 逻辑像素的 Ubuntu 与 macOS（Apple Silicon）桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办、轻笔记与纯文本剪贴板历史。VPS 页可同时查看最多三台主机的延迟与资源。Rust + Slint，固定使用 Winit 和软件渲染。
 
 A compact Ubuntu and Apple Silicon desktop monitor with a task list and pinnable notes. Four 60-unit cards share a smoked-glass panel. Settings offers 85% and 100% interface sizes. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
 
@@ -42,7 +42,7 @@ The download includes a signed arm64 executable, icon and fonts. On a Mac build 
 
 | 操作 / Action | 功能 / Behavior |
 | --- | --- |
-| 监控、备忘或 `Ctrl+1` / `Ctrl+2` | 切换页面 · Switch pages |
+| 监控、备忘、VPS 或 `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | 切换页面 · Switch pages |
 | 图钉 / Pin | 切换置顶，效果取决于窗口管理器 · Keep above where supported |
 | 齿轮 / Settings | 打开内嵌设置，点齿轮返回，或点击分段胶囊直接切页 · Open settings or return to the previous page |
 | 设置 → 监控卡片 / 网络监测接口 | 显隐和排序卡片，选择或过滤网卡 · Manage cards and interfaces in Settings |
@@ -153,9 +153,9 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 ## 内存、历史与专注
 
 - **内存**主卡只显示已用量和总量。Linux 用 `MemAvailable` 计算占用，读取 PSI 的 `some avg10`。近 10 秒等待占比达到 1% 时提示「压力升高」，达到 10% 时提示「压力紧绷」。没有 PSI 时按占用 95% 和 98% 保守估算。macOS 读取系统压力等级。正常或未知时隐藏徽章。展开卡片查看实际 Swap 用量、容量和可用的 PSI 读数。
-- **历史**按主机、接口保留最近 60 秒的样本。切页、隐藏窗口或休眠后，未采样时段留白，恢复时重新建立差分基线。
+- **历史**按主机、接口保留最近 60 秒的样本。切页或休眠后重新建立差分基线。短暂切换时连接相隔不超过 4 秒的读数，更长的中断留白。只突出最新点。
 - **迷你模式**　双击顶栏空白进入 Mini Pill。左侧显示本机 CPU 使用率与已用内存（GiB），双击读数区返回完整面板。温度留在完整面板，高温预警仍按设置运行。
-- **专注倒计时**　空闲时点右侧上下箭头切换并保存 25 / 45 分钟预设，点播放图标或时间开始。青绿色圆环表示剩余时间。点计时胶囊任意位置暂停，圆环变为琥珀色。此时点播放继续，点右侧回转箭头重置。到点后边框高亮并尝试发送原生通知。预设也可在 TOML 顶层设置 `focus_minutes = 45`。
+- **专注倒计时**　点播放图标或时间开始、暂停或继续。点最右侧上下箭头，在原位置选 15、25、45 分钟或输入 1–99 分钟。按 Enter 或点确定会保存时长并回到待命。计时中打开设置会继续走时，点「重设」才按新时长重新待命。点「复位」恢复原时长，点 × 或 Esc 放弃修改。到点后边框高亮并尝试发送原生通知。也可在配置顶层填写 `focus_minutes = 45`。
 
 ## 网络抽屉与可选探针
 
@@ -172,6 +172,20 @@ name = "开发服务"
 address = "<service_host>:443"
 ```
 
+## 在应用内添加 VPS
+
+打开 **VPS → + 添加**。名称可选，最多同时监测三台，保存后立即连接。点「编辑」修改，移除需再次确认。
+
+- **仅延迟**　填写自己服务器上已开放的 `主机名:端口`，如 `<host>:443`。TCP Ping 显示该端口的 TCP 建连时间，排除 DNS 查询时间。无需安装采集端。防火墙或端口关闭也会导致无法连接。
+- **资源监控**　先在自己的 VPS 上运行 PulsePad 只读采集端，然后在应用中填写地址和令牌。概览显示 CPU、内存和根分区的已用百分比。点进主机，再点 CPU 或 Memory 看单进程 Top 10，也可切到按应用查看。点击 Storage 查看 Top 5 目录。远端不能结束进程。
+
+### 首次接入 Ubuntu x86_64
+
+1. 将电脑和 VPS 接入同一 Tailscale 私网，限制只有自己的设备能访问服务端口。打开 **VPS → 接入指南 → 复制安装与启动命令**。
+2. 在 VPS 的私有终端粘贴执行，按提示输入这台 VPS 的 Tailscale IPv4。命令使用 `curl` 下载官方 Linux 发行版，校验 SHA-256 后安装为 `~/.local/bin/pulse-pad-agent`，使用 `openssl` 首次生成随机令牌。终端会显示地址和令牌，请勿分享或截图。保持这个终端打开，Ctrl+C 可停止。长期运行可按下文配置用户服务。
+3. 在应用中选择 **+ 添加 → 资源监控**，粘贴地址和令牌，点「保存」。已有仅延迟卡片也可直接点击升级接入。裸主机名默认端口为 19190。使用 HTTP 时只走可信加密私网，公网访问需配置可信 HTTPS 入口。
+4. 应用内填写的令牌保存在本机权限为 `0600` 的 `config.toml` 中，未加密。编辑原地址时留空保留原令牌，更换地址须重新输入。切回仅延迟会移除令牌配置。若要将令牌与配置分开存放，可用下文的 `token_file`。
+
 ## 无头采集与多主机
 
 在远端 Ubuntu 上下载对应架构的 Release，核对 `SHA256SUMS.txt`。在二进制所在目录执行下列命令。首次启动生成仅当前用户可读的随机凭据，以后复用同一文件。默认只监听回环。跨主机使用时，将监听地址改为**本机的 Tailscale 地址**，并通过访问控制限定允许连接的客户端。
@@ -186,7 +200,7 @@ chmod +x ./pulse_pad-linux-x86_64
 
 ### 可选的 systemd 用户服务
 
-将二进制放到 `~/.local/bin/pulse_pad-linux-x86_64`，保留上面生成的凭据。将以下内容放入 `~/.config/systemd/user/pulse-pad-agent.service`。根据部署环境修改监听地址。
+将二进制放到 `~/.local/bin/pulse-pad-agent`，保留上面生成的凭据。将以下内容放入 `~/.config/systemd/user/pulse-pad-agent.service`。根据部署环境修改监听地址。
 
 ```ini
 [Unit]
@@ -194,7 +208,7 @@ Description=PulsePad read-only monitor
 After=network-online.target
 
 [Service]
-ExecStart=%h/.local/bin/pulse_pad-linux-x86_64 --agent --listen 127.0.0.1:19190 --token-file %h/.config/pulse_pad/agent.token
+ExecStart=%h/.local/bin/pulse-pad-agent --agent --listen 127.0.0.1:19190 --token-file %h/.config/pulse_pad/agent.token
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
@@ -206,7 +220,7 @@ WantedBy=default.target
 
 退出前台实例后执行 `systemctl --user daemon-reload && systemctl --user enable --now pulse-pad-agent.service`。无登录会话时需确保用户服务管理器仍在运行。
 
-### 桌面端
+### 可选的手动配置
 
 将凭据通过安全渠道复制到客户端私有文件并设置权限 `0600`。退出桌面客户端，将以下内容追加到 `config.toml`，用实际地址和客户端文件的绝对路径替换占位符，然后重新启动。每台主机对应一个表。也支持 `token` 字段，但它会以明文保存在配置中，建议使用 `token_file`。
 
@@ -218,7 +232,7 @@ token_file = "<absolute_path_to_private_file>"
 poll_interval_secs = 5
 ```
 
-没有配置时不显示主机栏。配置后点击主机名称切换，主机较多时可横向拖动。圆点显示正常、告警或离线，时间表示距上次采样的时长，离线时保留最后读数。选中的远端默认每 5 秒采样，其他主机至少间隔 30 秒且只读取摘要。切页、隐藏或进入迷你模式时暂停远端轮询。仅当前远端展开的抽屉请求排行，远端不提供结束进程操作。
+原有配置直接在 VPS 页显示。若超过三台，仅监测前面三台，保留其余配置。圆点显示正常、告警或离线，离线时保留上次读数并标记时长。概览和选中的远端默认每 5 秒采样，进入详情后其他主机至少间隔 30 秒且只读取摘要。切页、隐藏或进入迷你模式时暂停远端轮询。仅当前远端展开的抽屉请求排行，远端不提供结束进程操作。
 
 | HTTP/1.1 GET 路径 | 内容 |
 | --- | --- |

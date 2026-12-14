@@ -22,7 +22,17 @@ impl Session {
                 if poll % 4 == 0 {
                     let text = s.desktop.borrow().as_ref().and_then(|d| d.clipboard());
                     if let Some(text) = text {
-                        if s.clipboard.borrow_mut().record(&text) {
+                        // Provisioning a VPS often involves copying a private value.
+                        if !ui.get_vps_setup()
+                            && text.trim() != crate::remote::SETUP.trim()
+                            && !s
+                                .cfg
+                                .borrow()
+                                .remote_hosts
+                                .iter()
+                                .any(|h| h.inline_key.as_deref() == Some(text.trim()))
+                            && s.clipboard.borrow_mut().record(&text)
+                        {
                             s.publish_clipboard(&ui);
                         }
                     }

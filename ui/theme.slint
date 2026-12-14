@@ -32,6 +32,10 @@ export global Theme {
     out property <length> gap: 6px;
 }
 
+export struct ServerRow {
+    name: string, url: string, level: int, text: string, metrics: bool,
+    ping: string, problem: string, cpu: float, memory: float, disk: float,
+}
 export struct HealthRow { name: string, level: int, text: string }
 export component Dot inherits Rectangle {
     in property <int> level;

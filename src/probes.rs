@@ -20,15 +20,16 @@ fn interval() -> u64 {
 }
 const TIMEOUT: Duration = Duration::from_millis(1500);
 
-fn connect(address: &str, start: Instant, budget: Duration) -> io::Result<u64> {
+pub(crate) fn connect(address: &str, start: Instant, budget: Duration) -> io::Result<u64> {
     let mut last = io::ErrorKind::NotFound;
     for endpoint in address.to_socket_addrs()?.take(4) {
         let remaining = budget.saturating_sub(start.elapsed());
         if remaining.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
+        let handshake = Instant::now();
         match TcpStream::connect_timeout(&endpoint, remaining) {
-            Ok(_) => return Ok(start.elapsed().as_millis() as u64),
+            Ok(_) => return Ok(handshake.elapsed().as_millis() as u64),
             Err(e) => last = e.kind(),
         }
     }

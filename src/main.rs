@@ -42,7 +42,7 @@ struct Session {
     sampler: RefCell<collectors::summary::Sampler>,
     selected: Cell<usize>,
     hosts: RefCell<Vec<remote::Host>>,
-    host_rows: Rc<VecModel<HealthRow>>,
+    host_rows: Rc<VecModel<ServerRow>>,
     probes: RefCell<probes::Checks>,
     focus: RefCell<focus::Focus>,
     focus_clock: Timer,
@@ -121,6 +121,7 @@ impl Session {
             hosts: RefCell::new(
                 cfg.remote_hosts
                     .iter()
+                    .take(remote::LIMIT)
                     .map(|_| remote::Host::default())
                     .collect(),
             ),
@@ -200,7 +201,7 @@ impl Session {
         }
         let mut count = 0;
         for name in &cfg.order {
-            let shown = !cfg.hidden.contains(name);
+            let shown = (ui.get_vps() && !ui.get_settings()) || !cfg.hidden.contains(name);
             if !ui.get_settings() && !shown {
                 continue;
             }
@@ -389,7 +390,7 @@ impl Session {
         if resumed {
             self.sampler.borrow_mut().reset();
         }
-        let active = render && self.selected.get() == 0;
+        let active = render && !ui.get_vps();
         let network = active && ui.get_drawer_key() == "network";
         {
             let cfg = self.cfg.borrow();
@@ -459,7 +460,11 @@ impl Session {
     }
 
     fn toggle_drawer(&self, ui: &App, key: &str) {
-        if ui.get_pad() || ui.get_settings() || !CARDS.contains(&key) {
+        if ui.get_pad()
+            || ui.get_settings()
+            || (ui.get_vps() && self.selected.get() == 0)
+            || !CARDS.contains(&key)
+        {
             return;
         }
         let closing = ui.get_drawer_key().as_str() == key;
@@ -546,16 +551,21 @@ impl Session {
         memo_ok && config_ok
     }
 
-    fn page(self: &Rc<Self>, ui: &App, pad: bool) {
-        if !ui.get_settings() && ui.get_pad() == pad {
+    fn page(self: &Rc<Self>, ui: &App, pad: bool, vps: bool) {
+        if !ui.get_settings() && ui.get_pad() == pad && ui.get_vps() == vps {
             return;
         }
         if ui.get_pad() && !ui.get_settings() && !self.leave_editor(ui) {
             return;
         }
         self.reset_drawer(ui);
+        self.pause(ui);
+        self.selected.set(0);
+        ui.set_active_host(0);
+        ui.set_grouped(self.cfg.borrow().group_processes_by_app);
         ui.set_settings(false);
         ui.set_pad(pad);
+        ui.set_vps(vps);
         self.render_tasks(ui);
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
             self.show_note_list(ui);
@@ -644,8 +654,6 @@ impl Session {
         }
         ui.set_grouped(grouped);
         self.publish_pids(ui);
-        self.cfg.borrow_mut().group_processes_by_app = grouped;
-        self.save_config(ui);
         if self.selected.get() != 0 {
             self.cancel(ui);
             self.update_rows(Vec::new());
@@ -653,6 +661,8 @@ impl Session {
             self.request(ui);
             return;
         }
+        self.cfg.borrow_mut().group_processes_by_app = grouped;
+        self.save_config(ui);
         match ui.get_drawer_key().as_str() {
             "cpu" => {
                 if let Some((apps, individual)) = self.cpu_cache.borrow().as_ref() {
@@ -866,7 +876,26 @@ impl Session {
             );
         });
         bind!(on_page, |s, w, pad| {
-            s.page(&w, pad);
+            s.page(&w, pad, false);
+        });
+        bind!(on_open_vps, |s, w| {
+            s.page(&w, false, true);
+        });
+        bind!(on_copy_setup, |s, w| {
+            s.copy_note(&w, remote::SETUP);
+        });
+        let session = Rc::downgrade(self);
+        ui.on_configure_host(move |index, name, address, metrics, secret_input, delete| {
+            let Some(s) = session.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            let Some(w) = s.ui.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            s.configure_host(&w, index, &name, &address, metrics, &secret_input, delete)
+                .err()
+                .unwrap_or_default()
+                .into()
         });
         bind!(on_open_settings, |s, w| {
             s.toggle_settings(&w);
@@ -1090,14 +1119,17 @@ impl Session {
                         if let Some(s) = weak.upgrade() {
                             if let Some(w) = s.ui.upgrade() {
                                 let action = match ch.as_str() {
-                                    "1" => Some(false),
-                                    "2" => Some(true),
+                                    "1" => Some(1),
+                                    "2" => Some(2),
+                                    "3" => Some(3),
                                     "w" | "W" => None,
                                     _ => return EventResult::Propagate,
                                 };
                                 let _ = w.as_weak().upgrade_in_event_loop(move |w| {
-                                    if let Some(pad) = action {
-                                        w.invoke_page(pad);
+                                    if action == Some(3) {
+                                        w.invoke_open_vps();
+                                    } else if let Some(tab) = action {
+                                        w.invoke_page(tab == 2);
                                     } else {
                                         w.invoke_close_app();
                                     }
