@@ -194,6 +194,27 @@ impl Monitor {
         interval: u64,
     ) {
         self.severity = summary.severity();
+        // Alerts use the raw readings regardless of which cards are visible.
+        self.alerts = (
+            summary.temperature,
+            summary.memory.map(|m| m.percent()),
+            summary.storage.map(|s| s.free_percent),
+        );
+        if ui.get_mini() && !render {
+            ui.set_mini_cpu(
+                summary
+                    .cpu
+                    .map(|p| format!("{p:.1}").into())
+                    .unwrap_or_default(),
+            );
+            ui.set_mini_memory(
+                summary
+                    .memory
+                    .map(|m| format!("{:.1}", m.used as f64 / GIB).into())
+                    .unwrap_or_default(),
+            );
+            return;
+        }
         if render {
             if self
                 .last
@@ -207,16 +228,12 @@ impl Monitor {
             }
         }
         let scale = raster_scale(ui.window().scale_factor());
-        let show = |name: &str| {
-            (name != "network" && (cfg.alerts_enabled || ui.get_mini()))
-                || !cfg.hidden.iter().any(|k| k == name)
-        };
+        let show = |name: &str| !cfg.hidden.iter().any(|k| k == name);
         let theme = ui.global::<Theme>();
         if show("cpu") {
             let c = &mut self.cards[0];
             let values = &mut self.values[0];
             let (total, peak, temp) = (summary.cpu, summary.peak, summary.temperature);
-            self.alerts.0 = temp;
             let heat = temp.unwrap_or(0.);
             c.accent = warning(
                 theme.get_cpu(),
@@ -246,16 +263,13 @@ impl Monitor {
         if show("memory") {
             let c = &mut self.cards[1];
             let values = &mut self.values[1];
-            self.alerts.1 = None;
             if let Some(m) = summary.memory {
-                self.alerts.1 = Some(m.percent());
                 values.primary = format!(
                     "{:.1} / {:.1} GiB",
                     m.used as f64 / GIB,
                     m.total as f64 / GIB
                 )
                 .into();
-                values.secondary = format!("{:.0}%", m.percent()).into();
                 c.badge = m.pressure.badge().into();
                 self.memory_line = m.summary();
                 if render {
@@ -288,9 +302,7 @@ impl Monitor {
         if show("storage") {
             let c = &mut self.cards[2];
             let values = &mut self.values[2];
-            self.alerts.2 = None;
             let used = if let Some(s) = summary.storage {
-                self.alerts.2 = Some(s.free_percent);
                 values.primary = format!("{:.1} GiB", s.available / GIB).into();
                 let percent = s.used_percent.round() as u8;
                 c.gauge_label = format!("{percent}%").into();

@@ -622,21 +622,64 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
 }
 
 #[test]
+fn mini_shows_local_used_gib_and_preserves_temperature_alerts() {
+    use collectors::{memory::Memory, summary::Summary};
+
+    let d = Desktop::new();
+    d.ui.invoke_desktop_action("mini".into());
+    let cfg = Config {
+        hidden: vec!["cpu".into(), "memory".into()],
+        ..Config::default()
+    };
+    let sample = Summary {
+        cpu: Some(8.0),
+        temperature: Some(92.),
+        memory: Some(Memory {
+            used: 13 << 29,
+            total: 16 << 30,
+            swap_total: None,
+            swap_used: 0,
+            psi: None,
+            pressure: Default::default(),
+        }),
+        ..Summary::default()
+    };
+    let mut monitor = d.session.monitor.borrow_mut();
+    monitor.apply(&d.ui, &cfg, Instant::now(), false, sample, 1);
+    assert_eq!(d.ui.get_mini_cpu(), "8.0");
+    assert_eq!(d.ui.get_mini_memory(), "6.5");
+    assert_eq!(monitor.alerts, (Some(92.), Some(40.625), None));
+    monitor.apply(&d.ui, &cfg, Instant::now(), false, Summary::default(), 1);
+    assert!(d.ui.get_mini_cpu().is_empty() && d.ui.get_mini_memory().is_empty());
+}
+
+#[test]
 fn mini_focus_controls_are_outside_the_drag_region() {
     let d = Desktop::new();
     assert_eq!(d.ui.get_hosts().row_count(), 0);
     d.ui.invoke_desktop_action("mini".into());
     d.advance(100);
-    assert!(!d.ui.invoke_drag_at(250., 18.));
-    assert_eq!(d.ui.get_focus_label(), "25m");
-    d.click(294., 18.);
+    assert!(d.ui.invoke_drag_at(213., 18.));
+    for x in [214., 230., 252., 300., 313.] {
+        assert!(!d.ui.invoke_drag_at(x, 18.));
+    }
+    assert_eq!(d.ui.get_focus_label(), "25:00");
+    assert!(!d.ui.get_focus_paused() && !d.session.focus_clock.running());
+    d.click(300., 18.);
     assert_eq!(d.config().focus_minutes, 45);
-    d.click(252., 18.);
+    d.click(230., 18.);
     assert!(d.ui.get_focusing() && d.session.focus_clock.running());
+    // The former preset area pauses the running timer, never resets it.
+    d.click(300., 18.);
+    assert!(d.ui.get_focus_paused() && !d.session.focus_clock.running());
     d.click(252., 18.);
-    assert!(!d.ui.get_focusing() && !d.session.focus_clock.running());
-    d.click(294., 18.);
-    assert_eq!(d.ui.get_focus_label(), "45m");
+    assert!(d.ui.get_focusing() && !d.ui.get_focus_paused());
+    d.click(252., 18.);
+    assert!(d.ui.get_focus_paused());
+    d.click(300., 18.);
+    assert_eq!(d.ui.get_focus_label(), "45:00");
+    assert_eq!(d.ui.get_focus_remaining(), 1.);
+    assert!(!d.ui.get_focus_paused() && !d.session.focus_clock.running());
 }
 
 #[test]

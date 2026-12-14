@@ -171,10 +171,27 @@ def verify(binary, temp):
         win = window(app)
         output("xdotool", "mousemove", "--window", win, 180, 19, "click", "--repeat", 2, "--delay", 150, "1")
         height(36)
-        click(294, 18)
+        def mini_readable():
+            pixel = capture(win)
+            return all(contrast_on_white(pixel, (x, 8, width, 20)) >= 4.5
+                       for x, width in [(47, 39), (145, 43), (245, 41)])
+
+        def paused_ring():
+            pixel = capture(win)
+            # The paused dial turns amber. Sample the ring, not the text.
+            return any(((pixel(x, y) >> 16) & 255) - (pixel(x, y) & 255) > 90
+                       for x in range(221, 239) for y in range(9, 27))
+
+        wait_for(mini_readable, "missing Mini Pill CPU, GiB or timer digits")
+        click(300, 18)
         setting("focus_minutes", "45")
-        click(252, 18)
-        click(294, 18)
+        click(230, 18)
+        click(300, 18)
+        wait_for(paused_ring, "right side of running timer did not pause")
+        click(300, 18)
+        wait_for(lambda: not paused_ring(), "reset did not restore the idle dial")
+        click(300, 18)
+        setting("focus_minutes", "25")
         height(36)
         output("xdotool", "mousemove", "--window", win, 180, 18, "click", "--repeat", 2, "--delay", 150, "1")
         height(310)

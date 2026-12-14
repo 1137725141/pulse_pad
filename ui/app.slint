@@ -2,7 +2,8 @@ import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
 import { Theme, HealthRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
-import { Action, Dot } from "theme.slint";
+import { Dot } from "theme.slint";
+import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
 import { MemoPage } from "pages/memo_page.slint";
@@ -19,9 +20,13 @@ export component App inherits Window {
     in property <string> memory-line;
     in property <string> focus-label;
     in property <bool> focusing;
+    in property <bool> focus-paused;
+    in property <float> focus-remaining;
+    pure callback focus-ring(float, float) -> image;
     callback focus-action(string);
     in property <bool> mini;
-    in property <string> mini-text;
+    in property <string> mini-cpu;
+    in property <string> mini-memory;
     in property <bool> alert-pulse;
     in property <string> feedback;
     in property <bool> close-to-tray;
@@ -113,7 +118,7 @@ export component App inherits Window {
     background: transparent; default-font-family: "PulsePad UI"; default-font-size: 13px;
 
     public pure function drag-at(px: float, py: float) -> bool {
-        return root.mini ? px < 228 && py >= 0 && py < 36 : toolbar.drag-at(px * 1px, py * 1px);
+        return root.mini ? pill.drag-at(px * 1px, py * 1px) : toolbar.drag-at(px * 1px, py * 1px);
     }
     forward-focus: keys;
     keys := FocusScope {
@@ -142,21 +147,12 @@ export component App inherits Window {
             Rectangle { border-radius: 14px; border-width: 1px; border-color: root.alert-pulse ? Theme.amber : Theme.frame;
                 animate border-color { duration: 500ms; easing: ease-in-out; } }
         }
-        if root.mini: Rectangle {
-            Text { x: 8px; y: 0px; width: 217px; height: 36px; text: root.mini-text;
-                color: Theme.text; font-family: Theme.numbers; font-size: 12px;
-                vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
-            Rectangle { x: 228px; y: 5px; width: 85px; height: 26px; border-radius: 10px; background: Theme.field;
-                Action { x: 0px; width: 51px; height: parent.height; label: root.focus-label;
-                    selected: root.focusing; ink: Theme.text; type-size: 12px; family: Theme.numbers;
-                    triggered => {root.focus-action("toggle");} }
-                Rectangle { x: 51px; y: 6px; width: 1px; height: 14px; background: Theme.edge; }
-                Action { x: 52px; width: 33px; height: parent.height;
-                    property <bool> idle: root.focus-label == "25m" || root.focus-label == "45m";
-                    label: self.idle ? (root.focus-label == "25m" ? "45m" : "25m") : "复位";
-                    family: self.idle ? Theme.numbers : Theme.notes-font; type-size: 10px; ink: Theme.label;
-                    triggered => {root.focus-action(self.idle ? "preset" : "reset");} }
-            }
+        pill := MiniPill {
+            visible: root.mini; x: 0px; y: 0px; width: parent.width;
+            cpu: root.mini-cpu; memory: root.mini-memory;
+            time: root.focus-label; running: root.focusing; paused: root.focus-paused;
+            ring: root.focus-ring(root.focus-remaining, 1px / 1phx);
+            action(a) => { root.focus-action(a); }
         }
         if root.feedback != "" && !root.mini: Text {x: 110px; y: 8px; width: 110px; height: 22px; text: root.feedback;
             overflow: elide; color: Theme.amber; font-size: 11px; vertical-alignment: center;}
@@ -166,7 +162,7 @@ export component App inherits Window {
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
         }
-        if root.config-error || root.status == "保存失败": Text {
+        if !root.mini && (root.config-error || root.status == "保存失败"): Text {
             x: 112px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
             vertical-alignment: center;
         }

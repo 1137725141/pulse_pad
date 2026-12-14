@@ -791,6 +791,7 @@ impl Session {
                 s.save_config(&w);
             }
         });
+        ui.on_focus_ring(renderer::gauge::countdown);
         bind!(on_focus_action, |s, w, action| {
             s.focus_action(&w, action.as_str());
         });
