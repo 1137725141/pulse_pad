@@ -230,24 +230,10 @@ impl Session {
             });
     }
     pub(super) fn check_alerts(&self, ui: &App) {
-        let m = self.monitor.borrow();
-        let temp = if m.cards[0].badge.is_empty() {
-            String::new()
-        } else {
-            format!(" · {}°C", m.cards[0].badge)
-        };
-        ui.set_mini_text(
-            format!(
-                "CPU {}{}  |  MEM {}",
-                m.values[0].primary, temp, m.values[1].secondary
-            )
-            .into(),
-        );
         if !self.cfg.borrow().alerts_enabled {
             return;
         }
-        let (temp, mem, free) = m.alerts;
-        drop(m);
+        let (temp, mem, free) = self.monitor.borrow().alerts;
         for text in self
             .alerts
             .borrow_mut()

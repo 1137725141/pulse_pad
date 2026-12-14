@@ -3,17 +3,44 @@ use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
 use std::f32::consts::TAU;
 
 fn raster(percent: f32, accent: Color, scale: usize) -> SharedPixelBuffer<Rgba8Pixel> {
-    let width = WIDTH * scale;
-    let mut image = SharedPixelBuffer::new(width as u32, (HEIGHT * scale) as u32);
-    let factor = scale as f32;
-    let edge = 1.9 * factor + 0.5;
-    let radius = 17.8 * factor;
+    ring(
+        percent,
+        accent,
+        (WIDTH * scale, HEIGHT * scale),
+        17.8 * scale as f32,
+        1.9 * scale as f32,
+    )
+}
+
+pub fn countdown(fraction: f32, scale: f32) -> Image {
+    // The pill tints the alpha mask according to the timer state.
+    let white = Color::from_rgb_u8(255, 255, 255);
+    let side = (18. * scale).round().clamp(1., 36.) as usize;
+    let factor = side as f32 / 18.;
+    Image::from_rgba8_premultiplied(ring(
+        fraction * 100.,
+        white,
+        (side, side),
+        7.5 * factor,
+        0.8 * factor,
+    ))
+}
+
+fn ring(
+    percent: f32,
+    accent: Color,
+    (width, height): (usize, usize),
+    radius: f32,
+    half_stroke: f32,
+) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut image = SharedPixelBuffer::new(width as u32, height as u32);
+    let edge = half_stroke + 0.5;
     let end = TAU * percent.clamp(0., 100.) / 100.;
     let cap = (radius * end.sin(), -radius * end.cos());
     let track = Color::from_argb_u8(29, 255, 255, 255);
     for (i, px) in image.make_mut_slice().iter_mut().enumerate() {
         let x = (i % width) as f32 + 0.5 - width as f32 / 2.;
-        let y = (i / width) as f32 + 0.5 - HEIGHT as f32 * factor / 2.;
+        let y = (i / width) as f32 + 0.5 - height as f32 / 2.;
         let radial = (x.hypot(y) - radius).abs();
         if radial > edge {
             continue;
@@ -41,6 +68,14 @@ pub fn image(percent: f32, accent: Color, scale: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn focus_ring_matches_compact_pixels_and_caps_at_retina() {
+        for (scale, side) in [(0.85, 15), (1., 18), (1.7, 31), (2., 36), (3., 36)] {
+            let size = countdown(0.5, scale).size();
+            assert_eq!((size.width, size.height), (side, side));
+        }
+    }
+
     #[test]
     fn arc_starts_at_noon_and_fills_clockwise() {
         let color = Color::from_rgb_u8(45, 200, 128);

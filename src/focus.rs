@@ -28,10 +28,13 @@ impl Focus {
         }
         false
     }
+    fn paused(&self) -> bool {
+        self.deadline.is_none() && self.remaining < Duration::from_secs(self.minutes * 60)
+    }
+    fn fraction(&self) -> f32 {
+        self.remaining.as_secs_f32() / (self.minutes * 60) as f32
+    }
     fn label(&self) -> String {
-        if self.deadline.is_none() && self.remaining == Duration::from_secs(self.minutes * 60) {
-            return format!("{}m", self.minutes);
-        }
         let seconds = self.remaining.as_millis().div_ceil(1000);
         format!("{:02}:{:02}", seconds / 60, seconds % 60)
     }
@@ -56,6 +59,8 @@ impl Session {
         let done = f.action(action, now());
         ui.set_focus_label(f.label().into());
         ui.set_focusing(f.deadline.is_some());
+        ui.set_focus_paused(f.paused());
+        ui.set_focus_remaining(f.fraction());
         if action == "preset" {
             self.cfg.borrow_mut().focus_minutes = f.minutes;
             self.save_config(ui);
@@ -83,11 +88,29 @@ impl Session {
 mod tests {
     use super::*;
     #[test]
+    fn ring_freezes_on_pause_and_refills_at_expiry() {
+        let t = now();
+        let mut f = Focus::new(25);
+        f.action("toggle", t);
+        f.action("toggle", t + Duration::from_secs(750));
+        assert!(f.paused());
+        assert_eq!(f.label(), "12:30");
+        assert_eq!(f.fraction(), 0.5);
+        let later = t + Duration::from_secs(3600);
+        assert!(!f.tick(later));
+        assert_eq!(f.fraction(), 0.5);
+        f.action("toggle", later);
+        assert!(f.tick(later + Duration::from_secs(750)));
+        assert_eq!(f.fraction(), 1.);
+        assert!(!f.paused());
+    }
+
+    #[test]
     fn pause_resume_switch_and_expire_once_even_after_sleep() {
         let t = now();
         let mut f = Focus::new(25);
         f.action("preset", t);
-        assert_eq!(f.label(), "45m");
+        assert_eq!(f.label(), "45:00");
         f.action("toggle", t);
         f.action("toggle", t + Duration::from_secs(1));
         assert_eq!(f.label(), "44:59");
@@ -95,7 +118,7 @@ mod tests {
         assert!(!f.tick(t + Duration::from_secs(2898)));
         assert!(f.tick(t + Duration::from_secs(2899)));
         assert!(!f.tick(t + Duration::from_secs(3000)));
-        assert_eq!(f.label(), "45m");
+        assert_eq!(f.label(), "45:00");
         f.action("toggle", t);
         f.action("reset", t);
         assert!(f.deadline.is_none());

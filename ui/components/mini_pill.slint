@@ -1,0 +1,98 @@
+import { Theme } from "../theme.slint";
+
+component Reading inherits Rectangle {
+    in property <string> title;
+    in property <color> accent;
+    in property <string> value;
+    in property <string> unit;
+
+    Text {
+        x: 0px; height: parent.height; text: root.title;
+        font-family: Theme.numbers; font-size: 11px; letter-spacing: 0.4px;
+        color: root.accent; vertical-alignment: center;
+    }
+    number := Text {
+        x: 32px; height: parent.height; text: root.value == "" ? "--" : root.value;
+        font-family: Theme.numbers; font-size: root.value.character-count > 5 ? 12px : 14px;
+        color: Theme.text; vertical-alignment: center;
+    }
+    Text {
+        x: number.x + number.preferred-width + (root.unit == "%" ? 1px : 3px);
+        y: 1px; height: parent.height; text: root.value == "" ? "" : root.unit;
+        font-family: Theme.ui-font; font-size: 11px; color: Theme.label; vertical-alignment: center;
+    }
+}
+
+export component MiniPill inherits Rectangle {
+    in property <string> cpu;
+    in property <string> memory;
+    in property <string> time;
+    in property <bool> running;
+    in property <bool> paused;
+    in property <image> ring;
+    callback action(string);
+    height: 36px;
+
+    public pure function drag-at(px: length, py: length) -> bool {
+        return px >= 0px && px < timer.x && py >= 0px && py < root.height;
+    }
+    Reading { x: 15px; width: 82px; height: parent.height;
+        title: "CPU"; accent: Theme.cpu; value: root.cpu; unit: "%"; }
+    Rectangle { x: 99px; y: 11px; width: 1px; height: 14px; background: Theme.edge; }
+    Reading { x: 113px; width: 96px; height: parent.height;
+        title: "MEM"; accent: Theme.memory; value: root.memory; unit: "GiB"; }
+    TouchArea { x: 0px; y: 0px; width: timer.x; height: parent.height; mouse-cursor: grab; }
+
+    timer := Rectangle {
+        x: parent.width - self.width - 6px; y: 5px; width: 100px; height: 26px;
+        property <color> accent: root.paused ? Theme.amber : #6fe1cc;
+        border-radius: 13px;
+        background: self.accent.with-alpha(root.running ? 0.14 : 0.08);
+        border-width: 1px; border-color: self.accent.with-alpha(0.17);
+
+        // While counting, the whole capsule pauses. Reset is only exposed after pausing.
+        toggle := Rectangle {
+            x: 0px; y: 0px; width: root.running ? parent.width : 74px; height: parent.height;
+            border-radius: 13px;
+            background: hit.pressed ? Theme.edge : hit.has-hover ? Theme.divider : transparent;
+            accessible-role: button;
+            accessible-label: (root.running ? "暂停专注 " : root.paused ? "继续专注 " : "开始专注 ") + root.time;
+            accessible-action-default => { root.action("toggle"); }
+            dial := Rectangle {
+                x: root.running ? 19px : 7px; y: 4px; width: 18px; height: 18px;
+                Image { width: parent.width; height: parent.height; source: root.ring; colorize: timer.accent; }
+                if !root.running: Image {
+                    x: 5px; y: 5px; width: 8px; height: 8px;
+                    source: @image-url("../assets/play.png"); colorize: timer.accent;
+                }
+                for side in [6px, 10px]: Rectangle { visible: root.running;
+                    x: side; y: 6px; width: 2px; height: 6px; border-radius: 1px; background: timer.accent;
+                }
+            }
+            Text {
+                x: dial.x + dial.width + 6px; height: parent.height; text: root.time;
+                font-size: 14px; font-family: Theme.numbers; vertical-alignment: center;
+                color: root.running || root.paused ? timer.accent : Theme.text;
+            }
+            hit := TouchArea { mouse-cursor: pointer; clicked => { root.action("toggle"); } }
+        }
+        if !root.running: Rectangle {
+            x: toggle.width; y: 0px; width: parent.width - self.x; height: parent.height;
+            border-radius: 13px;
+            background: aux.pressed ? Theme.edge : aux.has-hover ? Theme.divider : transparent;
+            accessible-role: button;
+            accessible-label: root.paused ? "重置专注计时" : "切换 25 / 45 分钟";
+            accessible-action-default => { root.action(root.paused ? "reset" : "preset"); }
+            Image {
+                width: root.paused ? 13px : 11px; height: self.width;
+                x: (parent.width - self.width) / 2 - 1px; y: (parent.height - self.height) / 2;
+                source: root.paused ? @image-url("../assets/refresh.png") : @image-url("../assets/presets.png");
+                colorize: aux.has-hover ? Theme.text : Theme.label;
+            }
+            aux := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.action(root.paused ? "reset" : "preset"); }
+            }
+        }
+    }
+}
