@@ -48,7 +48,7 @@ struct Client {
     http: ureq::Agent,
     base: String,
     key: String,
-    handshake: Arc<OnceLock<probes::Handshake>>,
+    handshake: Arc<OnceLock<probes::Sample>>,
 }
 impl Client {
     fn new(cfg: &HostConfig) -> Result<Self, &'static str> {
@@ -126,7 +126,7 @@ impl Client {
 
 struct Reply {
     generation: u64,
-    ping: Option<probes::Handshake>,
+    ping: Option<probes::Sample>,
     route: Option<routes::Route>,
     problem: &'static str,
     summary: Option<Summary>,
@@ -169,18 +169,12 @@ impl Reply {
     ) -> Result<(), &'static str> {
         if !cfg.metrics() {
             let (_, address) = endpoint(&cfg.url)?;
-            let mut ping =
-                probes::connect(&address, Instant::now(), Duration::from_millis(1500), true)
-                    .map_err(|err| match err.kind() {
-                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TIMEOUT,
-                        _ => "无法连接",
-                    })?;
-            // A TCP-only card may intentionally time an internal service over
-            // a VPN. Keep that timing just as we do for a private agent.
-            if ping.peer.is_some_and(transport::private) {
-                ping.tunnel = false;
-            }
-            self.ping = Some(ping);
+            self.ping = Some(
+                probes::service(&address, transport::private).map_err(|err| match err.kind() {
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TIMEOUT,
+                    _ => "无法连接",
+                })?,
+            );
             return Ok(());
         }
         let client = Client::new(cfg)?;
@@ -239,7 +233,7 @@ impl Host {
     }
     fn record_ping(
         &mut self,
-        ping: Option<probes::Handshake>,
+        ping: Option<probes::Sample>,
         route: Option<routes::Route>,
         t: Instant,
         interval: Duration,
@@ -278,16 +272,16 @@ impl Host {
             None if matches!(self.problem, PRIVATE_ONLY | CHECK_TOKEN | CHECK_ADDRESS) => {
                 LinkReading {
                     status: LinkState::Invalid,
-                    ms: 0,
+                    ..Default::default()
                 }
             }
             None if self.problem == TIMEOUT => LinkReading {
                 status: LinkState::Timeout,
-                ms: 0,
+                ..Default::default()
             },
             None if self.failed.is_some() => LinkReading {
                 status: LinkState::Offline,
-                ms: 0,
+                ..Default::default()
             },
             None => LinkReading::default(),
         };
@@ -295,7 +289,7 @@ impl Host {
             Some((_, check)) => check.reading(),
             None if !cfg.public_input().is_empty() => LinkReading {
                 status: LinkState::Invalid,
-                ms: 0,
+                ..Default::default()
             },
             None => LinkReading::default(),
         };
@@ -523,11 +517,10 @@ impl Session {
             if reply.summary.is_none() && reply.problem.is_empty() {
                 h.last_seen = Some(t);
                 h.failed = None;
-                h.severity = i32::from(
-                    h.ping
-                        .as_ref()
-                        .is_some_and(|v| matches!(v.status, LinkState::Slow | LinkState::Tunnel)),
-                );
+                h.severity =
+                    i32::from(h.ping.as_ref().is_some_and(|v| {
+                        matches!(v.status, LinkState::Slow | LinkState::NoResponse)
+                    }));
             } else {
                 h.record(t, reply.summary.as_ref());
             }
@@ -610,7 +603,7 @@ mod tests {
         let info = client.get::<Summary>("/v1/summary").unwrap().unwrap();
         let ping = client.handshake.get().unwrap();
         assert_eq!(ping.peer, Some(endpoint.ip()));
-        assert!(!ping.tunnel);
+        assert_eq!(ping.timing, crate::LinkTiming::Tcp);
         assert!(info.sampled_at > 0 && info.cpu.is_some() && info.storage.is_some());
         assert!(info.memory.unwrap().total > 0);
         for kind in [Detail::Memory, Detail::Cpu] {
@@ -706,12 +699,7 @@ mod tests {
         let mut a = Host::new(&cfg);
         let mut b = Host::new(&cfg);
         let push = |host: &mut Host, ms, route| {
-            let sample = probes::Handshake {
-                ms,
-                peer: None,
-                source: None,
-                tunnel: false,
-            };
+            let sample = probes::Sample::tcp(ms, None);
             host.record_ping(Some(sample), route, t, Duration::from_secs(5));
             host.record(
                 t,
