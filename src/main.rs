@@ -921,7 +921,7 @@ impl Session {
             let enabled = !w.get_vps_background();
             w.set_vps_background(enabled);
             s.cfg.borrow_mut().vps_background = enabled;
-            s.reset_host_alerts();
+            s.pause_host_alerts();
             s.save_config(&w);
         });
         bind!(on_select_host, |s, w, idx| {
@@ -941,7 +941,7 @@ impl Session {
             w.set_alerts_enabled(enabled);
             s.cfg.borrow_mut().alerts_enabled = enabled;
             s.alerts.replace(Default::default());
-            s.reset_host_alerts();
+            s.pause_host_alerts();
             s.save_config(&w);
         });
         bind!(on_open_search, |s, w| {

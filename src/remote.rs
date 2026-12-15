@@ -284,7 +284,9 @@ impl Host {
         } else if self.failed.is_some() || self.last_seen.is_none() {
             -1
         } else {
-            self.severity
+            // The client knows about sustained CPU load, which cannot be
+            // inferred from a single summary or by an older agent.
+            self.severity.max(i32::from(self.watch.resource_alert()))
         };
         let age = self
             .last_seen
@@ -398,7 +400,7 @@ impl Host {
 
     fn set_paused(&mut self, cfg: &HostConfig) {
         self.pause();
-        self.watch = Default::default();
+        self.watch.pause();
         self.primary.pause();
         self.comparison.pause();
         self.pending = None;
@@ -614,9 +616,16 @@ impl Session {
         }
     }
 
-    pub(super) fn reset_host_alerts(&self) {
+    pub(super) fn pause_host_alerts(&self) {
+        let enabled = self.cfg.borrow().alerts_enabled;
         for host in self.hosts.borrow_mut().iter_mut() {
-            host.watch = Default::default();
+            if enabled {
+                host.watch.pause();
+            } else {
+                // The master switch stops evaluation, so no latched CPU
+                // warning should outlive a deliberate opt-out.
+                host.watch = Default::default();
+            }
         }
     }
 
@@ -978,6 +987,36 @@ mod tests {
         push(&mut a, 81, None);
         assert_eq!(a.row(&cfg, t).ping, probes::latency(81));
         assert_eq!(b.row(&cfg, t).ping, probes::latency(18));
+    }
+
+    #[test]
+    fn sustained_cpu_alert_tints_the_row_without_overriding_an_outage_or_critical_flag() {
+        let cfg: HostConfig = toml::from_str("name = 'test'\nurl = '127.0.0.1'").unwrap();
+        let mut h = Host::default();
+        let start = now();
+        let step = Duration::from_secs(30);
+        let mut summary = Summary {
+            sampled_at: crate::memo::now() / 1000,
+            cpu: Some(97.),
+            ..Default::default()
+        };
+        for i in 0..=2 {
+            let t = start + step * i;
+            h.record(t, Some(&summary));
+            h.watch.sample(t, step, true, Some(&summary));
+            assert_eq!(h.row(&cfg, t).level, i32::from(i == 2));
+        }
+        let t = start + 3 * step;
+        h.record(t, None);
+        assert_eq!(h.row(&cfg, t).level, -1);
+        summary.alerts.low_disk = true;
+        h.record(t, Some(&summary));
+        assert_eq!(h.row(&cfg, t).level, 2);
+        summary.alerts.low_disk = false;
+        summary.cpu = Some(70.);
+        h.record(t, Some(&summary));
+        h.watch.sample(t, step, true, Some(&summary));
+        assert_eq!(h.row(&cfg, t).level, 0);
     }
 
     #[test]

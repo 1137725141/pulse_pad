@@ -70,6 +70,10 @@ pub(crate) struct Alarm {
     active: bool,
 }
 impl Alarm {
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+
     pub(crate) fn interrupt(&mut self) {
         self.since = None;
     }
