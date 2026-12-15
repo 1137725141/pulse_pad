@@ -180,6 +180,26 @@ fn opening_cpu_drawer_allows_a_full_interval_after_the_baseline() {
 }
 
 #[test]
+fn opening_cpu_near_a_three_second_tick_keeps_the_summary_baseline() {
+    let d = Desktop::new();
+    d.ui.invoke_frequency(3);
+    let at = collectors::summary::now();
+    d.ui.invoke_page(true);
+    let s = &d.session;
+    s.refresh_at(&d.ui, Refresh::Timer, at + Duration::from_secs(3));
+    d.ui.invoke_page(false);
+    let opened = at + Duration::from_millis(5500);
+    d.ui.set_drawer_key("cpu".into());
+    s.refresh_at(&d.ui, Refresh::OpenCpu, opened);
+    assert!(s.busy.get());
+    assert_eq!(s.monitor.borrow().age(opened), Some(Duration::ZERO));
+    d.ui.invoke_activate("cpu".into());
+    s.refresh_at(&d.ui, Refresh::Timer, opened + Duration::from_secs(3));
+    let m = s.monitor.borrow();
+    assert!(m.latest.network.iter().any(|rate| !rate.baseline));
+}
+
+#[test]
 fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     let d = Desktop::new();
     assert!(d.ui.get_pinned() && d.config().always_on_top);
@@ -238,7 +258,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
 fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     let d = Desktop::new();
     d.ui.invoke_page(true);
-    assert!(d.session.clock.running()); // Low-rate background alerts continue without graphs.
+    assert!(d.session.clock.running()); // Local history continues without rendering charts.
     for title in ["first", "中文", "last"] {
         d.ui.invoke_add(title.into());
     }
@@ -475,21 +495,171 @@ fn charts_pause_off_monitor_and_disk_image_survives_summary_ticks() {
     assert_eq!(d.ui.get_charts().row_data(2).unwrap().size().width, 80);
     d.ui.window()
         .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2. });
-    d.session.tick(&d.ui);
+    d.session.refresh(&d.ui, Refresh::View);
     for i in [1, 2] {
         assert_eq!(d.ui.get_charts().row_data(i).unwrap().size().width, 160);
     }
     let disk = images()[2];
     assert!(disk.is_some());
-    d.session.tick(&d.ui);
+    d.session.refresh(&d.ui, Refresh::View);
     assert_eq!(images()[2], disk);
     let snapshot = images();
     d.ui.invoke_open_settings();
-    d.session.tick(&d.ui);
+    d.session.refresh(&d.ui, Refresh::View);
     assert_eq!(images(), snapshot);
     d.ui.invoke_page(true);
-    d.session.tick(&d.ui);
+    d.session.refresh(&d.ui, Refresh::View);
     assert_eq!(images(), snapshot);
+}
+
+#[test]
+fn local_sampling_continues_on_every_page_without_rendering_or_restarting_the_clock() {
+    let d = Desktop::new();
+    d.ui.invoke_toggle_alerts();
+    let at = collectors::summary::now();
+    let s = &d.session;
+    let original = s.monitor.borrow().charts.clone();
+    let mut seconds = 0;
+    for page in ["notes", "settings", "vps", "mini"] {
+        match page {
+            "notes" => d.ui.invoke_page(true),
+            "settings" => d.ui.invoke_open_settings(),
+            "vps" => d.ui.invoke_open_vps(),
+            _ => d.ui.invoke_desktop_action("mini".into()),
+        }
+        assert_eq!(s.clock.interval(), Duration::from_secs(1));
+        for _ in 0..6 {
+            seconds += 1;
+            let now = at + Duration::from_secs(seconds);
+            s.refresh_at(&d.ui, Refresh::Timer, now);
+            let m = s.monitor.borrow();
+            assert_eq!(m.age(now), Some(Duration::ZERO), "{page}");
+            assert!(m.latest.memory.is_some());
+            assert!(m.latest.network.iter().any(|r| !r.baseline), "{page}");
+            assert!(!s.busy.get());
+            for (chart, old) in m.charts.iter().zip(&original) {
+                if old.size().width > 0 {
+                    assert_eq!(chart, old, "offscreen chart changed on {page}");
+                }
+            }
+        }
+    }
+    d.ui.invoke_desktop_action("mini".into());
+    d.ui.invoke_page(false);
+    assert_eq!(d.ui.get_charts().row_data(1).unwrap().size().width, 80);
+    assert!(!s.view_paused.get());
+    // Repeated navigation within the same sample slot must not measure a
+    // few milliseconds of CPU/network activity or replace the latest sample.
+    let next = at + Duration::from_secs(seconds + 1);
+    s.refresh_at(&d.ui, Refresh::Timer, next);
+    s.refresh_at(&d.ui, Refresh::View, next + Duration::from_millis(800));
+    assert_eq!(
+        s.monitor.borrow().age(next + Duration::from_secs(1)),
+        Some(Duration::from_secs(1))
+    );
+}
+
+#[test]
+fn hidden_window_slows_the_clock_and_resumes_using_the_previous_period() {
+    let d = Desktop::new();
+    d.ui.invoke_toggle_alerts();
+    d.ui.invoke_frequency(2);
+    let s = &d.session;
+    d.ui.invoke_activate("memory".into());
+    d.ui.invoke_desktop_action("toggle".into());
+    assert!(!d.ui.window().is_visible() && !s.busy.get());
+    assert_eq!(s.clock.interval(), Duration::from_secs(5));
+    let at = collectors::summary::now();
+    for i in [5, 10] {
+        let now = at + Duration::from_secs(i);
+        s.refresh_at(&d.ui, Refresh::Timer, now);
+        assert!(!s.busy.get() && s.view_paused.get());
+        let m = s.monitor.borrow();
+        assert_eq!(m.age(now), Some(Duration::ZERO));
+        assert!(m.latest.network.iter().any(|r| !r.baseline));
+    }
+    // Waking four seconds into a five-second tray interval is on time.
+    d.ui.show().unwrap();
+    s.refresh_at(&d.ui, Refresh::View, at + Duration::from_secs(14));
+    assert_eq!(s.clock.interval(), Duration::from_secs(2));
+    assert!(!s.view_paused.get() && s.busy.get());
+    assert!(s
+        .monitor
+        .borrow()
+        .latest
+        .network
+        .iter()
+        .any(|r| !r.baseline));
+    d.ui.invoke_activate("memory".into());
+    // Missing many actual ticks must still invalidate both rate baselines.
+    s.refresh_at(&d.ui, Refresh::Timer, at + Duration::from_secs(40));
+    let m = s.monitor.borrow();
+    assert!(m.latest.cpu.is_none());
+    assert!(m.latest.network.iter().all(|r| r.baseline));
+}
+
+#[test]
+fn offscreen_history_draws_real_samples_across_tray_periods_and_breaks_after_sleep() {
+    use collectors::{memory::Memory, network::Rate, summary::Summary};
+    let d = Desktop::new();
+    let cfg = Config::default();
+    let at = Instant::now();
+    let mut monitor = Monitor::new(&d.ui);
+    let sample = || Summary {
+        cpu: Some(50.),
+        memory: Some(Memory {
+            used: 50,
+            total: 100,
+            swap_total: None,
+            swap_used: 0,
+            psi: None,
+            pressure: Default::default(),
+        }),
+        network: vec![Rate {
+            name: "eth0".into(),
+            up: 2000.,
+            down: 500.,
+            ..Default::default()
+        }],
+        ..Summary::default()
+    };
+    for (sec, interval) in [
+        (0, 1),
+        (1, 1),
+        (6, 5),
+        (11, 5),
+        (15, 5),
+        (16, 1),
+        (35, 1),
+        (36, 1),
+    ] {
+        monitor.record(
+            &cfg.network,
+            at + Duration::from_secs(sec),
+            sample(),
+            interval,
+        );
+    }
+    assert!(monitor.charts.iter().all(|image| image.size().width == 0));
+    for scale in [1, 2] {
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale as f32,
+            });
+        monitor.render(&d.ui, &cfg);
+        for i in [0, 1, 3] {
+            let image = monitor.charts[i].to_rgba8_premultiplied().unwrap();
+            let has_ink = |x: usize| {
+                image
+                    .as_slice()
+                    .chunks_exact(80 * scale)
+                    .any(|row| row[x * scale].a > 0)
+            };
+            assert!((5..35).all(has_ink), "tray gap in chart {i}");
+            assert!((42..69).all(|x| !has_ink(x)), "sleep joined in chart {i}");
+            assert!(has_ink(75));
+        }
+    }
 }
 
 #[test]
@@ -628,10 +798,7 @@ fn mini_shows_local_used_gib_and_preserves_temperature_alerts() {
 
     let d = Desktop::new();
     d.ui.invoke_desktop_action("mini".into());
-    let cfg = Config {
-        hidden: vec!["cpu".into(), "memory".into()],
-        ..Config::default()
-    };
+    d.session.cfg.borrow_mut().hidden = vec!["cpu".into(), "memory".into()];
     let sample = Summary {
         cpu: Some(8.0),
         temperature: Some(92.),
@@ -645,12 +812,17 @@ fn mini_shows_local_used_gib_and_preserves_temperature_alerts() {
         }),
         ..Summary::default()
     };
+    let now = collectors::summary::now();
+    let cfg = d.session.cfg.borrow();
     let mut monitor = d.session.monitor.borrow_mut();
-    monitor.apply(&d.ui, &cfg, Instant::now(), false, sample, 1);
+    monitor.record(&cfg.network, now, sample, 1);
+    monitor.render_mini(&d.ui);
     assert_eq!(d.ui.get_mini_cpu(), "8.0");
     assert_eq!(d.ui.get_mini_memory(), "6.5");
-    assert_eq!(monitor.alerts, (Some(92.), Some(40.625), None));
-    monitor.apply(&d.ui, &cfg, Instant::now(), false, Summary::default(), 1);
+    assert_eq!(monitor.latest.temperature, Some(92.));
+    assert_eq!(monitor.latest.memory.unwrap().percent(), 40.625);
+    monitor.record(&cfg.network, now, Summary::default(), 1);
+    monitor.render_mini(&d.ui);
     assert!(d.ui.get_mini_cpu().is_empty() && d.ui.get_mini_memory().is_empty());
 }
 

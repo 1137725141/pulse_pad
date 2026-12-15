@@ -305,7 +305,7 @@ impl Session {
             return;
         }
         self.reset_drawer(ui);
-        self.pause(ui);
+        self.pause_view(ui);
         self.selected.set(n);
         ui.set_active_host(index);
         ui.set_grouped(n == 0 && self.cfg.borrow().group_processes_by_app);
@@ -316,10 +316,10 @@ impl Session {
             h.monitor.get_or_insert_with(|| Monitor::new(ui));
             h.pause();
         }
-        self.tick(ui);
+        self.refresh(ui, crate::Refresh::View);
     }
     pub(super) fn poll_hosts(&self, ui: &App, force: bool, refresh: bool) {
-        if !ui.get_vps() || self.paused.get() || self.hosts.borrow().is_empty() {
+        if !ui.get_vps() || self.view_paused.get() || self.hosts.borrow().is_empty() {
             return;
         }
         let selected = self.selected.get();
@@ -391,7 +391,7 @@ impl Session {
                 Ok(r) => r,
             };
             h.pending = None;
-            if !ui.get_vps() || self.paused.get() {
+            if !ui.get_vps() || self.view_paused.get() {
                 h.last_attempt = None;
                 continue;
             }
@@ -422,7 +422,8 @@ impl Session {
                 // Local NIC preferences do not refer to the remote machine.
                 let cfg = crate::Config::default();
                 if let Some(m) = h.monitor.as_mut() {
-                    m.apply(ui, &cfg, t, true, summary, interval);
+                    m.record(&cfg.network, t, summary, interval);
+                    m.render(ui, &cfg);
                 }
             } else if monitor::detail(ui.get_drawer_key().as_str()).is_some() {
                 ui.set_detail_status(reply.problem.into());
@@ -443,7 +444,7 @@ impl Session {
                 ui.set_detail_status(status.into());
             }
         }
-        if !ui.get_vps() || self.paused.get() {
+        if !ui.get_vps() || self.view_paused.get() {
             return;
         }
         self.publish_hosts();

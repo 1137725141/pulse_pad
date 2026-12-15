@@ -36,7 +36,7 @@ impl History {
     }
     pub fn push(&mut self, now: Instant, value: f64) {
         self.prune(now);
-        // A page change may force an extra tick in the same sampling slot.
+        // Rapid remote replies can fall in the same sampling slot.
         let mut gap = std::mem::take(&mut self.interrupted);
         if self
             .samples
@@ -45,8 +45,8 @@ impl History {
         {
             gap |= self.samples.pop_back().unwrap().2;
         }
-        // A quick page switch resets rate baselines, not the trend. Allow
-        // a normal 3 s tick plus scheduling jitter, but never bridge a sleep.
+        // Only interrupted series need gap handling. Regular five-second
+        // samples from a hidden window are continuous measurements.
         gap &= self
             .samples
             .back()

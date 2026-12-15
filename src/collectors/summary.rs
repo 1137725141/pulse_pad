@@ -136,6 +136,12 @@ impl Summary {
     }
 }
 
+// The interval belongs to the elapsed sampling period, including a tray
+// period that just ended. Both counters and traces must agree on a gap.
+pub fn interrupted(last: Option<Instant>, now: Instant, interval: u64) -> bool {
+    last.is_some_and(|t| now.duration_since(t) > Duration::from_millis(interval * 1700))
+}
+
 #[derive(Default)]
 pub struct Sampler {
     cpu: native::Cpu,
@@ -151,10 +157,7 @@ impl Sampler {
         self.last = None;
     }
     pub fn read(&mut self, now: Instant, interval: u64, network: bool, addresses: bool) -> Summary {
-        if self
-            .last
-            .is_some_and(|t| now.duration_since(t) > Duration::from_millis(interval * 1700))
-        {
+        if interrupted(self.last, now, interval) {
             self.reset();
         }
         self.last = Some(now);

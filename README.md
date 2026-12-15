@@ -56,7 +56,7 @@ The download includes a signed arm64 executable, icon and fonts. On a Mac build 
 
 「笔记」以第一行非空文本为标题，下一行作预览。可新建、复制全文、置顶或删除，置顶优先，同组按最近编辑排序。点击卡片进入多行编辑器，返回时自动丢弃从未输入正文的空白草稿。备忘在最后一次修改后 400ms 原子保存，返回、切页和关闭时立即写入。旧速记会从 `memos.json` 的 `scratch` 或 `scratchpad` 字段自动迁移，保留原文和待办。
 
-The pad supports starred tasks, completion, cleanup and multiline notes. Chart generation stops in the pad and settings. Settings continues to discover network interfaces. Summary sampling continues for alerts and Mini Pill; charts and process scans remain paused outside a visible monitor drawer. CPU and RSS process scans run only while the corresponding drawer is open. Directory scans run in a cancellable worker, skip other mounts and cache the result.
+The pad supports starred tasks, completion, cleanup and multiline notes. Local CPU, memory and network history keeps updating on the Pad, Settings and VPS pages and in Mini Pill, even with alerts off. A hidden or minimized window samples every five seconds. Returning to Monitor draws the last 60 seconds of readings. Local charts are rendered only on the visible Monitor page. Process scans run only while the CPU or Memory drawer is visible. Directory scans run in a cancellable worker, skip other mounts and cache the result.
 
 **CPU 与内存 Top 10** 默认按应用合并。展开后点「进程」可看单个进程；两个抽屉共享此偏好。Ubuntu 分组依次采用 systemd 应用 scope、可执行文件名和进程名。CPU 为组内单核百分比之和，多核应用可超过 100%。Linux 内存从 `statm` 按页估算：组内私有页之和，加上最大的单进程共享页数。单进程视图显示 RSS。最多展示 10 行，抽屉随实际条数调整高度。根目录排名保留前 5。
 
@@ -153,7 +153,7 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 ## 内存、历史与专注
 
 - **内存**主卡只显示已用量和总量。Linux 用 `MemAvailable` 计算占用，读取 PSI 的 `some avg10`。近 10 秒等待占比达到 1% 时提示「压力升高」，达到 10% 时提示「压力紧绷」。没有 PSI 时按占用 95% 和 98% 保守估算。macOS 读取系统压力等级。正常或未知时隐藏徽章。展开卡片查看实际 Swap 用量、容量和可用的 PSI 读数。
-- **历史**按主机、接口保留最近 60 秒的样本。切页或休眠后重新建立差分基线。短暂切换时连接相隔不超过 4 秒的读数，更长的中断留白。只突出最新点。
+- **历史**按主机、接口保留最近 60 秒的样本。切到备忘、设置、VPS 或 Mini 模式后，本机仍按设置的 1、2 或 3 秒间隔记录数据，关闭异常预警也不影响记录。隐藏或最小化时每 5 秒采样一次。返回监控页时一次绘出这段历史，正常切页不会断线。系统休眠等原因导致采样中断时，若前后有效读数相隔超过 4 秒，曲线会留白。
 - **迷你模式**　双击顶栏空白进入 Mini Pill。左侧显示本机 CPU 使用率与已用内存（GiB），双击读数区返回完整面板。温度留在完整面板，高温预警仍按设置运行。
 - **专注倒计时**　点播放图标或时间开始、暂停或继续。点最右侧上下箭头，在原位置选 15、25、45 分钟或输入 1–99 分钟。按 Enter 或点确定会保存时长并回到待命。计时中打开设置会继续走时，点「重设」才按新时长重新待命。点「复位」恢复原时长，点 × 或 Esc 放弃修改。到点后边框高亮并尝试发送原生通知。也可在配置顶层填写 `focus_minutes = 45`。
 
