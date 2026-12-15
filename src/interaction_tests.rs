@@ -962,7 +962,7 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     let worker_key = key.clone();
     let worker = std::thread::spawn(move || {
         let mut service = crate::agent::Service::new(&worker_key);
-        drop(agent.accept().unwrap()); // the private link handshake
+        // A single connection must both provide the timing and fetch the summary.
         service.handle(agent.accept().unwrap().0).unwrap();
     });
     let save = |index, input: &str, public: &str| {

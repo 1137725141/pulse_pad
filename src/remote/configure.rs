@@ -110,6 +110,7 @@ impl HostConfig {
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
         };
         if metrics {
+            super::transport::validate_target(&cfg.url, !public_address.trim().is_empty())?;
             if !secret_input.trim().is_empty() {
                 cfg.inline_key = Some(
                     credential(None, Some(secret_input)).map_err(|_| "请检查令牌，不能包含空格")?,
