@@ -22,6 +22,9 @@ impl History {
     pub fn interrupt(&mut self) {
         self.interrupted = true;
     }
+    pub fn peak(&self) -> Option<f64> {
+        self.samples.iter().map(|v| v.1).reduce(f64::max)
+    }
     pub fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
@@ -112,10 +115,22 @@ struct Trace {
 
 impl Trace {
     fn draw(&self, pixels: &mut [Rgba8Pixel], top_row: usize, scale: usize, mask: &mut [u8]) {
-        let width = WIDTH * scale;
+        self.draw_in(pixels, top_row, scale, mask, WIDTH, BOTTOM);
+    }
+
+    fn draw_in(
+        &self,
+        pixels: &mut [Rgba8Pixel],
+        top_row: usize,
+        scale: usize,
+        mask: &mut [u8],
+        logical_width: usize,
+        bottom: f32,
+    ) {
+        let width = logical_width * scale;
         let height = pixels.len() / width;
         let factor = scale as f32;
-        let bottom_edge = (BOTTOM - top_row as f32) * factor;
+        let bottom_edge = (bottom - top_row as f32) * factor;
         let stroke = 0.75 * factor + 0.5;
 
         let color = self.color;
@@ -169,10 +184,9 @@ impl Trace {
                 over(dst, color, f32::from(coverage) / 255.);
             }
         }
-        self.tip(pixels, scale, last);
+        self.tip(pixels, scale, last, width);
     }
-    fn tip(&self, pixels: &mut [Rgba8Pixel], scale: usize, last: (f32, f32)) {
-        let width = WIDTH * scale;
+    fn tip(&self, pixels: &mut [Rgba8Pixel], scale: usize, last: (f32, f32), width: usize) {
         let height = pixels.len() / width;
         let tip_radius = 1.75 * scale as f32 + 0.5;
         let color = self.color;
@@ -411,6 +425,48 @@ mod tests {
     }
 
     #[test]
+    fn link_graph_has_gaps_event_markers_and_bounded_retina_pixels() {
+        let mut points = [
+            (0., Some(0.3), false),
+            (0.2, Some(0.4), false),
+            (0.3, None, false),
+            (0.5, Some(1.), false),
+            (0.7, Some(0.9), true),
+            (1., Some(0.4), false),
+        ];
+        for failed in [false, true] {
+            if failed {
+                points.iter_mut().for_each(|p| *p = (p.0, None, false));
+            }
+            for z in [1, 2] {
+                let image = link_image(
+                    points.iter().map(|&(x, y, switch)| LinkPoint {
+                        x,
+                        y,
+                        gap: x == 0.5,
+                        switch,
+                    }),
+                    z,
+                    Color::from_rgb_u8(0, 0, 255),
+                    Color::from_rgb_u8(255, 170, 0),
+                    Color::from_rgb_u8(255, 0, 0),
+                );
+                let rgba = image.to_rgba8_premultiplied().unwrap();
+                assert_eq!(
+                    (rgba.width(), rgba.height()),
+                    ((238 * z) as u32, (48 * z) as u32)
+                );
+                let mut columns = rgba.as_slice().chunks_exact(238 * z);
+                assert!(columns.all(|row| row[94 * z].a == 0));
+                let pixels = rgba.as_slice();
+                assert!(pixels.iter().any(|p| p.r > 150 && p.g == 0 && p.b == 0));
+                assert_eq!(pixels.iter().any(|p| p.b > 150), !failed);
+                assert_eq!(pixels.iter().any(|p| p.g > 90 && p.b == 0), !failed);
+            }
+        }
+    }
+
+    #[test]
     fn traces_preserve_both_colors_and_fade_to_transparent() {
         let start = Instant::now();
         let now = start + WINDOW;
@@ -432,4 +488,62 @@ mod tests {
         assert_eq!(column(41).a, 0);
         assert_eq!(pixels[0].a, 0);
     }
+}
+
+// A single on-demand wide plot. X and Y are normalized; breaks, failures and
+// path changes are discrete events, never interpolated across an outage.
+pub struct LinkPoint {
+    pub x: f32,
+    pub y: Option<f32>,
+    pub gap: bool,
+    pub switch: bool,
+}
+
+pub fn link_image(
+    points: impl Iterator<Item = LinkPoint>,
+    scale: usize,
+    color: Color,
+    amber: Color,
+    red: Color,
+) -> Image {
+    const W: usize = 238;
+    const H: usize = 48;
+    let width = W * scale;
+    let mut buffer = SharedPixelBuffer::new(width as u32, (H * scale) as u32);
+    let pixels = buffer.make_mut_slice();
+    let mut mask = vec![0; pixels.len()];
+    let mut segment = Trace {
+        points: Vec::new(),
+        breaks: Vec::new(),
+        color,
+    };
+    let mut marks = Vec::new();
+    for p in points {
+        let x = 3. + (W as f32 - 6.) * p.x.clamp(0., 1.);
+        if p.gap || p.switch || p.y.is_none() {
+            segment.draw_in(pixels, 0, scale, &mut mask, W, 45.);
+            segment.points.clear();
+        }
+        if p.switch || p.y.is_none() {
+            marks.push((x, p.switch));
+        }
+        if let Some(y) = p.y {
+            let y = 45. - 42. * y.clamp(0., 1.);
+            segment
+                .points
+                .push(((x * 8.).round() as i16, (y * 8.).round() as i16));
+        }
+    }
+    segment.draw_in(pixels, 0, scale, &mut mask, W, 45.);
+    for (x, switch) in marks {
+        let left = (x * scale as f32).round() as usize;
+        for row in 0..H * scale {
+            if switch && row / scale % 5 < 3 || !switch && row >= 42 * scale {
+                for px in &mut pixels[row * width + left..row * width + left + scale] {
+                    over(px, if switch { amber } else { red }, 0.85);
+                }
+            }
+        }
+    }
+    Image::from_rgba8_premultiplied(buffer)
 }

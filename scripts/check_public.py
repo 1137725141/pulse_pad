@@ -35,7 +35,7 @@ IPV6 = re.compile(r"(?<![\w:])(?:[\da-fA-F]{0,4}:){2,7}[\da-fA-F]{0,4}(?![\w:])"
 DOCUMENTATION_NETS = tuple(ipaddress.ip_network(s) for s in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",
 ))
-FILE = re.compile(r"(?i)(?:\.env(?:\..*)?|.+\.(?:key|pem|p12|pfx|crt|cer)|id_(?:rsa|ed25519|dsa|ecdsa)|memos\.json|config\.toml)")
+FILE = re.compile(r"(?i)(?:\.env(?:\..*)?|.+\.(?:key|pem|p12|pfx|crt|cer)|id_(?:rsa|ed25519|dsa|ecdsa)|memos\.json|(?:agent-)?traffic\.json|config\.toml)")
 
 
 def local_identifiers():

@@ -11,6 +11,7 @@ pub mod network;
 use native::Processes;
 pub mod storage;
 pub mod summary;
+pub mod traffic;
 
 use std::path::Path;
 use std::sync::{
@@ -29,13 +30,14 @@ pub enum Detail {
 
 pub struct Reply {
     pub generation: u64,
+    pub query: String,
     pub detail: Detail,
     pub individual: Vec<(String, f64)>,
     pub identities: Vec<crate::desktop_state::ProcessIdentity>,
     pub rows: Option<Vec<(String, f64)>>,
 }
 
-type Job = (u64, Option<Detail>, bool);
+type Job = (u64, Option<Detail>, bool, String);
 
 pub struct Workers {
     generation: Arc<AtomicU64>,
@@ -60,7 +62,7 @@ impl Workers {
                 .spawn(move || {
                     let mut last_gen = None;
                     let mut proc = Processes::default();
-                    for (id, detail, grouped) in jobs {
+                    for (id, detail, grouped, query) in jobs {
                         let cancelled = || generation.load(Ordering::Acquire) != id;
                         if cancelled() {
                             continue;
@@ -72,6 +74,7 @@ impl Workers {
                         let Some(detail) = detail else { continue };
                         let rows = match detail {
                             Detail::Cpu | Detail::Memory => {
+                                proc.query.clone_from(&query);
                                 proc.sample(detail == Detail::Cpu, grouped, cancelled)
                             }
                             Detail::Storage => {
@@ -84,6 +87,7 @@ impl Workers {
                             && send
                                 .send(Reply {
                                     generation: id,
+                                    query,
                                     detail,
                                     rows,
                                     identities: std::mem::take(&mut proc.identities),
@@ -107,18 +111,19 @@ impl Workers {
     pub fn cancel(&self) {
         let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         // Drop the process drawer’s descriptors even when no new scan follows.
-        let _ = self.processes.send((id, None, false));
+        let _ = self.processes.send((id, None, false, String::new()));
     }
     pub fn current(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
-    pub fn request(&self, detail: Detail, grouped: bool) -> bool {
+    pub fn request(&self, detail: Detail, grouped: bool, query: &str) -> bool {
         let tx = if detail == Detail::Storage {
             &self.disk
         } else {
             &self.processes
         };
-        tx.send((self.current(), Some(detail), grouped)).is_ok()
+        tx.send((self.current(), Some(detail), grouped, query.to_owned()))
+            .is_ok()
     }
 }
 
@@ -159,6 +164,22 @@ pub(super) fn known_app(name: &str) -> Option<&'static str> {
         "cursor" | "cursor-cursor" => "Cursor",
         _ => return None,
     })
+}
+
+// Apply before ranking. Normal (empty-query) sampling does no additional
+// name allocations, and editing a query never starts an extra process walk.
+pub(super) fn name_matches(name: &[u8], query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    if query.is_ascii() {
+        name.windows(query.len())
+            .any(|w| w.eq_ignore_ascii_case(query.as_bytes()))
+    } else {
+        String::from_utf8_lossy(name)
+            .to_lowercase()
+            .contains(&query.to_lowercase())
+    }
 }
 
 pub(super) const TOP_PROCESSES: usize = 10;

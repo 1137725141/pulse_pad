@@ -1,4 +1,4 @@
-use super::super::{rank, TOP_PROCESSES};
+use super::super::{name_matches, rank, TOP_PROCESSES};
 use super::apps::{self, Usage};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -115,6 +115,7 @@ fn process_name(comm: &[u8]) -> String {
 
 #[derive(Default)]
 pub struct Processes {
+    pub(crate) query: String,
     time: Option<Instant>,
     files: HashMap<u32, CachedPid>,
     groups: BTreeMap<String, Rc<Cell<Usage>>>,
@@ -221,18 +222,23 @@ impl Processes {
                     {
                         if elapsed > 0. {
                             accumulate(name, &|u| u.ticks += delta);
-                            super::super::rank_process(
-                                &mut self.individual,
-                                &mut self.identities,
-                                delta as f64,
-                                pid as i32,
-                                born,
-                                || process_name(name),
-                            );
+                            if name_matches(name, &self.query) {
+                                super::super::rank_process(
+                                    &mut self.individual,
+                                    &mut self.identities,
+                                    delta as f64,
+                                    pid as i32,
+                                    born,
+                                    || process_name(name),
+                                );
+                            }
                         }
                     }
                 } else if let Some(stat) = Record::parse(line) {
-                    if let Some(pages) = stat.rss_pages() {
+                    if let Some(pages) = stat
+                        .rss_pages()
+                        .filter(|_| name_matches(stat.name, &self.query))
+                    {
                         super::super::rank_process(
                             &mut top,
                             &mut self.identities,
@@ -258,7 +264,7 @@ impl Processes {
         }
         self.groups.retain(|app, group| {
             let usage = group.take();
-            if usage.count > 0 {
+            if usage.count > 0 && name_matches(app.as_bytes(), &self.query) {
                 let value = if cpu {
                     usage.ticks as f64 * cpu_scale
                 } else {
@@ -276,6 +282,52 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_filters_before_the_top_ten_and_preserves_process_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut proc = Processes::default();
+        for pid in 2..=22 {
+            let dir = tmp.path().join(pid.to_string());
+            fs::create_dir(&dir).unwrap();
+            fs::write(
+                dir.join("stat"),
+                format!("{pid} (worker-{pid}) S 1 2 3 4 5 6 7 8 9 10 2 0 0 0 0 0 0 0 455 0 {pid}"),
+            )
+            .unwrap();
+            fs::write(dir.join("statm"), format!("100 {pid} 0")).unwrap();
+            fs::write(dir.join("cgroup"), format!("0::/app-task{pid}-1.scope")).unwrap();
+        }
+        proc.query = "wORKER-3".into();
+        let rows = proc
+            .sample_at(tmp.path(), now, false, false, || false)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((proc.identities[0].pid, proc.identities[0].born), (3, 455));
+        proc = Processes::default();
+        proc.query = "TASK3".into();
+        assert_eq!(
+            proc.sample_at(tmp.path(), now, false, true, || false)
+                .unwrap()[0]
+                .0,
+            "Task3"
+        );
+        proc = Processes::default();
+        proc.sample_at(tmp.path(), now, true, true, || false)
+            .unwrap();
+        proc.query = "Worker-3".into();
+        proc.sample_at(
+            tmp.path(),
+            now + std::time::Duration::from_secs(1),
+            true,
+            false,
+            || false,
+        )
+        .unwrap();
+        assert_eq!(proc.individual[0].0, "worker-3");
+        assert_eq!(proc.identities[0].pid, 3);
+    }
 
     #[test]
     fn groups_sum_cpu_deltas_and_memory_across_pids() {

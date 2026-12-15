@@ -23,6 +23,7 @@ struct Desktop {
     ui: App,
     session: Rc<Session>,
     time: Rc<Cell<Duration>>,
+    window: Rc<MinimalSoftwareWindow>,
     dir: PathBuf,
 }
 
@@ -58,6 +59,7 @@ impl Desktop {
         let desktop = Self {
             ui,
             session,
+            window,
             time,
             dir,
         };
@@ -69,6 +71,18 @@ impl Desktop {
         self.time
             .set(self.time.get() + Duration::from_millis(millis));
         platform::update_timers_and_animations();
+    }
+
+    // Materialize conditional components (including auto-focused fields), as
+    // the desktop renderer would before dispatching the next key event.
+    fn draw(&self) {
+        self.window
+            .set_size(slint::LogicalSize::new(320., self.ui.get_frame_height()));
+        self.window.draw_if_needed(|renderer| {
+            let mut pixels =
+                vec![slint::Rgb8Pixel::default(); 320 * self.window.size().height as usize];
+            renderer.render(&mut pixels, 320);
+        });
     }
 
     fn click(&self, x: f32, y: f32) {
@@ -102,6 +116,7 @@ impl Desktop {
 impl Drop for Desktop {
     fn drop(&mut self) {
         self.session.cancel(&self.ui);
+        self.session.sampler.take();
         std::fs::remove_dir_all(self.dir.parent().unwrap()).unwrap();
     }
 }
@@ -285,7 +300,8 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     let restored = load(&d.dir).unwrap().1;
     assert_eq!(restored.tasks.len(), 1);
     assert_eq!(restored.tasks[0].text, "改名");
-    assert_eq!(std::fs::read_dir(&d.dir).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(&d.dir).unwrap().count(), 3);
+    assert!(d.dir.join("traffic.json").exists());
 }
 
 #[test]
@@ -893,9 +909,10 @@ fn vps_editor_manages_three_hosts_and_preserves_the_local_monitor() {
     d.ui.invoke_select_host(2);
     assert_eq!(d.ui.get_active_host(), 0); // TCP-only hosts cannot open a process view.
     d.click(282., 93.);
-    d.click(264., 363.);
+    assert_eq!(d.ui.get_host_menu(), 1);
+    d.click(224., 297.);
     assert_eq!(d.config().remote_hosts.len(), 3);
-    d.click(264., 363.);
+    d.click(224., 297.);
     assert_eq!(d.config().remote_hosts.len(), 2);
     assert_eq!(d.ui.get_hosts().row_count(), 2);
     d.click(36., 18.);
@@ -927,9 +944,18 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_hosts().row_count(), 1);
     d.click(121., 110.);
     assert_eq!(d.ui.get_active_host(), 1);
-    assert_eq!(d.ui.get_frame_height(), 346.);
+    assert_eq!(d.ui.get_frame_height(), 370.);
     assert!(!d.ui.get_grouped());
     d.ui.invoke_activate("memory".into());
+    d.ui.invoke_host_action(1, "trend".into());
+    d.advance(200);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    assert_eq!(d.ui.get_frame_height(), 516.);
+    d.ui.invoke_host_action(1, "traffic".into());
+    assert!(d.ui.get_show_traffic() && d.ui.get_trend_host() == 0);
+    assert_eq!(d.ui.get_frame_height(), 423.);
+    d.ui.invoke_activate("memory".into());
+    assert!(!d.ui.get_show_traffic());
     d.ui.invoke_grouping(true);
     d.ui.invoke_grouping(false);
     assert!(d.config().group_processes_by_app);
@@ -945,7 +971,7 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_active_host(), 0);
     assert_eq!(d.ui.get_drawer_key(), "");
     assert!(d.ui.get_grouped());
-    // The age below Edit is part of the card, not the editor's hit area.
+    // The age below the menu is part of the card's hit area.
     d.click(282., 114.);
     assert_eq!(d.ui.get_active_host(), 1);
     assert!(!d.ui.get_vps_setup());
@@ -1107,7 +1133,21 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     assert_eq!(online.ping.status, LinkState::Connected);
     assert!(online.problem.is_empty());
     worker.join().unwrap();
+    d.click(215., 95.);
+    assert!(d.ui.get_trend_public());
+    assert_eq!(d.ui.get_link_chart().count, 1);
+    assert_eq!(d.ui.get_active_host(), 0);
+    assert_eq!(d.ui.get_frame_height(), 362.);
+    d.click(215., 114.);
+    assert!(!d.ui.get_trend_public());
+    assert_eq!(d.ui.get_link_chart().count, 1);
+    d.click(215., 114.);
+    assert_eq!(d.ui.get_trend_host(), 0);
     verify_tcp_only(&public);
+    d.click(282., 93.);
+    d.click(225., 121.);
+    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_host_menu(), 0);
 
     // Replace only the comparison address. Keep the last good agent readings
     // and the credential, even when the new public service refuses connections.
@@ -1170,4 +1210,245 @@ fn vps_upgrade_prefills_only_the_public_field_and_requires_a_private_target() {
     let saved = &cfg.remote_hosts[0];
     assert!(saved.url.ends_with(":2") && saved.inline_key.is_some());
     assert_eq!(saved.public_address.as_deref(), Some("127.0.0.1:1"));
+}
+
+#[test]
+fn host_menu_pause_is_durable_and_independent_of_the_alert_switch() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    d.ui.invoke_configure_host(
+        0,
+        "fixture".into(),
+        "127.0.0.1:1".into(),
+        true,
+        format!("fixture-{}", std::process::id()).into(),
+        "".into(),
+        false,
+    );
+    d.click(282., 93.);
+    assert_eq!(d.ui.get_host_menu(), 1);
+    d.click(226., 238.);
+    assert!(d.config().remote_hosts[0].paused);
+    assert_eq!(d.ui.get_host_menu(), 0);
+    d.click(80., 120.);
+    assert_eq!(d.ui.get_active_host(), 0);
+    d.click(200., 95.);
+    assert!(!d.config().remote_hosts[0].paused);
+    d.ui.invoke_toggle_background();
+    assert!(!d.config().vps_background && d.config().alerts_enabled);
+}
+
+#[test]
+fn search_does_not_rescan_on_keystrokes_and_resets_on_close() {
+    let d = Desktop::new();
+    d.ui.invoke_activate("cpu".into());
+    d.session.cancel(&d.ui);
+    d.advance(300);
+    d.click(192., 111.);
+    d.key("worker");
+    assert_eq!(d.ui.get_process_query(), "worker");
+    assert!(!d.session.busy.get());
+    d.key(platform::Key::Escape);
+    assert_eq!(d.ui.get_process_query(), "");
+    d.click(192., 111.);
+    d.key("other");
+    assert_eq!(d.ui.get_process_query(), "other");
+    d.ui.invoke_activate("cpu".into());
+    assert_eq!(d.ui.get_process_query(), "");
+}
+
+#[test]
+fn mini_presets_keep_the_timer_and_custom_selection_independent() {
+    let d = Desktop::new();
+    d.ui.invoke_change_mini("speed".into());
+    d.ui.invoke_desktop_action("mini".into());
+    assert!(d.ui.get_mini_layout().network && !d.ui.get_mini_layout().timer);
+    assert!(d.ui.invoke_drag_at(275., 18.));
+    assert_eq!(d.ui.get_frame_height(), 36.);
+    assert!(!d.ui.get_mini_up().is_empty() && !d.ui.get_mini_down().is_empty());
+    d.ui.invoke_change_mini("timer".into());
+    assert!(!d.ui.invoke_drag_at(275., 18.));
+    for k in ["cpu", "memory", "network", "timer"] {
+        d.ui.invoke_change_mini(k.into());
+    }
+    assert_eq!(d.config().mini_metrics, ["timer"]);
+    assert!(d.ui.invoke_drag_at(275., 18.) && !d.ui.invoke_drag_at(160., 18.));
+    d.ui.invoke_change_mini("focus".into());
+    assert_eq!(d.ui.get_mini_layout(), Config::default().mini_layout());
+}
+
+#[test]
+fn notification_border_has_a_bounded_fade_and_repeated_alerts_extend_the_hold() {
+    let d = Desktop::new();
+    assert_eq!(d.ui.get_alert_step(), 0);
+    d.session.remind(&d.ui, "first", true);
+    d.advance(1);
+    for level in 1..=8 {
+        d.advance(61);
+        assert_eq!(d.ui.get_alert_step(), level);
+    }
+    d.advance(2400);
+    d.session.remind(&d.ui, "again", true);
+    d.advance(2500);
+    assert!(d.ui.get_alert_pulse());
+    assert_eq!(d.ui.get_alert_step(), 8);
+    d.advance(510);
+    assert!(!d.ui.get_alert_pulse());
+    d.advance(1);
+    for level in (0..8).rev() {
+        d.advance(61);
+        assert_eq!(d.ui.get_alert_step(), level);
+    }
+    d.advance(10_000);
+    assert_eq!(d.ui.get_alert_step(), 0);
+}
+
+#[test]
+fn task_reminder_is_editable_persistent_and_one_shot() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_add("call".into());
+    d.click(223., 145.);
+    d.click(153., 166.); // Tomorrow
+    d.key("11:22");
+    d.click(247., 335.);
+    let task = || load(&d.dir).unwrap().1.tasks.remove(0);
+    let reminder = task().remind_at.expect("clock control");
+    let draft = d.ui.invoke_reminder_draft(0, -1);
+    assert_eq!(draft.time, "11:22");
+    assert_eq!(draft.date, d.ui.invoke_reminder_draft(0, 1).date);
+    assert!(d.ui.get_tasks().row_data(0).unwrap().due.ends_with("11:22"));
+    d.session.check_due(&d.ui, reminder - 1);
+    assert_eq!(task().remind_at, Some(reminder));
+    d.session.check_due(&d.ui, reminder);
+    assert!(task().remind_at.is_none() && d.ui.get_alert_pulse());
+    d.advance(3500);
+    d.session.check_due(&d.ui, reminder + 5000);
+    assert!(!d.ui.get_alert_pulse());
+    assert_eq!(
+        d.ui.invoke_set_reminder(0, draft.date.clone(), draft.time.clone()),
+        ""
+    );
+    d.click(180., 145.);
+    d.click(60., 335.);
+    assert!(task().remind_at.is_none());
+    d.ui.invoke_set_reminder(0, draft.date, draft.time);
+    d.ui.invoke_task_action(0, "done".into());
+    d.ui.invoke_task_action(0, "done".into());
+    d.advance(500);
+    assert!(task().remind_at.is_none());
+}
+
+#[test]
+fn undo_restores_the_original_note_and_expires_after_five_seconds() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    for title in ["first note", "second note"] {
+        d.ui.invoke_open_note(-1);
+        d.ui.invoke_changed_text(title.into());
+        d.ui.invoke_memo_tab(true);
+    }
+    d.ui.invoke_note_action(1, "pin".into());
+    d.advance(500);
+    let before = load(&d.dir).unwrap().1;
+    d.click(289., 144.);
+    assert!(d.ui.get_can_undo());
+    d.click(158., 94.);
+    assert!(!d.ui.get_can_undo());
+    assert_eq!(before, load(&d.dir).unwrap().1);
+    d.ui.invoke_note_action(0, "delete".into());
+    d.advance(1000);
+    d.ui.invoke_note_action(0, "delete".into());
+    d.advance(4001);
+    assert!(d.ui.get_can_undo());
+    assert_eq!(d.session.undo.borrow().len(), 1);
+    d.advance(1000);
+    d.ui.invoke_undo_note();
+    assert!(!d.ui.get_can_undo() && load(&d.dir).unwrap().1.notes.is_empty());
+}
+
+#[test]
+fn clipboard_pause_and_explicit_saves_never_persist_ordinary_history() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.click(260., 54.);
+    let record = |s| d.session.record_clipboard(&d.ui, s);
+    record("ordinary");
+    record("saved command");
+    d.click(46., 155.);
+    assert_eq!(d.ui.get_saved_count(), 1);
+    assert_eq!(load(&d.dir).unwrap().1.saved_clips, ["saved command"]);
+    d.click(190., 94.);
+    assert_eq!(d.ui.get_privacy_minutes(), 10);
+    record("private");
+    assert_eq!(d.ui.get_clips().row_count(), 2);
+    let until = d.config().clipboard_pause_until.unwrap();
+    d.session.sync_privacy(&d.ui, until - 20);
+    assert_eq!(d.ui.get_privacy_minutes(), 1);
+    d.session.sync_privacy(&d.ui, until);
+    assert_eq!(d.ui.get_privacy_minutes(), 0);
+    assert_eq!(d.config().clipboard_pause_until, None);
+    for n in 1..=36 {
+        d.session.record_clipboard(&d.ui, &format!("clip-{n}"));
+    }
+    record("saved command");
+    assert_eq!(d.ui.get_clips().row_count(), 25);
+    assert_eq!(d.ui.get_clips().row_data(0).unwrap(), "saved command");
+    d.click(280., 94.);
+    assert_eq!(d.ui.get_clips().row_count(), 1);
+    d.click(46., 155.);
+    assert_eq!(d.ui.get_saved_count(), 0);
+    assert!(load(&d.dir).unwrap().1.saved_clips.is_empty());
+    let json = std::fs::read_to_string(d.dir.join("memos.json")).unwrap();
+    for text in ["private", "ordinary", "saved command", "clip-"] {
+        assert!(!json.contains(text));
+    }
+}
+
+#[test]
+fn search_from_another_page_locates_all_three_types_without_writing_history() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    for i in 0..12 {
+        d.ui.invoke_add(format!("row{i}").into());
+    }
+    d.ui.invoke_add("example task".into());
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    d.ui.invoke_changed_text("title\nEXAMPLE text".into());
+    d.session.record_clipboard(&d.ui, "example command");
+    d.ui.invoke_open_vps();
+    d.ui.invoke_open_search();
+    d.draw();
+    assert!(d.ui.get_search_open());
+    d.key("example");
+    let results = d.ui.get_search_results();
+    assert_eq!(results.row_count(), 3);
+    assert_eq!(results.row_data(0).unwrap().kind, HitType::Task);
+    assert_eq!(results.row_data(1).unwrap().kind, HitType::Note);
+    assert_eq!(results.row_data(2).unwrap().kind, HitType::Clip);
+    d.click(120., 187.);
+    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert!(d.ui.get_search_open());
+    d.click(120., 146.);
+    assert!(d.ui.get_editing_note() && !d.ui.get_search_open());
+    assert_eq!(d.ui.get_note_body(), "title\nEXAMPLE text");
+    d.draw();
+    d.ui.invoke_open_search();
+    d.draw();
+    assert!(d.ui.get_search_open());
+    d.key("example");
+    assert_eq!(d.ui.get_search_query(), "example");
+    d.key(platform::Key::Return);
+    assert_eq!(d.ui.get_focus_task(), 12);
+    assert!(!d.ui.get_notes_tab() && !d.ui.get_search_open());
+    d.click(155., 366.);
+    assert!(d.ui.get_search_open());
+    d.draw();
+    d.key(platform::Key::Escape);
+    assert!(!d.ui.get_search_open());
+    assert!(!std::fs::read_to_string(d.dir.join("memos.json"))
+        .unwrap()
+        .contains("example command"));
 }

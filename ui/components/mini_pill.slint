@@ -1,4 +1,4 @@
-import { Theme, Action } from "../theme.slint";
+import { Theme, Action, MiniLayout } from "../theme.slint";
 
 component Reading inherits Rectangle {
     in property <string> title;
@@ -24,6 +24,9 @@ component Reading inherits Rectangle {
 }
 
 export component MiniPill inherits Rectangle {
+    in property <MiniLayout> options;
+    in property <string> up;
+    in property <string> down;
     in property <string> cpu;
     in property <string> memory;
     in property <string> time;
@@ -36,19 +39,46 @@ export component MiniPill inherits Rectangle {
     callback action(string);
     height: 36px;
 
+    private property <bool> classic: root.options.timer && root.options.cpu && root.options.memory && !root.options.network;
+    private property <bool> timer-only: root.options.timer && !root.options.cpu && !root.options.memory && !root.options.network;
+    private property <length> drag-width: root.options.timer ? timer.x : root.width;
     public pure function drag-at(px: length, py: length) -> bool {
-        return !root.editing && px >= 0px && px < timer.x && py >= 0px && py < root.height;
+        return !root.editing && px >= 0px && (px < root.drag-width || (root.timer-only && px >= timer.x + timer.width && px < root.width)) && py >= 0px && py < root.height;
     }
-    if !root.editing: Reading { x: 15px; width: 82px; height: parent.height;
+    if !root.editing && root.classic: Reading { x: 15px; width: 82px; height: parent.height;
         title: "CPU"; accent: Theme.cpu; value: root.cpu; unit: "%"; }
-    if !root.editing: Rectangle { x: 99px; y: 11px; width: 1px; height: 14px; background: Theme.edge; }
-    if !root.editing: Reading { x: 113px; width: 96px; height: parent.height;
+    if !root.editing && root.classic: Rectangle { x: 99px; y: 11px; width: 1px; height: 14px; background: Theme.edge; }
+    if !root.editing && root.classic: Reading { x: 113px; width: 96px; height: parent.height;
         title: "MEM"; accent: Theme.memory; value: root.memory; unit: "GiB"; }
-    if !root.editing: TouchArea { x: 0px; y: 0px; width: timer.x; height: parent.height; mouse-cursor: grab; }
+    if !root.editing && !root.classic: HorizontalLayout {
+        x: 6px; y: 0px; width: root.drag-width - 12px; height: parent.height;
+        spacing: 2px;
+        if root.options.cpu: Text {
+            min-width: 0px; horizontal-stretch: 5; text: "CPU " + (root.cpu == "" ? "--" : round(root.cpu.to-float()) + "%");
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.cpu; overflow: elide;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+        if root.options.memory: Text {
+            min-width: 0px; horizontal-stretch: 5; text: root.memory == "" ? "--" : root.memory + " GiB";
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.text; overflow: elide;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+        if root.options.network: Text {
+            min-width: 0px; horizontal-stretch: 4; text: "↑" + root.up;
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.upload;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+        if root.options.network: Text {
+            min-width: 0px; horizontal-stretch: 4; text: "↓" + root.down;
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.download;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+    }
+    if !root.editing: TouchArea { x: 0px; y: 0px; width: root.drag-width; height: parent.height; mouse-cursor: grab; }
 
     timer := Rectangle {
-        visible: !root.editing;
-        x: parent.width - self.width - 6px; y: 5px; width: 100px; height: 26px;
+        visible: !root.editing && root.options.timer;
+        x: root.timer-only ? (parent.width - self.width)/2 : parent.width - self.width - 6px; y: 5px; width: 100px; height: 26px;
         property <color> accent: root.paused ? Theme.amber : #6fe1cc;
         border-radius: 13px;
         background: self.accent.with-alpha(root.running ? 0.14 : 0.08);

@@ -1,3 +1,4 @@
+pub mod reminder;
 use crate::config::{atomic_write, invalid, read};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -9,6 +10,8 @@ use std::{io, mem::MaybeUninit};
 pub struct Memo {
     pub tasks: Vec<Task>,
     pub notes: Vec<NoteItem>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saved_clips: Vec<String>,
 }
 
 #[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,6 +20,8 @@ pub struct Task {
     pub text: String,
     pub done: bool,
     pub starred: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remind_at: Option<u64>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +41,7 @@ pub fn now() -> u64 {
         .as_millis() as u64
 }
 
-fn local_date(ms: u64) -> Option<libc::tm> {
+pub(crate) fn local_date(ms: u64) -> Option<libc::tm> {
     let seconds = libc::time_t::try_from(ms / 1000).ok()?;
     let mut tm = MaybeUninit::uninit();
     // localtime_r initializes tm on success and uses caller-owned storage.
@@ -78,16 +83,26 @@ impl Memo {
         struct File {
             tasks: Vec<Task>,
             notes: Option<Vec<NoteItem>>,
+            saved_clips: Vec<String>,
             scratch: Option<String>,
             scratchpad: Option<String>,
         }
         read(path, |json| {
             let file: File = serde_json::from_str(json).map_err(invalid)?;
+            if file.saved_clips.len() > 25
+                || file
+                    .saved_clips
+                    .iter()
+                    .any(|s| s.len() > 8192 || s.trim().is_empty())
+            {
+                return Err(invalid("invalid saved clipboard items"));
+            }
             let migrate =
                 file.notes.is_none() && (file.scratch.is_some() || file.scratchpad.is_some());
             let mut memo = Self {
                 tasks: file.tasks,
                 notes: file.notes.unwrap_or_default(),
+                saved_clips: file.saved_clips,
             };
             if migrate {
                 for body in [file.scratchpad, file.scratch].into_iter().flatten() {

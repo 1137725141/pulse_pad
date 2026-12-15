@@ -58,18 +58,65 @@ pub fn run() -> io::Result<()> {
         std::env::var("PULSE_PAD_AGENT_TOKEN").ok().as_deref(),
     )?;
     let listener = TcpListener::bind(listen)?;
+    // Wake the blocking poll on service stop or Ctrl+C. Only the event loop
+    // touches the ledger, so termination cannot race an in-flight checkpoint.
+    let signals = crate::platform::block_termination(&[libc::SIGTERM, libc::SIGINT])?;
+    let (stop, mut wake) = std::os::unix::net::UnixStream::pair()?;
+    crate::platform::watch_termination(signals, move || {
+        let _ = wake.write_all(&[1]);
+        false
+    })?;
     let mut service = Service::new(&key);
     drop(key);
-    for incoming in listener.incoming() {
-        match incoming {
-            Ok(stream) => {
+    use std::os::fd::AsRawFd;
+    if let Ok(dir) = crate::config::directory() {
+        service.sampler.track(dir.join("agent-traffic.json"));
+    }
+    let mut events = [listener.as_raw_fd(), stop.as_raw_fd()].map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    let period = Duration::from_secs(30);
+    let mut tick = now();
+    loop {
+        let t = now();
+        if t >= tick {
+            if service
+                .latest
+                .as_ref()
+                .is_none_or(|(last, _)| t.saturating_duration_since(*last) >= period)
+            {
+                service.sampler.idle_traffic(t);
+            }
+            tick = t + period;
+        }
+        // Both streams own the descriptors for the entire poll. Idle ticks
+        // keep the ledger current even when every desktop is disconnected.
+        let ms = tick.saturating_duration_since(t).as_millis().max(1) as i32;
+        match unsafe { libc::poll(events.as_mut_ptr(), events.len() as _, ms) } {
+            0 => continue,
+            -1 => {
+                let err = io::Error::last_os_error();
+                if err.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
+            }
+            _ => {}
+        }
+        if events[1].revents != 0 {
+            service.sampler.idle_traffic(now());
+            return Ok(());
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
                 let _ = service.handle(stream);
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         }
     }
-    Ok(())
 }
 
 pub(crate) struct Service {

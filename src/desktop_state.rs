@@ -64,13 +64,16 @@ pub fn clamp_position(
 }
 
 #[derive(Default)]
-struct Alarm {
+pub(crate) struct Alarm {
     since: Option<Instant>,
     last: Option<Instant>,
     active: bool,
 }
 impl Alarm {
-    fn sample(&mut self, high: bool, recovered: bool, dwell: u64, now: Instant) -> bool {
+    pub(crate) fn interrupt(&mut self) {
+        self.since = None;
+    }
+    pub(crate) fn sample(&mut self, high: bool, recovered: bool, dwell: u64, now: Instant) -> bool {
         if recovered {
             self.since = None;
             self.active = false;

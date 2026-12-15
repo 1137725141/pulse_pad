@@ -1,6 +1,6 @@
 use super::super::{
     darwin::{app_name, process_name},
-    group_label, rank,
+    group_label, name_matches, rank,
 };
 use std::{
     collections::HashMap,
@@ -26,6 +26,7 @@ struct Sample {
 
 #[derive(Default)]
 pub struct Processes {
+    pub(crate) query: String,
     pids: Vec<i32>,
     previous: HashMap<i32, Sample>,
     sampled_at: Option<Instant>,
@@ -157,7 +158,7 @@ impl Processes {
             s.seen = true;
             s.ticks = ticks;
             if let Some(scale) = scale {
-                if cpu {
+                if cpu && name_matches(s.name.as_bytes(), &self.query) {
                     super::super::rank_process(
                         &mut self.individual,
                         &mut self.identities,
@@ -171,7 +172,7 @@ impl Processes {
                     let g = self.groups.entry(Rc::clone(&s.group)).or_default();
                     g.0 = g.0.saturating_add(value);
                     g.1 += 1;
-                } else {
+                } else if name_matches(s.name.as_bytes(), &self.query) {
                     super::super::rank_process(
                         &mut top,
                         &mut self.identities,
@@ -186,6 +187,9 @@ impl Processes {
         self.previous.retain(|_, s| std::mem::take(&mut s.seen));
         if let Some(scale) = scale {
             for (name, (value, count)) in self.groups.drain() {
+                if !name_matches(name.as_bytes(), &self.query) {
+                    continue;
+                }
                 rank(&mut top, value as f64 * scale, || group_label(&name, count));
             }
         }

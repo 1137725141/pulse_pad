@@ -225,6 +225,10 @@ pub(super) fn start(ui: &App) -> Measurement {
         let pixel_width = ui.window().size().width;
         let sized = pixel_width == (320. * scale).round() as u32
             && graph_width == (renderer::WIDTH * renderer::raster_scale(scale)) as u32;
+        assert!(ui.get_peak_label().starts_with("60s ↑ "), "missing history peak");
+        if drawer == "memory" {
+            assert!(ui.get_memory_line().starts_with("Swap "), "missing swap summary");
+        }
         let ok = lifetime_peak < FOOTPRINT_LIMIT && sized && stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
         println!("{drawer} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} lifetime_peak={lifetime_peak} CPU={cpu:.2}% passed={ok}",
             stats.samples, stats.min_rows, stats.footprint, stats.rss);

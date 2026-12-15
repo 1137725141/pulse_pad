@@ -216,7 +216,31 @@ impl Monitor {
         }
     }
 
+    pub fn peak(&self, memory: bool) -> String {
+        self.history[usize::from(memory)]
+            .peak()
+            .map(|p| format!("60s ↑ {p:.0}%"))
+            .unwrap_or_default()
+    }
+
     pub fn render_mini(&self, ui: &App) {
+        if ui.get_mini_layout().network {
+            let link = self
+                .latest
+                .network
+                .iter()
+                .find(|r| Some(&r.name) == self.interfaces.active.as_ref());
+            ui.set_mini_up(
+                link.map(|r| network::compact_speed(r.up))
+                    .unwrap_or_else(|| "--".into())
+                    .into(),
+            );
+            ui.set_mini_down(
+                link.map(|r| network::compact_speed(r.down))
+                    .unwrap_or_else(|| "--".into())
+                    .into(),
+            );
+        }
         ui.set_mini_cpu(
             self.latest
                 .cpu
@@ -366,6 +390,18 @@ impl Monitor {
                 rows.push(DetailRow {
                     label: label.into(),
                     value: ip.to_string().into(),
+                });
+            }
+        }
+        if let Some(totals) = self.latest.traffic {
+            for (label, bytes) in [("今日", totals.today), ("本月", totals.month)] {
+                rows.push(DetailRow {
+                    label: if totals.persistent {
+                        label.into()
+                    } else {
+                        format!("{label} · 临时").into()
+                    },
+                    value: bytes.label().into(),
                 });
             }
         }

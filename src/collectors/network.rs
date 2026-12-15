@@ -64,3 +64,18 @@ pub fn speed(bytes: f64) -> String {
         format!("{:.1} KB/s", bytes / 1000.)
     }
 }
+
+// SI bytes per second. Keep both directions readable beside the timer.
+pub fn compact_speed(bytes: f64) -> String {
+    for (factor, unit) in [(1e9, "G"), (1e6, "M"), (1e3, "K"), (1., "B")] {
+        if bytes >= factor || factor == 1. {
+            let rate = bytes / factor;
+            return if rate < 10. && factor > 1. {
+                format!("{rate:.1}{unit}")
+            } else {
+                format!("{:.0}{unit}", rate.min(999.))
+            };
+        }
+    }
+    unreachable!()
+}

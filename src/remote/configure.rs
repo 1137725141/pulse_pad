@@ -107,6 +107,7 @@ impl HostConfig {
             public_address: Some(public_address.into()),
             inline_key: None,
             token_file: None,
+            paused: old.is_some_and(|c| c.paused),
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
         };
         if metrics {
@@ -189,6 +190,7 @@ impl Session {
             {
                 if prev.public_address != next.public_address {
                     hosts[i - 1].public = Host::public_probe(next);
+                    hosts[i - 1].comparison = Default::default();
                 }
             } else {
                 hosts[i - 1] = Host::new(next);
@@ -207,6 +209,7 @@ impl Session {
                 .retain(|v| v.trim() != secret_input.trim());
             self.publish_clipboard(ui);
         }
+        self.clear_trend(ui);
         self.publish_hosts();
         self.poll_hosts(ui, false, false);
         Ok(())
@@ -250,6 +253,7 @@ mod tests {
             public_address: None,
             token_file: Some("fixture".into()),
             inline_key: None,
+            paused: false,
             poll_interval_secs: 12,
         };
         let edit =

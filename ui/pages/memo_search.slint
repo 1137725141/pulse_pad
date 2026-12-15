@@ -1,0 +1,56 @@
+import { ListView } from "std-widgets.slint";
+import { Action, Theme, SearchHit, HitType } from "../theme.slint";
+
+export component MemoSearch inherits Rectangle {
+    in-out property <string> query;
+    in property <[SearchHit]> results;
+    callback search(string); callback dismiss(); callback select-result(int);
+    Rectangle {
+        x: 0px; y: 0px; width: 249px; height: 33px; border-radius: 9px; background: Theme.card;
+        border-width: 1px; border-color: field.has-focus ? Theme.cpu.with-alpha(0.6) : Theme.frame;
+        if field.text == "": Text {
+            x: 11px; height: parent.height; vertical-alignment: center; color: Theme.muted;
+            font-family: Theme.captions; font-size: 12px; text: "搜索待办、笔记和剪贴板…";
+        }
+        Rectangle { x: 10px; width: 227px; height: parent.height; clip: true;
+            field := TextInput {
+                single-line: true; width: parent.width; height: parent.height; text <=> root.query;
+                font-family: Theme.label-font(self.text); font-size: 13px; color: Theme.text; vertical-alignment: center;
+                accessible-label: "搜索全部备忘";
+                edited => { root.search(self.text); }
+                accepted => { if root.results.length > 0 { root.select-result(0); } }
+                key-pressed(e) => {
+                    if e.text == Key.Escape { root.dismiss(); return accept; }
+                    return reject;
+                }
+            }
+        }
+    }
+    Action { x: 254px; y: 3px; width: 46px; height: 27px; label: "取消"; family: Theme.captions;
+        ink: Theme.cpu; triggered => { root.dismiss(); } }
+    if root.results.length == 0: Text {
+        x: 5px; y: 48px; width: 290px; height: 243px; font-size: 12px; font-family: Theme.captions;
+        vertical-alignment: center; horizontal-alignment: center; color: Theme.muted;
+        text: root.query == "" ? "输入关键词，按 Enter 打开首项" : "没有找到相关内容";
+    }
+    if root.results.length > 0: list := ListView {
+        y: 43px; width: parent.width; height: parent.height - self.y;
+        for hit[i] in root.results: Rectangle {
+            width: list.visible-width; height: 42px;
+            Rectangle {
+                width: parent.width; height: 37px; border-radius: 9px; background: target.has-hover ? Theme.hover : Theme.card;
+                Text { x: 10px; height: parent.height; width: 44px; vertical-alignment: center; font-size: 11px;
+                    color: hit.kind == HitType.task ? Theme.cpu : hit.kind == HitType.note ? Theme.memory : Theme.upload;
+                    text: hit.kind == HitType.task ? "待办" : hit.kind == HitType.note ? "笔记" : "剪贴板";
+                    font-family: Theme.captions; }
+                Text { x: 56px; width: parent.width - 104px; height: parent.height; vertical-alignment: center; overflow: elide;
+                    color: Theme.text; font-family: Theme.label-font(self.text); font-size: 13px; text: hit.preview; }
+                Text { x: parent.width - 44px; width: 34px; height: parent.height; vertical-alignment: center;
+                    color: Theme.label; font-family: Theme.captions; font-size: 12px; horizontal-alignment: right;
+                    text: hit.kind == HitType.clip ? "复制" : "›"; }
+                target := TouchArea { mouse-cursor: pointer; clicked => { root.select-result(i); } }
+            }
+        }
+    }
+    init => { field.focus(); }
+}

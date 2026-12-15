@@ -32,13 +32,17 @@ pub fn set_autostart(file: &Path, enabled: bool, exe: &Path) -> io::Result<()> {
     }
 }
 
-// Block SIGTERM before creating threads. The installer can then request the
-// same save-and-close path as the toolbar, even while sampling is paused.
-pub fn block_termination() -> io::Result<libc::sigset_t> {
+// Block termination signals before creating threads. Both the GUI and
+// headless agent can then flush their state from the normal event loop.
+pub fn block_termination(signals: &[libc::c_int]) -> io::Result<libc::sigset_t> {
     unsafe {
         let mut set = std::mem::zeroed();
         libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGTERM);
+        for &sig in signals {
+            if libc::sigaddset(&mut set, sig) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         let err = libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
         if err != 0 {
             return Err(io::Error::from_raw_os_error(err));
@@ -47,17 +51,17 @@ pub fn block_termination() -> io::Result<libc::sigset_t> {
     }
 }
 
-pub fn watch_termination(set: libc::sigset_t, ui: slint::Weak<crate::App>) -> io::Result<()> {
+pub fn watch_termination(
+    set: libc::sigset_t,
+    mut keep_listening: impl FnMut() -> bool + Send + 'static,
+) -> io::Result<()> {
     std::thread::Builder::new()
         .name("pulse-close".into())
         .stack_size(128 * 1024)
         .spawn(move || {
             let mut sig = 0;
             while unsafe { libc::sigwait(&set, &mut sig) } == 0 {
-                if ui
-                    .upgrade_in_event_loop(|w| w.invoke_desktop_action("quit".into()))
-                    .is_err()
-                {
+                if !keep_listening() {
                     break;
                 }
             }

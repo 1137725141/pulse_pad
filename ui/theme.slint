@@ -35,9 +35,13 @@ export global Theme {
 export enum LinkState { waiting, connected, slow, timeout, offline, invalid, no-response }
 export enum LinkTiming { tcp, proxy, tunnel }
 export struct LinkReading { status: LinkState, timing: LinkTiming, ms: int }
+export struct LinkChart {
+    plot: image, top: string, stats: string, changes: [string], count: int, span: int, caption: string,
+}
 export struct ServerRow {
     name: string, url: string, level: int, age: string, metrics: bool, route: string,
     ping: LinkReading, public-address: string, public-ping: LinkReading,
+    paused: bool, uptime: string, today: string, month: string, saved: bool,
     problem: string, cpu: float, memory: float, disk: float,
 }
 export struct HealthRow { name: string, level: int, text: string }
@@ -46,6 +50,7 @@ export component Dot inherits Rectangle {
     width: 6px; height: 6px; border-radius: 3px;
     background: level < 0 ? Theme.muted : level == 0 ? Theme.storage : level == 1 ? Theme.amber : Theme.red;
 }
+export struct MiniLayout { cpu: bool, memory: bool, network: bool, timer: bool }
 export struct CardSlot { key: string, index: int, shown: bool }
 export struct CardData {
     title: string, badge: string,
@@ -55,7 +60,10 @@ export struct CardValues { primary: string, secondary: string }
 export struct DetailRow { label: string, value: string }
 export struct InterfaceRow { name: string, label: string, shown: bool }
 export struct NoteRow { index-key: int, title: string, preview: string, stamp: string, pinned: bool }
-export struct TaskRow { index-key: int, title: string, done: bool, starred: bool }
+export struct TaskRow { index-key: int, title: string, done: bool, starred: bool, due: string }
+export struct ReminderDraft { date: string, time: string }
+export enum HitType { task, note, clip }
+export struct SearchHit { kind: HitType, key: int, preview: string }
 
 export component Action inherits Rectangle {
     in property <string> label;
@@ -106,4 +114,12 @@ export component Toggle inherits Rectangle {
             animate x { duration: 90ms; } }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
+}
+
+export component SearchButton inherits Action {
+    width: 27px; height: 23px; description: "搜索名称";
+    Rectangle {
+        x: 7px; y: (parent.height - 13px)/2; width: 10px; height: 10px; border-radius: 5px; border-width: 1.5px; border-color: Theme.label;
+        for i in [0,1,2]: Rectangle { x: 8px + i*1px; y: 8px + i*1px; width: 2px; height: 2px; background: Theme.label; }
+    }
 }
