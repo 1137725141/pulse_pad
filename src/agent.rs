@@ -33,6 +33,17 @@ pub fn credential(path: Option<&Path>, inline: Option<&str>) -> io::Result<Strin
     Ok(key.to_owned())
 }
 
+// A system service without a login environment may have no HOME. Existing
+// PulsePad units still specify an absolute credential path. Only use our own
+// installation layout, never treat an arbitrary secrets directory as storage.
+fn installed_data_dir(key: &Path) -> Option<&Path> {
+    if key.is_absolute() && key.ends_with(".config/pulse_pad/agent.token") {
+        key.parent()
+    } else {
+        None
+    }
+}
+
 pub fn run() -> io::Result<()> {
     let mut args = std::env::args_os().skip(2);
     let mut listen = SocketAddr::from(([127, 0, 0, 1], 19190));
@@ -69,9 +80,17 @@ pub fn run() -> io::Result<()> {
     let mut service = Service::new(&key);
     drop(key);
     use std::os::fd::AsRawFd;
-    if let Ok(dir) = crate::config::directory() {
-        service.sampler.track(dir.join("agent-traffic.json"));
-    }
+    let dir = crate::config::directory().ok().or_else(|| {
+        if std::env::var_os("PULSE_PAD_CONFIG_DIR").is_some() {
+            return None;
+        }
+        file.as_deref()
+            .and_then(installed_data_dir)
+            .map(Path::to_path_buf)
+    });
+    service
+        .sampler
+        .track(dir.map(|p| p.join("agent-traffic.json")));
     let mut events = [listener.as_raw_fd(), stop.as_raw_fd()].map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
@@ -306,6 +325,19 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_an_absolute_installed_path_can_supply_a_missing_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".config/pulse_pad");
+        assert_eq!(
+            installed_data_dir(&dir.join("agent.token")),
+            Some(dir.as_path())
+        );
+        assert!(installed_data_dir(&tmp.path().join("agent.token")).is_none());
+        assert!(installed_data_dir(&dir.join("custom")).is_none());
+        assert!(installed_data_dir(Path::new(".config/pulse_pad/agent.token")).is_none());
+    }
+
     #[test]
     fn only_authenticated_read_requests_are_allowed() {
         let key = std::process::id().to_string();
