@@ -42,7 +42,7 @@ component Latency inherits Rectangle {
     Caption { x: 28px; width: 62px; height: parent.height; horizontal-alignment: right;
         text: root.online ? (root.reading.ms == 0 ? "<1 ms" : root.reading.ms + " ms") :
             root.status == LinkState.waiting ? "…" : root.status == LinkState.timeout ? "超时" :
-            root.status == LinkState.invalid ? "检查地址" : "离线";
+            root.status == LinkState.invalid ? "检查配置" : "离线";
         font-family: root.online ? Theme.numbers : Theme.captions;
         font-size: root.label == "" ? 13px : 12px;
         color: root.status == LinkState.waiting ? Theme.muted : root.status == LinkState.connected ? Theme.upload :
@@ -51,7 +51,8 @@ component Latency inherits Rectangle {
 component ServerCard inherits Rectangle {
     in property <ServerRow> server;
     private property <bool> dual: root.server.metrics && root.server.public-address != "";
-    private property <bool> api-error: root.server.problem != "" && root.server.level == 1;
+    private property <bool> api-error: root.server.problem != "" &&
+        (root.server.level == 1 || root.server.ping.status == LinkState.invalid);
     callback open(); callback edit();
     height: 84px; border-radius: 11px;
     background: body.pressed ? Theme.open : body.has-hover ? Theme.hover : Theme.card;
@@ -64,9 +65,9 @@ component ServerCard inherits Rectangle {
     Caption { x: 26px; y: 24px; width: root.dual ? 118px : 220px; height: 24px; font-size: 11px;
         color: root.api-error ? Theme.amber : Theme.muted;
         font-family: root.api-error ? Theme.notes-font : Theme.captions;
-        text: root.api-error ? root.server.problem + (root.server.age == "" ? "" : "  ·  " + root.server.age + " 前") :
-            (root.server.metrics ? "资源监控" : "仅延迟") + "  ·  " + (root.server.age == "" ? "…" :
-                root.server.level < 0 ? "离线 " + root.server.age : root.server.age + " 前"); }
+        text: root.api-error ? root.server.problem + (root.server.level == 1 && root.server.age != "" ? " · " + root.server.age : "") :
+            root.server.level < 0 && root.server.age != "" ? "离线 " + root.server.age :
+            (root.server.metrics ? "资源监控" : "仅延迟") + "  ·  " + (root.server.age == "" ? "…" : root.server.age + " 前"); }
     if root.server.metrics: Rectangle {
         y: 49px; height: 28px; width: parent.width;
         Gauge { x: 13px; title: "CPU"; accent: Theme.cpu; usage: root.server.cpu; }
@@ -92,8 +93,9 @@ export component ServerHeader inherits Rectangle {
     if root.server.problem == "": Latency { x: 205px; y: 4px; reading: root.server.ping;
         label: root.server.public-address == "" ? "" : "内网"; }
     if root.server.problem != "": Caption { x: 194px; y: 1px; width: 101px; height: 26px; horizontal-alignment: right;
-        font-family: root.server.level == 1 ? Theme.notes-font : Theme.captions; color: Theme.amber;
-        text: root.server.level == 1 ? root.server.problem : "离线 " + root.server.age; }
+        property <bool> api-error: root.server.level == 1 || root.server.ping.status == LinkState.invalid;
+        font-family: self.api-error ? Theme.notes-font : Theme.captions; color: Theme.amber;
+        text: self.api-error ? root.server.problem : "离线 " + root.server.age; }
 }
 component Field inherits Rectangle {
     in property <string> title;

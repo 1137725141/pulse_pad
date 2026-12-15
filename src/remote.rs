@@ -1,6 +1,7 @@
 //! Read-only hosts. The GUI thread owns all models. Each request is bounded,
 //! carries its drawer generation, and returns only plain Rust data.
 mod configure;
+mod transport;
 use crate::{
     agent::{credential, Rows},
     collectors::{
@@ -17,7 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use slint::{ComponentHandle, Model};
 use std::{
     path::PathBuf,
-    sync::mpsc,
+    sync::{mpsc, Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -37,25 +38,39 @@ fn default_interval() -> u64 {
     5
 }
 
+const CHECK_ADDRESS: &str = "请检查采集地址";
+const CHECK_TOKEN: &str = "请检查令牌";
+const PRIVATE_ONLY: &str = "请用私网采集";
+const TIMEOUT: &str = "请求超时";
+
 struct Client {
     http: ureq::Agent,
     base: String,
     key: String,
+    handshake: Arc<OnceLock<u64>>,
 }
 impl Client {
-    fn new(cfg: &HostConfig) -> Option<Self> {
-        let (base, _) = endpoint(&cfg.url).ok()?;
-        let key = credential(cfg.token_file.as_deref(), cfg.inline_key.as_deref()).ok()?;
+    fn new(cfg: &HostConfig) -> Result<Self, &'static str> {
+        let (base, _) = endpoint(&cfg.url).map_err(|_| CHECK_ADDRESS)?;
+        let dual = !cfg.public_input().is_empty();
+        transport::validate_target(&base, dual).map_err(|_| PRIVATE_ONLY)?;
+        let key = credential(cfg.token_file.as_deref(), cfg.inline_key.as_deref())
+            .map_err(|_| CHECK_TOKEN)?;
         // An agent request must never follow a redirect or inherit a proxy.
-        let http = ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(3)))
             .timeout_connect(Some(Duration::from_millis(1500)))
             .timeout_resolve(Some(Duration::from_millis(1500)))
-            .build()
-            .into();
-        Some(Self { http, base, key })
+            .build();
+        let (http, handshake) = transport::agent(config, dual);
+        Ok(Self {
+            http,
+            base,
+            key,
+            handshake,
+        })
     }
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, &'static str> {
         let mut response = self
@@ -65,7 +80,8 @@ impl Client {
             .call()
             .map_err(|err| match err {
                 ureq::Error::StatusCode(401 | 403) => "令牌无效",
-                ureq::Error::Timeout(_) => "请求超时",
+                ureq::Error::Timeout(_) => TIMEOUT,
+                ureq::Error::Other(e) if e.is::<transport::PublicTarget>() => PRIVATE_ONLY,
                 _ => "请检查采集端",
             })?;
         match response.status().as_u16() {
@@ -142,15 +158,18 @@ impl Reply {
         grouped: bool,
         refresh: bool,
     ) -> Result<(), &'static str> {
-        let (_, address) = endpoint(&cfg.url)?;
-        let ms = crate::probes::connect(&address, Instant::now(), Duration::from_millis(1500))
-            .map_err(|_| "无法连接")?;
-        self.ping = Some(ms);
         if !cfg.metrics() {
+            let (_, address) = endpoint(&cfg.url)?;
+            self.ping = Some(
+                probes::connect(&address, Instant::now(), Duration::from_millis(1500))
+                    .map_err(|_| "无法连接")?,
+            );
             return Ok(());
         }
-        let client = Client::new(cfg).ok_or("请检查令牌")?;
-        let s = client.get::<Summary>("/v1/summary")?.ok_or("等待采样")?;
+        let client = Client::new(cfg)?;
+        let response = client.get::<Summary>("/v1/summary");
+        self.ping = client.handshake.get().copied();
+        let s = response?.ok_or("等待采样")?;
         if s.network.len() > 256
             || s.network
                 .iter()
@@ -224,6 +243,16 @@ impl Host {
         let [cpu, memory, disk] = self.usage.unwrap_or([-1.; 3]);
         let ping = match self.ping {
             Some(ms) => probes::latency(ms),
+            None if matches!(self.problem, PRIVATE_ONLY | CHECK_TOKEN | CHECK_ADDRESS) => {
+                LinkReading {
+                    status: LinkState::Invalid,
+                    ms: 0,
+                }
+            }
+            None if self.problem == TIMEOUT => LinkReading {
+                status: LinkState::Timeout,
+                ms: 0,
+            },
             None if self.failed.is_some() => LinkReading {
                 status: LinkState::Offline,
                 ms: 0,
@@ -389,7 +418,7 @@ impl Session {
                     && host.failed.is_none()
                 {
                     host.ping = None;
-                    host.problem = "请求超时";
+                    host.problem = TIMEOUT;
                     host.record(t, None);
                 }
                 continue;
@@ -565,9 +594,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
             let mut service = crate::agent::Service::new(&std::process::id().to_string());
-            for stream in listener.incoming().take(2) {
-                service.handle(stream.unwrap()).unwrap();
-            }
+            service.handle(listener.accept().unwrap().0).unwrap();
         });
         let ping = Reply::read(&cfg, Some(Detail::Cpu), 1, false, false);
         assert!(ping.ping.is_some() && ping.summary.is_none() && ping.detail.is_none());
@@ -576,6 +603,33 @@ mod tests {
         assert!(wrong.ping.is_some() && wrong.summary.is_none());
         assert_eq!(wrong.problem, "令牌无效");
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn manually_configured_public_agent_cannot_bypass_private_policy() {
+        let mut cfg = HostConfig {
+            name: "fixture".into(),
+            url: format!("http://{}:19190", std::net::Ipv4Addr::new(192, 0, 2, 1)),
+            public_address: None,
+            token_file: None,
+            inline_key: Some(std::process::id().to_string()),
+            poll_interval_secs: 5,
+        };
+        for dual in [false, true] {
+            if dual {
+                cfg.url = cfg.url.replace("http:", "https:");
+                cfg.public_address = Some("localhost:443".into());
+            }
+            let reply = Reply::read(&cfg, Some(Detail::Cpu), 1, false, false);
+            assert_eq!(reply.problem, PRIVATE_ONLY);
+            assert!(reply.ping.is_none() && reply.summary.is_none() && reply.detail.is_none());
+            let host = Host {
+                problem: reply.problem,
+                failed: Some(now()),
+                ..Default::default()
+            };
+            assert_eq!(host.row(&cfg, now()).ping.status, LinkState::Invalid);
+        }
     }
 
     #[test]
