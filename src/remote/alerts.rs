@@ -13,6 +13,20 @@ pub(super) struct Watch {
 }
 
 impl Watch {
+    pub fn resource_alert(&self) -> bool {
+        self.cpu.active() || self.disk.active()
+    }
+
+    pub fn pause(&mut self) {
+        // Do not count an intentional pause as downtime or sustained load.
+        // Keep the already-notified resource episodes and their cooldowns.
+        self.missed = 0;
+        self.since = None;
+        self.last = None;
+        self.cpu.interrupt();
+        self.disk.interrupt();
+    }
+
     pub fn sample(
         &mut self,
         t: Instant,
@@ -138,6 +152,45 @@ mod tests {
                 )
                 .is_empty());
         }
+    }
+
+    #[test]
+    fn pausing_discards_partial_intervals_but_preserves_an_alert_and_its_cooldown() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        let mut s = Summary {
+            cpu: Some(96.),
+            storage: Some(crate::collectors::storage::Capacity {
+                used_percent: 95.,
+                available: 1.,
+                free_percent: 5.,
+            }),
+            ..Default::default()
+        };
+        let mut tick = |watch: &mut Watch, sec, online, disk| {
+            s.storage.as_mut().unwrap().used_percent = disk;
+            watch.sample(
+                start + Duration::from_secs(sec),
+                Duration::from_secs(30),
+                online,
+                online.then_some(&s),
+            )
+        };
+        assert_eq!(tick(&mut watch, 0, true, 95.), ["磁盘使用超过 90%"]);
+        assert!(watch.resource_alert());
+        assert!(tick(&mut watch, 30, true, 95.).is_empty());
+        watch.pause();
+        assert!(tick(&mut watch, 60, true, 95.).is_empty());
+        assert!(tick(&mut watch, 90, true, 80.).is_empty());
+        assert!(!watch.resource_alert());
+        watch.pause();
+        assert!(tick(&mut watch, 120, true, 95.).is_empty());
+        assert!(tick(&mut watch, 150, false, 95.).is_empty());
+        assert!(tick(&mut watch, 180, false, 95.).is_empty());
+        watch.pause();
+        assert!(tick(&mut watch, 210, false, 95.).is_empty());
+        assert!(tick(&mut watch, 240, true, 95.).is_empty());
+        assert_eq!(tick(&mut watch, 610, true, 95.), ["磁盘使用超过 90%"]);
     }
 
     #[test]
