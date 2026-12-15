@@ -32,9 +32,12 @@ export global Theme {
     out property <length> gap: 6px;
 }
 
+export enum LinkState { waiting, connected, slow, timeout, offline, invalid }
+export struct LinkReading { status: LinkState, ms: int }
 export struct ServerRow {
-    name: string, url: string, level: int, text: string, metrics: bool,
-    ping: string, problem: string, cpu: float, memory: float, disk: float,
+    name: string, url: string, level: int, age: string, metrics: bool,
+    ping: LinkReading, public-address: string, public-ping: LinkReading,
+    problem: string, cpu: float, memory: float, disk: float,
 }
 export struct HealthRow { name: string, level: int, text: string }
 export component Dot inherits Rectangle {

@@ -131,7 +131,7 @@ impl Session {
                 cfg.remote_hosts
                     .iter()
                     .take(remote::LIMIT)
-                    .map(|_| remote::Host::default())
+                    .map(remote::Host::new)
                     .collect(),
             ),
             probes: Default::default(),
@@ -923,18 +923,29 @@ impl Session {
             s.copy_note(&w, remote::SETUP);
         });
         let session = Rc::downgrade(self);
-        ui.on_configure_host(move |index, name, address, metrics, secret_input, delete| {
-            let Some(s) = session.upgrade() else {
-                return "窗口已关闭".into();
-            };
-            let Some(w) = s.ui.upgrade() else {
-                return "窗口已关闭".into();
-            };
-            s.configure_host(&w, index, &name, &address, metrics, &secret_input, delete)
+        ui.on_configure_host(
+            move |index, name, address, metrics, secret_input, public_address, delete| {
+                let Some(s) = session.upgrade() else {
+                    return "窗口已关闭".into();
+                };
+                let Some(w) = s.ui.upgrade() else {
+                    return "窗口已关闭".into();
+                };
+                s.configure_host(
+                    &w,
+                    index,
+                    &name,
+                    &address,
+                    metrics,
+                    &secret_input,
+                    &public_address,
+                    delete,
+                )
                 .err()
                 .unwrap_or_default()
                 .into()
-        });
+            },
+        );
         bind!(on_open_settings, |s, w| {
             s.toggle_settings(&w);
         });

@@ -53,12 +53,44 @@ impl HostConfig {
     pub(super) fn metrics(&self) -> bool {
         self.inline_key.is_some() || self.token_file.is_some()
     }
+
+    pub(super) fn public_input(&self) -> &str {
+        if self.metrics() {
+            self.public_address.as_deref().unwrap_or("").trim()
+        } else {
+            ""
+        }
+    }
+
+    // No implicit agent port, URL, or credentials on the comparison link.
+    // Validate hand-written TOML by the same rules as the in-app editor.
+    pub(super) fn public_endpoint(&self) -> Result<Option<String>, &'static str> {
+        let input = self.public_input();
+        if input.is_empty() {
+            return Ok(None);
+        }
+        let invalid = "公网请填写主机名或 IP，需附端口";
+        if input.contains('/')
+            || !input
+                .rsplit_once(':')
+                .is_some_and(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(invalid);
+        }
+        let (_, address) = endpoint(input).map_err(|_| invalid)?;
+        if address.ends_with(":19190") || address == endpoint(&self.url)?.1 {
+            return Err("请使用已有公网服务，不要填采集端口");
+        }
+        Ok(Some(address))
+    }
+
     fn edit(
         old: Option<&Self>,
         name: &str,
         input: &str,
         metrics: bool,
         secret_input: &str,
+        public_address: &str,
     ) -> Result<Self, &'static str> {
         let (url, address) = endpoint(input)?;
         let name = name.trim();
@@ -72,6 +104,7 @@ impl HostConfig {
                 name.into()
             },
             url,
+            public_address: Some(public_address.into()),
             inline_key: None,
             token_file: None,
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
@@ -91,6 +124,7 @@ impl HostConfig {
                 return Err("请填写令牌，或选择仅延迟");
             }
         }
+        cfg.public_address = cfg.public_endpoint()?;
         Ok(cfg)
     }
 }
@@ -105,6 +139,7 @@ impl Session {
         address: &str,
         metrics: bool,
         secret_input: &str,
+        public_address: &str,
         delete: bool,
     ) -> Result<(), &'static str> {
         let i = index as usize;
@@ -122,7 +157,7 @@ impl Session {
                 return Err("最多添加三台主机");
             }
             let old = i.checked_sub(1).and_then(|idx| next.get(idx));
-            let new = HostConfig::edit(old, name, address, metrics, secret_input)?;
+            let new = HostConfig::edit(old, name, address, metrics, secret_input, public_address)?;
             if next.iter().enumerate().any(|(idx, c)| {
                 idx + 1 != i && endpoint(&c.url).is_ok_and(|(url, _)| url == new.url)
             }) {
@@ -139,18 +174,31 @@ impl Session {
             self.cfg.borrow_mut().remote_hosts = before;
             return Err("保存失败，请检查目录权限");
         }
-        // Drop the old receiver together with its cached readings on edits.
+        // Changing only the comparison link must not discard agent history.
+        let cfg = self.cfg.borrow();
         let mut hosts = self.hosts.borrow_mut();
         if delete {
             hosts.remove(i - 1);
         } else if i > 0 {
-            hosts[i - 1] = Host::default();
+            let prev = &before[i - 1];
+            let next = &cfg.remote_hosts[i - 1];
+            if endpoint(&prev.url).is_ok_and(|(url, _)| url == next.url)
+                && prev.inline_key == next.inline_key
+                && prev.token_file == next.token_file
+            {
+                if prev.public_address != next.public_address {
+                    hosts[i - 1].public = Host::public_probe(next);
+                }
+            } else {
+                hosts[i - 1] = Host::new(next);
+            }
         }
-        hosts.resize_with(
-            self.cfg.borrow().remote_hosts.len().min(LIMIT),
-            Host::default,
-        );
+        if hosts.len() < cfg.remote_hosts.len().min(LIMIT) {
+            let host = Host::new(&cfg.remote_hosts[hosts.len()]);
+            hosts.push(host);
+        }
         drop(hosts);
+        drop(cfg);
         if !secret_input.trim().is_empty() {
             self.clipboard
                 .borrow_mut()
@@ -198,14 +246,65 @@ mod tests {
         let cfg = HostConfig {
             name: "a".into(),
             url: format!("https://{}", "localhost"),
+            public_address: None,
             token_file: Some("fixture".into()),
             inline_key: None,
             poll_interval_secs: 12,
         };
-        let edit = |address: &str, metrics| HostConfig::edit(Some(&cfg), "b", address, metrics, "");
+        let edit =
+            |address: &str, metrics| HostConfig::edit(Some(&cfg), "b", address, metrics, "", "");
         assert_eq!(edit(&cfg.url, true).unwrap().token_file, cfg.token_file);
         assert!(edit("localhost:443", true).is_err());
         assert!(edit("localhost:123", true).is_err());
         assert!(!edit("localhost:443", false).unwrap().metrics());
+    }
+
+    #[test]
+    fn optional_comparison_requires_an_explicit_non_agent_service() {
+        let old: HostConfig = toml::from_str(
+            r#"
+            name = "test"
+            url = "127.0.0.1:9000"
+            token_file = "fixture"
+            poll_interval_secs = 12
+        "#,
+        )
+        .unwrap();
+        assert!(old.public_address.is_none());
+        assert!(!toml::to_string(&old).unwrap().contains("public_address"));
+        let edit = |input: &str| HostConfig::edit(Some(&old), "test", &old.url, true, "", input);
+        for input in [
+            "127.0.0.1:9000",
+            "localhost:19190",
+            "localhost",
+            "localhost:0",
+            "localhost:65536",
+            "localhost:443/",
+            "localhost:443/path",
+            "localhost:443?arg",
+            "user@localhost:443",
+            "[::1]",
+            "localhost:+443",
+        ] {
+            assert!(edit(input).is_err(), "{input}");
+        }
+        assert!(edit(&format!("https://{}:443", "localhost")).is_err());
+        let edited = edit("  LOCALHOST:443  ").unwrap();
+        assert_eq!(edited.public_input(), "localhost:443");
+        assert_eq!(edited.token_file, old.token_file);
+        assert_eq!(edited.poll_interval_secs, 12);
+        let saved: HostConfig = toml::from_str(&toml::to_string(&edited).unwrap()).unwrap();
+        assert_eq!(
+            saved.public_endpoint().unwrap().as_deref(),
+            Some("localhost:443")
+        );
+        assert_eq!(edit("[::1]:443").unwrap().public_input(), "[::1]:443");
+        assert!(HostConfig::edit(Some(&saved), "", &old.url, true, "", " ")
+            .unwrap()
+            .public_address
+            .is_none());
+        let plain =
+            HostConfig::edit(Some(&saved), "", &old.url, false, "", "localhost:443").unwrap();
+        assert!(plain.public_address.is_none() && !plain.metrics());
     }
 }

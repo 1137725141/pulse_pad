@@ -531,6 +531,51 @@ poll_interval_secs = 1
             click(125, 18)
             height(216)
             output("xdotool", "windowactivate", "--sync", win)
+            # Add a comparison to an existing token-file host without entering
+            # its credential again. The public service sees only a TCP handshake.
+            with socket.socket() as public:
+                public.bind((address, 0))
+                public.listen()
+                public.settimeout(5)
+                service = f"{address}:{public.getsockname()[1]}"
+                click(282, 93)
+                height(398)
+                click(135, 270)
+                output("xdotool", "type", "--clearmodifiers", service)
+                click(285, 55)
+                height(216)
+                saved = settings.read_text()
+                assert f'public_address = "{service}"' in saved and "token_file" in saved
+                assert key not in saved
+                with public.accept()[0] as connection:
+                    connection.settimeout(2)
+                    assert connection.recv(1) == b""
+
+                def both_readings(public_up):
+                    image = capture(win)
+                    def has_ink(top, up):
+                        for y in range(top, top + 18):
+                            for x in range(191, 251):
+                                p = image(x, y)
+                                r, g = (p >> 16) & 255, (p >> 8) & 255
+                                if (g - r if up else r - g) > 65:
+                                    return True
+                        return False
+                    return has_ink(86, public_up) and has_ink(105, True)
+                wait_for(lambda: both_readings(True), "both VPS TCP readings should be visible")
+            wait_for(lambda: both_readings(False), "public disconnect must not mark the agent offline")
+            click(282, 93)
+            height(398)
+            click(135, 270)
+            output("xdotool", "key", "--clearmodifiers", "ctrl+a", "BackSpace")
+            click(285, 55)
+            height(216)
+            assert "public_address" not in settings.read_text()
+            click(185, 55)
+            height(398)
+            click(153, 361)
+            click(34, 55)
+            height(216)
             click(266, 55)
             height(398)
             click(135, 139)
@@ -575,7 +620,7 @@ poll_interval_secs = 1
             height(310)
             click(297, 19)
             assert app.wait(timeout=5) == 0
-        print("Headless loopback, host switch, remote Memory Top 10 and disconnect passed.")
+        print("Headless loopback, dual TCP latency, host switch, remote Memory Top 10 and disconnect passed.")
 
 
 def verify_retina(binary, temp):
