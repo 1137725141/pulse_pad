@@ -1,11 +1,12 @@
 //! A poll shares one optional, read-only Tailscale LocalAPI snapshot.
 //! No command execution, daemon credentials, extra peer traffic or DNS lookups.
 use serde::Deserialize;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::{
     collections::HashMap,
-    io::{Read, Write},
+    io::{self, Read, Write},
     net::IpAddr,
-    os::{fd::FromRawFd, unix::net::UnixStream},
+    os::unix::net::UnixStream,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -77,9 +78,30 @@ impl Peer<'_> {
 
 type Paths = HashMap<IpAddr, Route>;
 
+// Keep one deadline for the entire exchange. In particular, Darwin can reject
+// setsockopt(SO_RCVTIMEO) after the daemon has written its response and closed.
+// poll also wakes on HUP, so always drain queued data before interpreting EOF.
+fn ready(stream: &UnixStream, events: libc::c_short, start: Instant) -> Option<()> {
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events,
+        revents: 0,
+    };
+    loop {
+        let remaining = BUDGET.checked_sub(start.elapsed())?;
+        let ms = remaining.as_millis().max(1) as i32;
+        // fd is one live pollfd and the stream outlives this call.
+        match unsafe { libc::poll(&mut fd, 1, ms) } {
+            n if n > 0 => return Some(()),
+            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
+            _ => return None,
+        }
+    }
+}
+
 // UnixStream::connect has no deadline when the daemon's accept queue is full.
 // A busy local daemon should only cost us the optional route caption.
-fn open_status_socket(path: &str) -> Option<UnixStream> {
+fn open_status_socket(path: &str, start: Instant) -> Option<UnixStream> {
     // sockaddr_un only contains integer fields. Leave the pathname NUL terminated.
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     if path.is_empty() || path.len() >= addr.sun_path.len() || path.contains('\0') {
@@ -110,9 +132,14 @@ fn open_status_socket(path: &str) -> Option<UnixStream> {
     }
     stream.set_nonblocking(true).ok()?;
     if unsafe { libc::connect(fd, std::ptr::addr_of!(addr).cast(), len as _) } != 0 {
-        return None;
+        if io::Error::last_os_error().raw_os_error() != Some(libc::EINPROGRESS) {
+            return None;
+        }
+        ready(&stream, libc::POLLOUT, start)?;
+        if stream.take_error().ok()?.is_some() {
+            return None;
+        }
     }
-    stream.set_nonblocking(false).ok()?;
     Some(stream)
 }
 
@@ -153,10 +180,7 @@ fn parse(bytes: &[u8]) -> Option<Paths> {
 
 fn read_status(socket: &str) -> Option<Paths> {
     let start = Instant::now();
-    let mut stream = open_status_socket(socket)?;
-    stream
-        .set_write_timeout(Some(BUDGET.checked_sub(start.elapsed())?))
-        .ok()?;
+    let mut stream = open_status_socket(socket, start)?;
     // HTTP/1.0 requests an EOF-delimited response even for large tailnets.
     stream
         .write_all(
@@ -164,20 +188,22 @@ fn read_status(socket: &str) -> Option<Paths> {
         Host: local-tailscaled.sock\r\nConnection: close\r\n\r\n",
         )
         .ok()?;
+    read_response(stream, start)
+}
+
+fn read_response(mut stream: UnixStream, start: Instant) -> Option<Paths> {
     let mut data = Vec::new();
     let mut buf = [0u8; 8192];
-    loop {
-        let remaining = BUDGET.checked_sub(start.elapsed())?;
-        stream.set_read_timeout(Some(remaining)).ok()?;
-        let n = stream.read(&mut buf).ok()?;
-        if n == 0 {
-            return parse(&data);
+    while start.elapsed() < BUDGET {
+        match stream.read(&mut buf) {
+            Ok(0) => return parse(&data),
+            Ok(n) if data.len() + n <= MAX_BYTES => data.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => ready(&stream, libc::POLLIN, start)?,
+            _ => return None,
         }
-        if data.len() + n > MAX_BYTES {
-            return None;
-        }
-        data.extend_from_slice(&buf[..n]);
     }
+    None
 }
 
 #[derive(Default)]
@@ -275,6 +301,17 @@ mod tests {
                 .replace(broken.0, broken.1);
             assert!(parse(text.as_bytes()).is_none());
         }
+    }
+
+    #[test]
+    fn already_closed_daemon_still_delivers_the_complete_buffered_response() {
+        let (client, mut server) = UnixStream::pair().unwrap();
+        client.set_nonblocking(true).unwrap();
+        server.write_all(&snapshot()).unwrap();
+        drop(server);
+        let paths = read_response(client, Instant::now()).unwrap();
+        assert_eq!(paths[&peer(1)], Route::Direct);
+        assert_eq!(paths[&peer(2)].code(), "SIN");
     }
 
     #[test]
