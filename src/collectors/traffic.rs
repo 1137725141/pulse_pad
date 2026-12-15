@@ -164,14 +164,16 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    pub fn open(path: PathBuf) -> Self {
-        let state = config::read(&path, |s| serde_json::from_str(s).map_err(config::invalid));
+    pub fn open(path: Option<PathBuf>) -> Self {
+        let state = path.as_deref().and_then(|file| {
+            config::read(file, |s| serde_json::from_str(s).map_err(config::invalid)).ok()
+        });
         let boot = super::native::boot_time().unwrap_or_else(|| {
             (memo::now() / 1000).saturating_sub(super::summary::uptime().unwrap_or_default())
         });
         Self {
-            // A corrupt checkpoint must survive for manual recovery.
-            path: state.is_ok().then_some(path),
+            // No data directory or a corrupt checkpoint means memory only.
+            path: path.filter(|_| state.is_some()),
             ledger: state.unwrap_or_default(),
             boot,
             attempted: None,
@@ -278,26 +280,37 @@ mod tests {
         assert_eq!((l.today.up, l.monthly.up), (10, 10));
     }
     #[test]
+    fn without_a_writable_directory_usage_is_still_visible_as_temporary() {
+        let mut tracker = Tracker::open(None);
+        tracker.boot = 1;
+        let t = 1_800_000_000;
+        let first = tracker.update(t, &[rate("eth0", 100)]).unwrap();
+        let next = tracker.update(t + 1, &[rate("eth0", 125)]).unwrap();
+        assert!(!first.persistent && !next.persistent);
+        assert_eq!(next.today, Bytes { up: 25, down: 50 });
+        assert_eq!(next.month, next.today);
+    }
+    #[test]
     fn checkpoint_survives_restart_and_does_not_charge_unknown_previous_days() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("totals.json");
         let t = 1_800_000_000;
         {
-            let mut tracker = Tracker::open(path.clone());
+            let mut tracker = Tracker::open(Some(path.clone()));
             tracker.boot = 1;
             let first = tracker.update(t, &[rate("eth0", 1000)]).unwrap();
             assert_eq!(first.today.up, 0);
             assert!(first.persistent);
             tracker.update(t + 1, &[rate("eth0", 1020)]);
         }
-        let mut tracker = Tracker::open(path.clone());
+        let mut tracker = Tracker::open(Some(path.clone()));
         tracker.boot = 1;
         let next = tracker.update(t + 2, &[rate("eth0", 1050)]).unwrap();
         assert_eq!(next.month, Bytes { up: 50, down: 100 });
         drop(tracker);
         std::fs::write(&path, "broken").unwrap();
         assert!(
-            !Tracker::open(path.clone())
+            !Tracker::open(Some(path.clone()))
                 .update(t, &[rate("eth0", 1)])
                 .unwrap()
                 .persistent

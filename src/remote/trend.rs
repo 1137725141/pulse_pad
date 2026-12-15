@@ -209,6 +209,46 @@ impl Trend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rolling_window_expires_old_failures_and_path_changes_per_link() {
+        let mut private = Trend::default();
+        let mut public = Trend::default();
+        let start = Instant::now();
+        let direct = Route::Direct;
+        let relay = Route::Relay("SIN".into());
+        let tick = Duration::from_secs(1);
+        for sec in 0..=620 {
+            let t = start + Duration::from_secs(sec);
+            let route = if sec < 40 { &direct } else { &relay };
+            private.push(
+                t,
+                tick,
+                (sec != 60).then(|| Sample::tcp(if sec < 40 { 50 } else { 320 }, None)),
+                Some(route),
+            );
+            public.push(t, tick, Some(Sample::tcp(70, None)), None);
+            assert!(private.points.len() <= 301 && public.points.len() <= 301);
+            if sec == 300 {
+                assert!(private.points.iter().any(|p| p.change.is_some()));
+                assert!(private.stats().0.ends_with("失败 1 次"));
+            }
+        }
+        assert_eq!(private.points.len(), 301);
+        assert!(private.points.iter().all(|p| p.change.is_none()));
+        assert_eq!(private.stats().0, "平均 320 ms   波动 0 ms   失败 0 次");
+        // A public proxy can change the timing method without invalidating
+        // the private route's samples.
+        let mut response = Sample::tcp(170, None);
+        response.timing = LinkTiming::Proxy;
+        public.push(start + Duration::from_secs(621), tick, Some(response), None);
+        assert_eq!(public.points.len(), 1);
+        assert_eq!(public.stats().0, "平均 170 ms   波动 —   失败 0 次");
+        assert_eq!(private.points.len(), 301);
+        private.prune(start + Duration::from_secs(921));
+        assert!(private.points.is_empty());
+    }
+
     #[test]
     fn five_minute_stats_are_raw_and_skip_outages_and_route_transitions() {
         let mut h = Trend::default();

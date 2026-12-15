@@ -548,11 +548,12 @@ def verify_history(binary, temp):
 def verify_agent(binary, temp):
     import http.client
     import secrets
+    import signal
     import socket
-    config = temp / "agent-test"
-    config.mkdir()
+    config = temp / "agent-test" / ".config" / "pulse_pad"
+    config.mkdir(parents=True)
     key = secrets.token_hex(32)
-    private = config / "fixture"
+    private = config / "agent.token"
     private.write_text(key)
     private.chmod(0o600)
     with socket.socket() as sock:
@@ -563,7 +564,9 @@ def verify_agent(binary, temp):
     env.pop("WAYLAND_DISPLAY", None)
     headless = env.copy()
     headless.pop("DISPLAY", None)
-    with process([binary, "--agent", "--listen", endpoint, "--token-file", private], env=headless) as agent:
+    command = [binary, "--agent", "--listen", endpoint, "--token-file", private]
+    checkpoint = config / "agent-traffic.json"
+    with process(command, env=headless) as agent:
         def get_summary():
             client = http.client.HTTPConnection(address, port, timeout=3)
             try:
@@ -571,7 +574,8 @@ def verify_agent(binary, temp):
                 response = client.getresponse()
                 summary = json.loads(response.read())
                 assert "traffic" in summary and summary["uptime_secs"] > 0
-                assert (config / "agent-traffic.json").is_file()
+                assert checkpoint.is_file()
+                assert checkpoint.stat().st_mode & 0o077 == 0
                 return response.status == 200 and summary["memory"]["total"] > 0
             except ConnectionRefusedError:
                 return False
@@ -695,7 +699,6 @@ poll_interval_secs = 1
                 rgb = [(pixel >> shift) & 255 for shift in (16, 8, 0)]
                 return max(rgb) - min(rgb) > 60  # Healthy or actively reporting an alert.
             wait_for(online, "connected host did not report a status")
-            checkpoint = config / "agent-traffic.json"
             last_write = checkpoint.stat().st_mtime_ns
             agent.terminate()
             assert agent.wait(timeout=5) == 0
@@ -706,13 +709,34 @@ poll_interval_secs = 1
                 pixel = capture(win)(73, 56)
                 return abs((pixel & 255) - ((pixel >> 16) & 255)) < 40
             wait_for(offline, "offline host was not marked")
+            # A saved monthly total must survive a service restart even if
+            # the current boot's network counters are smaller. Only change
+            # the isolated test ledger, while its owner is stopped.
+            ledger = json.loads(checkpoint.read_text())
+            ledger["monthly"]["down"] += 1 << 40
+            checkpoint.write_text(json.dumps(ledger))
+            # Emulate the installed system service with no login environment.
+            system_service = headless.copy()
+            for var in ("HOME", "XDG_CONFIG_HOME", "PULSE_PAD_CONFIG_DIR"):
+                system_service.pop(var, None)
+            with process(command, env=system_service) as restarted:
+                wait_for(get_summary, "restarted agent did not serve a summary")
+                wait_for(online, "the open VPS drawer did not recover")
+                restored = json.loads(checkpoint.read_text())
+                if restored["month"] == ledger["month"]:
+                    assert restored["monthly"]["down"] >= ledger["monthly"]["down"]
+                last_write = checkpoint.stat().st_mtime_ns
+                restarted.send_signal(signal.SIGINT)
+                assert restarted.wait(timeout=5) == 0
+                assert checkpoint.stat().st_mtime_ns > last_write
             click(42, 54)
             height(216)
             click(36, 18)
             height(310)
             click(297, 19)
             assert app.wait(timeout=5) == 0
-        print("Headless loopback, dual TCP latency, host switch, remote Memory Top 10 and disconnect passed.")
+        print("Headless loopback, dual TCP latency, host switch, remote Memory Top 10, "
+              "disconnect, recovery and traffic persistence passed.")
 
 
 def verify_retina(binary, temp):

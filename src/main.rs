@@ -128,7 +128,7 @@ impl Session {
         })?;
         let (update_tx, update_rx) = std::sync::mpsc::channel();
         let mut sampler = collectors::summary::Sampler::default();
-        sampler.track(dir.join("traffic.json"));
+        sampler.track(Some(dir.join("traffic.json")));
         Ok(Rc::new(Self {
             sampler: RefCell::new(sampler),
             selected: Cell::new(0),

@@ -185,7 +185,7 @@ pub struct Sampler {
     last: Option<Instant>,
 }
 impl Sampler {
-    pub fn track(&mut self, file: std::path::PathBuf) {
+    pub fn track(&mut self, file: Option<std::path::PathBuf>) {
         self.traffic = Some(Tracker::open(file));
     }
 
