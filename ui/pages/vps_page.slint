@@ -42,11 +42,21 @@ component Latency inherits Rectangle {
     Caption { x: 28px; width: 62px; height: parent.height; horizontal-alignment: right;
         text: root.online ? (root.reading.ms == 0 ? "<1 ms" : root.reading.ms + " ms") :
             root.status == LinkState.waiting ? "…" : root.status == LinkState.timeout ? "超时" :
+            root.status == LinkState.tunnel ? "经 TUN" :
             root.status == LinkState.invalid ? "检查配置" : "离线";
         font-family: root.online ? Theme.numbers : Theme.captions;
         font-size: root.label == "" ? 13px : 12px;
         color: root.status == LinkState.waiting ? Theme.muted : root.status == LinkState.connected ? Theme.upload :
-            root.status == LinkState.slow ? Theme.amber : Theme.red; }
+            root.status == LinkState.slow || root.status == LinkState.tunnel ? Theme.amber : Theme.red; }
+}
+component RouteCaption inherits Caption {
+    in property <string> route;
+    in property <string> suffix;
+    private property <string> region: route == "SIN" ? "新加坡" : route == "HZ" ? "杭州" :
+        route == "HKG" ? "香港" : route == "TOK" ? "东京" : route == "SEL" ? "首尔" :
+        route == "TPE" ? "台北" : route == "SYD" ? "悉尼" : route == "relay" ? "" : route;
+    text: (route == "direct" ? "直连" : route == "peer" ? "节点中继" : region + "中继") + suffix;
+    color: Theme.muted;
 }
 component ServerCard inherits Rectangle {
     in property <ServerRow> server;
@@ -62,7 +72,11 @@ component ServerCard inherits Rectangle {
         text: root.server.name; font-family: Theme.label-font(root.server.name); font-size: 14px; }
     if root.dual: Latency { x: 150px; y: 7px; label: "公网"; reading: root.server.public-ping; }
     Latency { x: 150px; y: root.dual ? 26px : 7px; label: root.dual ? "内网" : ""; reading: root.server.ping; }
-    Caption { x: 26px; y: 24px; width: root.dual ? 118px : 220px; height: 24px; font-size: 11px;
+    if root.server.route != "": RouteCaption {
+        x: 26px; y: 24px; width: root.dual ? 118px : 220px; height: 24px; font-size: 11px;
+        route: root.server.route; suffix: "  ·  " + root.server.age + " 前";
+    }
+    if root.server.route == "": Caption { x: 26px; y: 24px; width: root.dual ? 118px : 220px; height: 24px; font-size: 11px;
         color: root.api-error ? Theme.amber : Theme.muted;
         font-family: root.api-error ? Theme.notes-font : Theme.captions;
         text: root.api-error ? root.server.problem + (root.server.level == 1 && root.server.age != "" ? " · " + root.server.age : "") :
@@ -87,9 +101,12 @@ export component ServerHeader inherits Rectangle {
     in property <ServerRow> server;
     callback back();
     Button { x: 0px; y: 1px; width: 50px; label: "‹ 返回"; ink: Theme.cpu; triggered => { root.back(); } }
-    Dot { x: 60px; y: 11px; level: root.server.level; }
-    Caption { x: 74px; y: 1px; width: 118px; height: 26px; text: root.server.name; color: Theme.text;
+    Dot { x: 60px; y: root.server.route == "" ? 11px : 6px; level: root.server.level; }
+    Caption { x: 74px; y: root.server.route == "" ? 3px : -2px; width: 118px; height: 22px;
+        text: root.server.name; color: Theme.text;
         font-family: Theme.label-font(root.server.name); }
+    if root.server.route != "": RouteCaption { x: 74px; y: 13px; width: 118px; height: 20px;
+        route: root.server.route; font-size: 11px; }
     if root.server.problem == "": Latency { x: 205px; y: 4px; reading: root.server.ping;
         label: root.server.public-address == "" ? "" : "内网"; }
     if root.server.problem != "": Caption { x: 194px; y: 1px; width: 101px; height: 26px; horizontal-alignment: right;
@@ -161,6 +178,10 @@ export component VpsPage inherits Rectangle {
     private property <bool> existing;
     private property <string> error-message;
     private property <bool> confirming;
+    pure function uses-tunnel(i: int) -> bool {
+        return i < root.hosts.length && (root.hosts[i].public-ping.status == LinkState.tunnel ||
+            root.hosts[i].ping.status == LinkState.tunnel);
+    }
     changed name => { root.clear-feedback(); }
     changed address => { root.clear-feedback(); }
     changed tcp-address => { root.clear-feedback(); }
@@ -214,7 +235,12 @@ export component VpsPage inherits Rectangle {
             open => { if host.metrics { root.select-host(i + 1); } else { root.edit(i + 1); root.metrics = true; } }
             edit => { root.edit(i + 1); }
         }
-        if root.hosts.length > 0: Caption { x: 5px; y: 40px + 91px * root.hosts.length; height: 27px; width: 290px; text: "TCP Ping   ·   点击主机查看资源与进程"; font-size: 12px; color: Theme.muted; }
+        if root.hosts.length > 0: Caption {
+            x: 5px; y: 40px + 91px * root.hosts.length; height: 27px; width: 290px;
+            text: root.uses-tunnel(0) || root.uses-tunnel(1) || root.uses-tunnel(2) ?
+                "经 TUN  ·  虚拟网卡接管，无法确认公网延迟" : "TCP Ping   ·   点击主机查看资源与进程";
+            font-size: 12px; color: Theme.muted;
+        }
     }
     if !root.help && root.editing >= 0: Rectangle {
         Button { x: 0px; y: 0px; width: 44px; label: "取消"; triggered => { root.credential = ""; root.editing = -1; } }

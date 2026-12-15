@@ -32,10 +32,10 @@ export global Theme {
     out property <length> gap: 6px;
 }
 
-export enum LinkState { waiting, connected, slow, timeout, offline, invalid }
+export enum LinkState { waiting, connected, slow, timeout, offline, invalid, tunnel }
 export struct LinkReading { status: LinkState, ms: int }
 export struct ServerRow {
-    name: string, url: string, level: int, age: string, metrics: bool,
+    name: string, url: string, level: int, age: string, metrics: bool, route: string,
     ping: LinkReading, public-address: string, public-ping: LinkReading,
     problem: string, cpu: float, memory: float, disk: float,
 }
