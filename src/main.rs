@@ -38,6 +38,15 @@ enum UpdateReply {
 }
 type UpdateResult = (String, Result<UpdateReply, String>);
 
+const HIDDEN_INTERVAL: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    Timer,
+    View,
+    OpenCpu,
+}
+
 struct Session {
     sampler: RefCell<collectors::summary::Sampler>,
     selected: Cell<usize>,
@@ -77,7 +86,7 @@ struct Session {
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
     busy: Cell<bool>,
     occluded: Cell<bool>,
-    paused: Cell<bool>,
+    view_paused: Cell<bool>,
     note_index: Cell<Option<usize>>,
     note_pending: Cell<bool>,
     copy_timer: Timer,
@@ -158,7 +167,7 @@ impl Session {
             update_rx,
             disk_cache: Default::default(),
             busy: Cell::new(false),
-            paused: Cell::new(false),
+            view_paused: Cell::new(false),
             occluded: Cell::new(false),
             note_index: Cell::new(None),
             note_pending: Cell::new(false),
@@ -287,10 +296,9 @@ impl Session {
         ui.set_detail_status("".into());
     }
 
-    fn pause(&self, ui: &App) {
-        if !self.paused.replace(true) {
+    fn pause_view(&self, ui: &App) {
+        if !self.view_paused.replace(true) {
             self.cancel(ui);
-            self.monitor.borrow_mut().pause();
             if let Some(i) = self.selected.get().checked_sub(1) {
                 let mut hosts = self.hosts.borrow_mut();
                 hosts[i].pause();
@@ -299,7 +307,7 @@ impl Session {
     }
 
     fn request(&self, ui: &App) {
-        if self.paused.get() || self.busy.get() {
+        if self.view_paused.get() || self.busy.get() {
             return;
         }
         let Some(kind) = monitor::detail(ui.get_drawer_key().as_str()) else {
@@ -372,59 +380,89 @@ impl Session {
         }
     }
 
-    fn tick(&self, ui: &App) {
-        let invisible = ui
-            .window()
-            .with_winit_window(|w| w.is_minimized() == Some(true) || w.is_visible() == Some(false))
-            .unwrap_or(false);
-        let render = !self.occluded.get()
-            && !invisible
-            && !ui.get_pad()
-            && !ui.get_settings()
-            && !ui.get_mini();
-        let now = collectors::summary::now();
-        let resumed = render && self.paused.replace(false);
-        if !render {
-            self.pause(ui);
+    fn sample_local(
+        &self,
+        ui: &App,
+        cause: Refresh,
+        now: Instant,
+        hidden: bool,
+        addresses: bool,
+    ) -> bool {
+        let previous = self.clock.interval();
+        let period = if hidden {
+            HIDDEN_INTERVAL
+        } else {
+            Duration::from_secs(self.cfg.borrow().refresh_seconds)
+        };
+        // Keep the timer phase on navigation. A period change or a new CPU
+        // process baseline starts a full interval. Record the elapsed part
+        // first so it cannot be mistaken for sleep on the following tick.
+        let sample = self.monitor.borrow().age(now).is_none_or(|age| {
+            age >= Duration::from_millis(500)
+                && (cause != Refresh::View || previous != period || age >= previous)
+        });
+        if previous != period {
+            self.clock.set_interval(period);
+        } else if cause == Refresh::OpenCpu || (cause == Refresh::View && sample) {
+            self.clock.restart();
         }
-        if resumed {
-            self.sampler.borrow_mut().reset();
+        if !sample {
+            return false;
         }
-        let active = render && !ui.get_vps();
-        let network = active && ui.get_drawer_key() == "network";
-        {
-            let cfg = self.cfg.borrow();
-            if render || cfg.alerts_enabled || ui.get_mini() {
-                let links = active && !cfg.hidden.iter().any(|key| key == "network");
-                let summary =
-                    self.sampler
-                        .borrow_mut()
-                        .read(now, cfg.refresh_seconds, links, network);
-                self.monitor.borrow_mut().apply(
-                    ui,
-                    &cfg,
-                    now,
-                    active,
-                    summary,
-                    cfg.refresh_seconds,
-                );
-                self.check_alerts(ui);
-            }
+        let cfg = self.cfg.borrow();
+        let interval = previous.as_secs();
+        let links = (!hidden && ui.get_settings()) || !cfg.hidden.iter().any(|k| k == "network");
+        let summary = self
+            .sampler
+            .borrow_mut()
+            .read(now, interval, links, addresses);
+        self.monitor
+            .borrow_mut()
+            .record(&cfg.network, now, summary, interval);
+        self.check_alerts(ui);
+        true
+    }
+
+    fn refresh(&self, ui: &App, cause: Refresh) {
+        self.refresh_at(ui, cause, collectors::summary::now());
+    }
+
+    fn refresh_at(&self, ui: &App, cause: Refresh, now: Instant) {
+        let hidden = self.occluded.get()
+            || !ui.window().is_visible()
+            || ui
+                .window()
+                .with_winit_window(|w| {
+                    w.is_minimized() == Some(true) || w.is_visible() == Some(false)
+                })
+                .unwrap_or(false);
+        let dashboard = !hidden && !ui.get_pad() && !ui.get_settings() && !ui.get_mini();
+        let resumed = dashboard && self.view_paused.replace(false);
+        if !dashboard {
+            self.pause_view(ui);
         }
-        if !render {
-            if ui.get_settings() {
-                self.monitor.borrow_mut().discover_interfaces();
+        let local = dashboard && !ui.get_vps();
+        let network = local && ui.get_drawer_key() == "network";
+        let sampled = self.sample_local(ui, cause, now, hidden, network);
+        if hidden {
+            return;
+        }
+        if !dashboard {
+            if ui.get_mini() {
+                self.monitor.borrow().render_mini(ui);
+            } else if ui.get_settings() {
                 self.render_cards(ui);
             }
             return;
         }
         self.poll_hosts(ui, resumed, false);
-        if !active {
+        if !local {
             if resumed {
                 self.render_cards(ui);
             }
             return;
         }
+        self.monitor.borrow_mut().render(ui, &self.cfg.borrow());
         if network {
             self.probes
                 .borrow_mut()
@@ -433,7 +471,10 @@ impl Session {
         // Publish summary and process rows together when the worker completes.
         // A slow or busy worker must not stall subsequent summary samples.
         let drawer = ui.get_drawer_key();
-        if matches!(drawer.as_str(), "memory" | "cpu") && !self.busy.get() {
+        if (sampled || resumed || cause == Refresh::OpenCpu)
+            && matches!(drawer.as_str(), "memory" | "cpu")
+            && !self.busy.get()
+        {
             self.request(ui);
             if self.busy.get() {
                 return;
@@ -446,17 +487,16 @@ impl Session {
     }
 
     fn start_clock(self: &Rc<Self>, ui: &App) {
-        self.clock.stop();
         let delay = Duration::from_secs(self.cfg.borrow().refresh_seconds);
         let weak = Rc::downgrade(self);
         self.clock.start(TimerMode::Repeated, delay, move || {
             if let Some(s) = weak.upgrade() {
                 if let Some(ui) = s.ui.upgrade() {
-                    s.tick(&ui);
+                    s.refresh(&ui, Refresh::Timer);
                 }
             }
         });
-        self.tick(ui);
+        self.refresh(ui, Refresh::Timer);
     }
 
     fn toggle_drawer(&self, ui: &App, key: &str) {
@@ -472,14 +512,12 @@ impl Session {
         if !closing {
             ui.set_drawer_key(key.into());
             ui.set_detail_status("正在采样…".into());
-            // The opening scan establishes the CPU baseline. Give it a full
-            // sampling period even if the old timer was about to fire.
-            if key == "cpu" && self.clock.running() {
-                self.clock.restart();
-            }
-            if key == "network" {
+            if key == "cpu" && self.selected.get() == 0 {
+                self.refresh(ui, Refresh::OpenCpu);
+            } else if key == "network" {
                 if self.selected.get() == 0 {
-                    self.monitor.borrow_mut().addresses = collectors::summary::Addresses::read();
+                    self.monitor.borrow_mut().latest.addresses =
+                        collectors::summary::Addresses::read();
                     self.probes
                         .borrow_mut()
                         .poll(ui, &self.cfg.borrow().probes, true);
@@ -559,7 +597,7 @@ impl Session {
             return;
         }
         self.reset_drawer(ui);
-        self.pause(ui);
+        self.pause_view(ui);
         self.selected.set(0);
         ui.set_active_host(0);
         ui.set_grouped(self.cfg.borrow().group_processes_by_app);
@@ -570,7 +608,7 @@ impl Session {
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
             self.show_note_list(ui);
         }
-        self.start_clock(ui);
+        self.refresh(ui, Refresh::View);
     }
 
     fn toggle_settings(self: &Rc<Self>, ui: &App) {
@@ -587,7 +625,7 @@ impl Session {
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
             self.show_note_list(ui);
         }
-        self.start_clock(ui);
+        self.refresh(ui, Refresh::View);
     }
 
     fn apply_pin(ui: &App) {
@@ -923,7 +961,7 @@ impl Session {
         bind!(on_worker_ready, |s, w| {
             s.deliver(&w);
             s.deliver_hosts(&w);
-            if !s.paused.get() && s.selected.get() == 0 && w.get_drawer_key() == "network" {
+            if !s.view_paused.get() && s.selected.get() == 0 && w.get_drawer_key() == "network" {
                 s.probes
                     .borrow_mut()
                     .poll(&w, &s.cfg.borrow().probes, false);
@@ -947,6 +985,7 @@ impl Session {
                 cfg.network.selected = None;
                 w.set_selected_interface("".into());
             }
+            s.monitor.borrow_mut().select_interface(&cfg.network);
             drop(cfg);
             s.save_config(&w);
             s.render_cards(&w);
@@ -955,6 +994,7 @@ impl Session {
             let mut cfg = s.cfg.borrow_mut();
             cfg.network.select(Some(name.to_string()));
             w.set_selected_interface(name);
+            s.monitor.borrow_mut().select_interface(&cfg.network);
             drop(cfg);
             s.save_config(&w);
             s.render_cards(&w);
@@ -964,7 +1004,7 @@ impl Session {
             s.cfg.borrow_mut().refresh_seconds = seconds as u64;
             w.set_interval(seconds);
             s.save_config(&w);
-            s.start_clock(&w);
+            s.refresh(&w, Refresh::View);
         });
         bind!(on_pin, |s, w| {
             let pinned = !w.get_pinned();
@@ -1141,11 +1181,16 @@ impl Session {
                 }
                 WindowEvent::Occluded(hidden) => {
                     if let Some(s) = weak.upgrade() {
-                        s.occluded.set(*hidden);
-                        if *hidden {
-                            if let Some(w) = s.ui.upgrade() {
-                                s.pause(&w);
-                            }
+                        if s.occluded.replace(*hidden) != *hidden {
+                            // Query native visibility after Winit finishes the event.
+                            let session = Rc::downgrade(&s);
+                            Timer::single_shot(Duration::ZERO, move || {
+                                if let Some(s) = session.upgrade() {
+                                    if let Some(ui) = s.ui.upgrade() {
+                                        s.refresh(&ui, Refresh::View);
+                                    }
+                                }
+                            });
                         }
                     }
                 }

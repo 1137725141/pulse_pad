@@ -419,6 +419,64 @@ def verify(binary, temp):
     assert max(peak_rss, peak_hwm) < 50_000_000
 
 
+def verify_history(binary, temp):
+    """Real window, no alert sampling to mask a stopped history clock."""
+    import socket
+    config = temp / "history"
+    config.mkdir()
+    (config / "config.toml").write_text(
+        'auto_check_updates = false\nalerts_enabled = false\nrefresh_seconds = 1\n'
+        '[network]\nselected = "lo"\n')
+    env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), XDG_CONFIG_HOME=str(temp),
+               WINIT_X11_SCALE_FACTOR="1")
+    env.pop("WAYLAND_DISPLAY", None)
+    with process([binary], env=env) as app:
+        def window():
+            return output("xdotool", "search", "--sync", "--onlyvisible", "--pid",
+                          app.pid, "--name", "^PulsePad$").splitlines()[0]
+
+        def continuous():
+            pixels = capture(win)
+            # Each interior column must contain a stroke above the faint baseline.
+            def stroke(rgb):
+                return any((rgb >> shift) & 255 > 100 for shift in (0, 8, 16))
+            return all(any(stroke(pixels(x, y)) for y in range(top + 9, top + 51))
+                       for top in (42, 108, 240) for x in range(23, 91))
+
+        def click(x):
+            output("xdotool", "mousemove", "--window", win, x, 18, "click", 1)
+
+        win = window()
+        wait_for(continuous, "local charts did not warm up")
+        click(81)
+        wait_for(lambda: "320x391" in output("xdotool", "getwindowgeometry", win), "pad missing")
+        # A loopback burst entirely inside the absence must appear in history.
+        # Connecting just the samples before and after the switch would miss it.
+        time.sleep(2)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.settimeout(2)
+            for _ in range(32):
+                sock.sendto(bytes(32768), sock.getsockname())
+                sock.recv(32768)
+        time.sleep(3.5)
+        click(36)
+        wait_for(continuous, "page switch left a hole in a local chart")
+        pixels = capture(win)
+        assert any((pixels(x, y) & 255) > 100 for x in range(23, 91) for y in range(249, 266)), \
+            "missing offscreen loopback traffic"
+        subprocess.run([binary], env=env, timeout=5, check=True)
+        wait_for(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid)],
+                                         stdout=subprocess.DEVNULL).returncode != 0, "hide failed")
+        time.sleep(11)
+        subprocess.run([binary], env=env, timeout=5, check=True)
+        win = window()
+        wait_for(continuous, "tray cadence broke a local chart")
+        click(297)
+        assert app.wait(timeout=5) == 0
+        print("CPU, memory and network histories survived page and tray transitions.", flush=True)
+
+
 def verify_agent(binary, temp):
     import http.client
     import secrets
@@ -570,6 +628,7 @@ if __name__ == "__main__":
             wait_for(lambda: "window id" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "WM did not start")
             with process(["xcompmgr", "-n"]) as compositor:
                 wait_for(lambda: compositor_ready(compositor), "X11 compositor never took the selection")
+                verify_history(binary, temp)
                 verify_agent(binary, temp)
                 verify_retina(binary, temp)
                 verify(binary, temp)

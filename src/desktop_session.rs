@@ -1,5 +1,5 @@
 use crate::WinitWindowAccessor;
-use crate::{model, App, Session};
+use crate::{model, App, Refresh, Session};
 use slint::{ComponentHandle, TimerMode};
 use std::{
     rc::Rc,
@@ -40,16 +40,18 @@ impl Session {
             });
     }
     fn visible(ui: &App) -> bool {
-        ui.window()
-            .with_winit_window(|w| w.is_visible().unwrap_or(true))
-            .unwrap_or(true)
+        ui.window().is_visible()
+            && ui
+                .window()
+                .with_winit_window(|w| w.is_visible().unwrap_or(true))
+                .unwrap_or(true)
     }
     fn toggle_visible(&self, ui: &App) {
         if Self::visible(ui) {
-            self.pause(ui);
             let _ = ui.hide();
         } else {
             let _ = ui.show();
+            self.occluded.set(false);
             self.restore_position(ui);
             Self::apply_pin(ui);
             let weak = ui.as_weak();
@@ -63,8 +65,8 @@ impl Session {
                 w.set_minimized(false);
                 w.focus_window();
             });
-            self.tick(ui);
         }
+        self.refresh(ui, Refresh::View);
     }
     pub(super) fn restore_position(&self, ui: &App) {
         let saved = self.cfg.borrow().window_position;
@@ -105,7 +107,7 @@ impl Session {
                 ui.set_mini(!ui.get_mini());
                 crate::window_geometry::resize(ui.window(), ui.get_frame_height());
                 self.restore_position(ui);
-                self.start_clock(ui);
+                self.refresh(ui, Refresh::View);
             }
             "quit" => self.close(ui, true),
             _ => {}
@@ -122,7 +124,7 @@ impl Session {
             .is_some_and(|d| d.available());
         if !force && self.cfg.borrow().close_to_tray && tray {
             let _ = ui.hide();
-            self.pause(ui);
+            self.refresh(ui, Refresh::View);
         } else {
             let _ = slint::quit_event_loop();
         }
@@ -243,12 +245,14 @@ impl Session {
         if !self.cfg.borrow().alerts_enabled {
             return;
         }
-        let (temp, mem, free) = self.monitor.borrow().alerts;
-        for text in self
-            .alerts
-            .borrow_mut()
-            .sample(temp, mem, free, Instant::now())
-        {
+        let monitor = self.monitor.borrow();
+        let summary = &monitor.latest;
+        for text in self.alerts.borrow_mut().sample(
+            summary.temperature,
+            summary.memory.map(|m| m.percent()),
+            summary.storage.map(|s| s.free_percent),
+            Instant::now(),
+        ) {
             self.remind(ui, text, false);
         }
     }
