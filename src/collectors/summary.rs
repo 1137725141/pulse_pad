@@ -8,7 +8,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::CStr,
-    net::Ipv4Addr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -70,30 +70,49 @@ impl Addresses {
     }
     pub fn read() -> Self {
         let mut result = Self::default();
-        let mut head = std::ptr::null_mut();
-        if unsafe { libc::getifaddrs(&mut head) } != 0 {
-            return result;
-        }
-        let mut p = head;
-        // All addresses and names belong to the list until freeifaddrs.
-        while !p.is_null() {
-            let item = unsafe { &*p };
-            p = item.ifa_next;
-            if item.ifa_name.is_null()
-                || item.ifa_addr.is_null()
-                || item.ifa_flags & libc::IFF_UP as u32 == 0
-                || unsafe { (*item.ifa_addr).sa_family as i32 } != libc::AF_INET
-            {
-                continue;
+        for_each_address(|name, addr| {
+            if let IpAddr::V4(addr) = addr {
+                result.consider(name, addr);
             }
-            let addr = unsafe { (*item.ifa_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr };
-            if let Ok(name) = unsafe { CStr::from_ptr(item.ifa_name) }.to_str() {
-                result.consider(name, Ipv4Addr::from(addr.to_ne_bytes()));
-            }
-        }
-        unsafe { libc::freeifaddrs(head) };
+        });
         result
     }
+}
+
+// Both the address drawer and VPS probes need the interface that owns an IP.
+pub(crate) fn for_each_address(mut visit: impl FnMut(&str, IpAddr)) {
+    let mut head = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return;
+    }
+    let mut p = head;
+    // The list owns the names and address structures until freeifaddrs.
+    while !p.is_null() {
+        let item = unsafe { &*p };
+        p = item.ifa_next;
+        if item.ifa_name.is_null()
+            || item.ifa_addr.is_null()
+            || item.ifa_flags & libc::IFF_UP as u32 == 0
+        {
+            continue;
+        }
+        let addr = item.ifa_addr;
+        let ip = match unsafe { (*addr).sa_family as i32 } {
+            libc::AF_INET => {
+                let value = unsafe { (*addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr };
+                IpAddr::V4(Ipv4Addr::from(value.to_ne_bytes()))
+            }
+            libc::AF_INET6 => {
+                let bytes = unsafe { (*addr.cast::<libc::sockaddr_in6>()).sin6_addr.s6_addr };
+                IpAddr::V6(Ipv6Addr::from(bytes))
+            }
+            _ => continue,
+        };
+        if let Ok(name) = unsafe { CStr::from_ptr(item.ifa_name) }.to_str() {
+            visit(name, ip);
+        }
+    }
+    unsafe { libc::freeifaddrs(head) };
 }
 
 #[derive(Default, Serialize, Deserialize, Clone)]

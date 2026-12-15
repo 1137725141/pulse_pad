@@ -950,6 +950,63 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
 }
 
 #[test]
+fn vps_tunnel_hint_and_route_labels_fit_the_compact_and_retina_window() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    platform::set_platform(Box::new(TestPlatform {
+        window: window.clone(),
+        time: Default::default(),
+    }))
+    .unwrap();
+    let ui = App::new().unwrap();
+    let theme = ui.global::<Theme>();
+    let font = theme.get_ui_font();
+    theme.on_label_font(move |_| font.clone());
+    ui.set_vps(true);
+    ui.set_hosts(model(vec![ServerRow {
+        name: "Fixture".into(),
+        metrics: true,
+        route: "SIN".into(),
+        age: "12s".into(),
+        public_address: "fixture".into(),
+        ping: probes::latency(350),
+        public_ping: LinkReading {
+            status: LinkState::Tunnel,
+            ms: 0,
+        },
+        ..Default::default()
+    }]));
+    ui.show().unwrap();
+    for scale in [0.85, 1., 1.7, 2.] {
+        ui.window().dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale,
+        });
+        let px = |n: f32| (n * scale).round() as usize;
+        for detail in [false, true] {
+            ui.set_active_host(i32::from(detail));
+            let (w, h) = (px(320.), px(ui.get_frame_height()));
+            window.set_size(slint::PhysicalSize::new(w as u32, h as u32));
+            let mut image = vec![slint::Rgb8Pixel::new(0, 0, 0); w * h];
+            ui.window().request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut image, w);
+            });
+            let ink = |x0, x1, y0, y1, min_red| {
+                (px(y0)..px(y1)).any(|y| (px(x0)..px(x1)).any(|x| image[y * w + x].r > min_red))
+            };
+            if detail {
+                assert!(ink(84., 180., 43., 57., 165), "host name at {scale}x");
+                assert!(ink(84., 180., 59., 73., 85), "route at {scale}x");
+            } else {
+                assert!(ink(36., 150., 105., 124., 85), "path and age at {scale}x");
+                assert!(ink(200., 250., 86., 104., 190), "TUN at {scale}x");
+                assert!(ink(16., 285., 175., 198., 85), "hint at {scale}x");
+            }
+        }
+    }
+    ui.hide().unwrap();
+}
+
+#[test]
 fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     use std::io::Read;
     use std::net::{Ipv4Addr, TcpListener};

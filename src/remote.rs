@@ -1,6 +1,7 @@
 //! Read-only hosts. The GUI thread owns all models. Each request is bounded,
 //! carries its drawer generation, and returns only plain Rust data.
 mod configure;
+mod routes;
 mod transport;
 use crate::{
     agent::{credential, Rows},
@@ -47,7 +48,7 @@ struct Client {
     http: ureq::Agent,
     base: String,
     key: String,
-    handshake: Arc<OnceLock<u64>>,
+    handshake: Arc<OnceLock<probes::Handshake>>,
 }
 impl Client {
     fn new(cfg: &HostConfig) -> Result<Self, &'static str> {
@@ -125,7 +126,8 @@ impl Client {
 
 struct Reply {
     generation: u64,
-    ping: Option<u64>,
+    ping: Option<probes::Handshake>,
+    route: Option<routes::Route>,
     problem: &'static str,
     summary: Option<Summary>,
     detail: Option<(Detail, Result<Option<Rows>, &'static str>)>,
@@ -137,16 +139,23 @@ impl Reply {
         generation: u64,
         grouped: bool,
         refresh: bool,
+        paths: &routes::Batch,
     ) -> Self {
         let mut reply = Self {
             generation,
             ping: None,
+            route: None,
             problem: "",
             summary: None,
             detail: None,
         };
         if let Err(problem) = reply.fetch(cfg, kind, grouped, refresh) {
             reply.problem = problem;
+        } else if reply.summary.is_some() {
+            reply.route = reply
+                .ping
+                .and_then(|p| p.peer)
+                .and_then(|ip| paths.lookup(ip));
         }
         reply
     }
@@ -160,10 +169,18 @@ impl Reply {
     ) -> Result<(), &'static str> {
         if !cfg.metrics() {
             let (_, address) = endpoint(&cfg.url)?;
-            self.ping = Some(
-                probes::connect(&address, Instant::now(), Duration::from_millis(1500))
-                    .map_err(|_| "无法连接")?,
-            );
+            let mut ping =
+                probes::connect(&address, Instant::now(), Duration::from_millis(1500), true)
+                    .map_err(|err| match err.kind() {
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TIMEOUT,
+                        _ => "无法连接",
+                    })?;
+            // A TCP-only card may intentionally time an internal service over
+            // a VPN. Keep that timing just as we do for a private agent.
+            if ping.peer.is_some_and(transport::private) {
+                ping.tunnel = false;
+            }
+            self.ping = Some(ping);
             return Ok(());
         }
         let client = Client::new(cfg)?;
@@ -191,7 +208,9 @@ pub struct Host {
     failed: Option<Instant>,
     severity: i32,
     usage: Option<[f32; 3]>,
-    ping: Option<u64>,
+    ping: Option<LinkReading>,
+    latency: probes::Median,
+    route: Option<routes::Route>,
     public: Option<(String, probes::Check)>,
     problem: &'static str,
     pending: Option<mpsc::Receiver<Reply>>,
@@ -202,7 +221,7 @@ impl Host {
         cfg.public_endpoint()
             .ok()
             .flatten()
-            .map(|address| (address, probes::Check::default()))
+            .map(|address| (address, probes::Check::public()))
     }
 
     pub(super) fn new(cfg: &HostConfig) -> Self {
@@ -217,6 +236,19 @@ impl Host {
         if let Some(m) = &mut self.monitor {
             m.pause();
         }
+    }
+    fn record_ping(
+        &mut self,
+        ping: Option<probes::Handshake>,
+        route: Option<routes::Route>,
+        t: Instant,
+        interval: Duration,
+    ) {
+        if ping.is_none() || self.route != route || !self.problem.is_empty() {
+            self.latency = probes::Median::default();
+        }
+        self.route = route;
+        self.ping = ping.map(|sample| self.latency.push(sample, t, interval));
     }
     fn row(&self, cfg: &HostConfig, t: Instant) -> ServerRow {
         let age = |start: Instant| {
@@ -241,8 +273,8 @@ impl Host {
             .map(age)
             .unwrap_or_default();
         let [cpu, memory, disk] = self.usage.unwrap_or([-1.; 3]);
-        let ping = match self.ping {
-            Some(ms) => probes::latency(ms),
+        let ping = match &self.ping {
+            Some(reading) => reading.clone(),
             None if matches!(self.problem, PRIVATE_ONLY | CHECK_TOKEN | CHECK_ADDRESS) => {
                 LinkReading {
                     status: LinkState::Invalid,
@@ -287,6 +319,7 @@ impl Host {
             memory,
             disk,
             ping,
+            route: self.route.as_ref().map_or("", routes::Route::code).into(),
             public_address,
             public_ping,
             problem: self.problem.into(),
@@ -309,6 +342,8 @@ impl Host {
             self.failed = None;
         } else {
             self.failed.get_or_insert(t);
+            self.route = None;
+            self.latency = probes::Median::default();
             if let Some(m) = &mut self.monitor {
                 m.pause();
             }
@@ -322,6 +357,7 @@ impl Host {
         kind: Option<Detail>,
         generation: u64,
         t: Instant,
+        paths: Arc<routes::Batch>,
     ) {
         let cfg = cfg.clone();
         let weak = ui.as_weak();
@@ -333,7 +369,7 @@ impl Host {
         let result = std::thread::Builder::new()
             .name("pulse-host".into())
             .spawn(move || {
-                let reply = Reply::read(&cfg, kind, generation, grouped, refresh);
+                let reply = Reply::read(&cfg, kind, generation, grouped, refresh, &paths);
                 if tx.send(reply).is_ok() {
                     let _ = weak.upgrade_in_event_loop(|w| w.invoke_worker_ready());
                 }
@@ -391,6 +427,7 @@ impl Session {
         let cfg = self.cfg.borrow();
         let t = now();
         let mut hosts = self.hosts.borrow_mut();
+        let mut paths = None;
         // One in-flight request per link, including DNS resolution. A slow or
         // failed public service never delays the agent or changes its status.
         for (i, (host, conf)) in hosts.iter_mut().zip(&cfg.remote_hosts).enumerate() {
@@ -433,7 +470,8 @@ impl Session {
             } else {
                 None
             };
-            host.launch(ui, conf, detail, self.workers.current(), t);
+            let paths = paths.get_or_insert_with(Arc::<routes::Batch>::default);
+            host.launch(ui, conf, detail, self.workers.current(), t, paths.clone());
         }
         drop(hosts);
         self.publish_hosts();
@@ -459,6 +497,7 @@ impl Session {
                 Err(_) => Reply {
                     generation: self.workers.current(),
                     ping: None,
+                    route: None,
                     problem: "连接中断",
                     summary: None,
                     detail: None,
@@ -476,12 +515,19 @@ impl Session {
                 retry = true;
                 continue;
             }
-            h.ping = reply.ping;
             h.problem = reply.problem;
+            let interval = self.cfg.borrow().remote_hosts[i]
+                .poll_interval_secs
+                .clamp(1, 3600);
+            h.record_ping(reply.ping, reply.route, t, Duration::from_secs(interval));
             if reply.summary.is_none() && reply.problem.is_empty() {
                 h.last_seen = Some(t);
                 h.failed = None;
-                h.severity = i32::from(reply.ping.is_some_and(|ms| ms >= 300));
+                h.severity = i32::from(
+                    h.ping
+                        .as_ref()
+                        .is_some_and(|v| matches!(v.status, LinkState::Slow | LinkState::Tunnel)),
+                );
             } else {
                 h.record(t, reply.summary.as_ref());
             }
@@ -491,9 +537,6 @@ impl Session {
             changed = true;
             ui.set_loading(false);
             if let Some(summary) = reply.summary {
-                let interval = self.cfg.borrow().remote_hosts[i]
-                    .poll_interval_secs
-                    .clamp(1, 3600);
                 // Local NIC preferences do not refer to the remote machine.
                 let cfg = crate::Config::default();
                 if let Some(m) = h.monitor.as_mut() {
@@ -565,6 +608,9 @@ mod tests {
         cfg.token_file = Some(temp.path().to_owned());
         let client = Client::new(&cfg).unwrap();
         let info = client.get::<Summary>("/v1/summary").unwrap().unwrap();
+        let ping = client.handshake.get().unwrap();
+        assert_eq!(ping.peer, Some(endpoint.ip()));
+        assert!(!ping.tunnel);
         assert!(info.sampled_at > 0 && info.cpu.is_some() && info.storage.is_some());
         assert!(info.memory.unwrap().total > 0);
         for kind in [Detail::Memory, Detail::Cpu] {
@@ -596,10 +642,17 @@ mod tests {
             let mut service = crate::agent::Service::new(&std::process::id().to_string());
             service.handle(listener.accept().unwrap().0).unwrap();
         });
-        let ping = Reply::read(&cfg, Some(Detail::Cpu), 1, false, false);
+        let ping = Reply::read(
+            &cfg,
+            Some(Detail::Cpu),
+            1,
+            false,
+            false,
+            &routes::Batch::default(),
+        );
         assert!(ping.ping.is_some() && ping.summary.is_none() && ping.detail.is_none());
         cfg.inline_key = Some(format!("test-{}", endpoint.port()));
-        let wrong = Reply::read(&cfg, None, 2, false, false);
+        let wrong = Reply::read(&cfg, None, 2, false, false, &routes::Batch::default());
         assert!(wrong.ping.is_some() && wrong.summary.is_none());
         assert_eq!(wrong.problem, "令牌无效");
         worker.join().unwrap();
@@ -620,7 +673,14 @@ mod tests {
                 cfg.url = cfg.url.replace("http:", "https:");
                 cfg.public_address = Some("localhost:443".into());
             }
-            let reply = Reply::read(&cfg, Some(Detail::Cpu), 1, false, false);
+            let reply = Reply::read(
+                &cfg,
+                Some(Detail::Cpu),
+                1,
+                false,
+                false,
+                &routes::Batch::default(),
+            );
             assert_eq!(reply.problem, PRIVATE_ONLY);
             assert!(reply.ping.is_none() && reply.summary.is_none() && reply.detail.is_none());
             let host = Host {
@@ -630,6 +690,58 @@ mod tests {
             };
             assert_eq!(host.row(&cfg, now()).ping.status, LinkState::Invalid);
         }
+    }
+
+    #[test]
+    fn agent_medians_are_per_host_and_never_cross_a_route_change_or_disconnect() {
+        let t = now();
+        let cfg = HostConfig {
+            name: "test".into(),
+            url: "localhost".into(),
+            public_address: None,
+            inline_key: Some(std::process::id().to_string()),
+            token_file: None,
+            poll_interval_secs: 5,
+        };
+        let mut a = Host::new(&cfg);
+        let mut b = Host::new(&cfg);
+        let push = |host: &mut Host, ms, route| {
+            let sample = probes::Handshake {
+                ms,
+                peer: None,
+                source: None,
+                tunnel: false,
+            };
+            host.record_ping(Some(sample), route, t, Duration::from_secs(5));
+            host.record(
+                t,
+                Some(&Summary {
+                    sampled_at: crate::memo::now() / 1000,
+                    ..Default::default()
+                }),
+            );
+        };
+        for ms in [305, 360, 349] {
+            push(&mut a, ms, Some(routes::Route::Relay("SIN".into())));
+            push(&mut b, 18, Some(routes::Route::Direct));
+        }
+        assert_eq!(a.row(&cfg, t).ping, probes::latency(349));
+        assert_eq!(a.row(&cfg, t).route, "SIN");
+        push(&mut a, 31, Some(routes::Route::Direct));
+        assert_eq!(a.row(&cfg, t).ping, probes::latency(31));
+        assert_eq!(a.row(&cfg, t).route, "direct");
+        push(&mut a, 37, Some(routes::Route::Direct));
+        assert_eq!(a.row(&cfg, t).ping, probes::latency(34));
+        push(&mut a, 330, Some(routes::Route::Relay("SIN".into())));
+        push(&mut a, 23, Some(routes::Route::Relay("HZ".into())));
+        assert_eq!(a.row(&cfg, t).ping, probes::latency(23));
+        a.record_ping(None, None, t, Duration::from_secs(5));
+        a.record(t, None);
+        assert_eq!(a.row(&cfg, t).ping.status, LinkState::Offline);
+        assert!(a.row(&cfg, t).route.is_empty());
+        push(&mut a, 81, None);
+        assert_eq!(a.row(&cfg, t).ping, probes::latency(81));
+        assert_eq!(b.row(&cfg, t).ping, probes::latency(18));
     }
 
     #[test]

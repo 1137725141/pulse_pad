@@ -1,4 +1,5 @@
 //! Time the agent's own TCP connection, after DNS and before TLS or sampling.
+use crate::probes::Handshake;
 use std::{
     fmt,
     net::IpAddr,
@@ -21,7 +22,7 @@ impl fmt::Display for PublicTarget {
 
 impl std::error::Error for PublicTarget {}
 
-fn private(ip: IpAddr) -> bool {
+pub(super) fn private(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
@@ -53,7 +54,7 @@ pub(super) fn validate_target(base: &str, dual: bool) -> Result<(), &'static str
 #[derive(Debug)]
 struct AgentTcp {
     dual: bool,
-    handshake: Arc<OnceLock<u64>>,
+    handshake: Arc<OnceLock<Handshake>>,
 }
 
 impl Connector for AgentTcp {
@@ -72,13 +73,29 @@ impl Connector for AgentTcp {
         let start = Instant::now();
         let stream = TcpConnector::default().connect(details, chained)?;
         if stream.is_some() {
-            let _ = self.handshake.set(start.elapsed().as_millis() as u64);
+            let ms = start.elapsed().as_millis() as u64;
+            // ureq keeps the socket private. Don't guess which peer answered
+            // if DNS returned distinct addresses. The timing is still valid.
+            let peer = details
+                .addrs
+                .first()
+                .map(|a| a.ip().to_canonical())
+                .filter(|ip| details.addrs.iter().all(|a| a.ip().to_canonical() == *ip));
+            let _ = self.handshake.set(Handshake {
+                ms,
+                peer,
+                source: None,
+                tunnel: false,
+            });
         }
         Ok(stream)
     }
 }
 
-pub(super) fn agent(config: ureq::config::Config, dual: bool) -> (ureq::Agent, Arc<OnceLock<u64>>) {
+pub(super) fn agent(
+    config: ureq::config::Config,
+    dual: bool,
+) -> (ureq::Agent, Arc<OnceLock<Handshake>>) {
     let handshake = Arc::new(OnceLock::new());
     let connector = AgentTcp {
         dual,
