@@ -28,7 +28,7 @@ pub(crate) struct Sample {
     pub peer: Option<IpAddr>,
     source: Option<IpAddr>,
     pub timing: LinkTiming,
-    ms: Option<u64>,
+    pub(crate) ms: Option<u64>,
 }
 
 impl Sample {
@@ -220,6 +220,8 @@ pub(crate) struct Check {
     last: Option<Instant>,
     receiver: Option<mpsc::Receiver<io::Result<Sample>>>,
     result: LinkReading,
+    completed: Option<Option<Sample>>,
+    expired: bool,
     interval: Duration,
     median: Option<Median>,
 }
@@ -232,6 +234,7 @@ impl Check {
     }
 
     fn complete(&mut self, result: io::Result<Sample>) {
+        self.completed = Some(result.as_ref().ok().copied());
         self.result = match result {
             Ok(sample) => match &mut self.median {
                 Some(history) => {
@@ -262,14 +265,29 @@ impl Check {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Disconnected) => Err(io::ErrorKind::Other.into()),
             Err(mpsc::TryRecvError::Empty) => {
-                if self.last.is_some_and(|t| t.elapsed() >= TIMEOUT) {
+                if !self.expired && self.last.is_some_and(|t| t.elapsed() >= TIMEOUT) {
+                    self.expired = true;
                     self.complete(Err(io::ErrorKind::TimedOut.into()));
                 }
                 return;
             }
         };
         self.receiver = None;
-        self.complete(result);
+        if !self.expired {
+            self.complete(result);
+        }
+    }
+
+    // Consume a single raw measurement, even if other workers wake the UI.
+    pub(crate) fn measurement(&mut self) -> Option<Option<Sample>> {
+        self.collect();
+        self.completed.take()
+    }
+
+    pub(crate) fn refresh(&mut self) {
+        if self.receiver.is_none() {
+            self.last = None;
+        }
     }
 
     // The TCP worker only receives a service address. It sends no application data.
@@ -285,6 +303,7 @@ impl Check {
         let weak = ui.as_weak();
         let (tx, rx) = mpsc::channel();
         let at = Instant::now();
+        self.expired = false;
         self.last = Some(at);
         self.interval = interval;
         let inspect_path = self.median.is_some();
@@ -544,6 +563,22 @@ mod tests {
             assert_eq!(b.reading(), latency(327));
             a.complete(Ok(sample(15)));
         }
+    }
+
+    #[test]
+    fn one_timeout_is_consumed_once_even_if_a_late_reply_arrives() {
+        let mut check = Check::public();
+        let (tx, rx) = mpsc::channel();
+        check.receiver = Some(rx);
+        check.last = Some(Instant::now() - TIMEOUT);
+        assert!(matches!(check.measurement(), Some(None)));
+        assert!(check.measurement().is_none());
+        tx.send(Ok(Sample::tcp(10, None))).unwrap();
+        assert!(check.measurement().is_none());
+        assert_eq!(check.reading().status, LinkState::Timeout);
+        check.complete(Ok(Sample::tcp(30, None)));
+        assert_eq!(check.measurement().flatten().unwrap().ms, Some(30));
+        assert!(check.measurement().is_none());
     }
 
     #[test]

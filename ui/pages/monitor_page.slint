@@ -5,6 +5,10 @@ export component MonitorPage inherits VerticalLayout {
     in property <length> network-height;
     in property <[HealthRow]> health;
     in property <string> memory-line;
+    in property <string> peak-label;
+    in property <string> uptime;
+    in property <string> process-query;
+    callback filter-process(string);
     in property <bool> remote;
     in property <[CardSlot]> cards;
     in property <[CardData]> readings;
@@ -26,6 +30,8 @@ export component MonitorPage inherits VerticalLayout {
     callback refresh();
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
+        peak-label: root.peak-label; uptime: root.uptime;
+        process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
         memory-line: root.memory-line; health: root.health; remote: root.remote;
         detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
         grouped: root.grouped; grouping(g) => {root.grouping(g);}

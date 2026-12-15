@@ -64,7 +64,9 @@ impl Reader {
             selection,
             target,
             property,
-            changed: true,
+            // Only new owners after subscription may be read, never an item
+            // copied while PulsePad was paused or not running.
+            changed: false,
             pending: None,
         })
     }

@@ -1,0 +1,87 @@
+import { Theme, ReminderDraft, Action } from "../theme.slint";
+
+component Entry inherits Rectangle {
+    in-out property <string> value;
+    in property <string> label;
+    callback submit(); callback cancel(); callback edited();
+    height: 36px; border-radius: 8px; background: Theme.field; border-width: 1px;
+    border-color: field.has-focus ? Theme.cpu.with-alpha(0.7) : Theme.edge;
+    field := TextInput {
+        single-line: true; x: 5px; width: parent.width - 10px; height: parent.height; color: Theme.text;
+        horizontal-alignment: center; vertical-alignment: center; font-family: Theme.numbers; font-size: 15px;
+        text <=> root.value; accessible-label: root.label;
+        edited => { root.edited(); }
+        accepted => { root.submit(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            return reject;
+        }
+    }
+    public function choose() { field.focus(); field.select-all(); }
+}
+
+component Label inherits Text {
+    font-family: Theme.captions; font-size: 12px; color: Theme.label; vertical-alignment: center;
+}
+export component Reminder inherits Rectangle {
+    in property <string> title;
+    in property <bool> scheduled;
+    callback draft(int) -> ReminderDraft;
+    callback save(string,string) -> string;
+    callback dismiss();
+    private property <string> problem;
+    private property <int> active;
+
+    function apply(day: string, clock: string) {
+        root.problem = root.save(day, clock);
+        if root.problem == "" { root.dismiss(); }
+    }
+
+    background: #202734; border-width: 1px; border-color: Theme.edge; border-radius: 11px;
+    TouchArea {}
+    Label { x: 15px; y: 10px; height: 25px; text: "待办提醒"; color: Theme.text; font-size: 15px; }
+    Action { x: parent.width - 58px; y: 9px; height: 25px; width: 45px;
+        label: "取消"; family: Theme.captions; ink: Theme.label; triggered => { root.dismiss(); } }
+    Label { x: 15px; y: 38px; width: parent.width - 30px; height: 22px; text: root.title;
+        overflow: elide; font-family: Theme.label-font(self.text); }
+    for choice[i] in ["今天","明天","自定义"]: Action {
+        x: 14px+92px*i; y: 73px; width: 87px; height: 28px; type-size: 12px; label: choice; family: Theme.captions;
+        selected: i == root.active;
+        background: self.selected ? Theme.cpu.with-alpha(0.13) : self.hovered ? Theme.hover : Theme.field;
+        ink: Theme.label;
+        triggered => {
+            root.active = i;
+            root.problem = "";
+            if i < 2 { date.value = root.draft(i).date; clock.choose(); }
+            else { date.choose(); }
+        }
+    }
+    Label { x: 17px; y: 111px; height: 22px; text: "日期  ·  YYYY-MM-DD"; }
+    Label { x: 183px; y: 111px; height: 22px; text: "时间  ·  24h"; }
+    date := Entry {
+        x: 14px; y: 137px; width: 152px; label: "提醒日期";
+        edited => { root.active = 2; root.problem = ""; }
+        submit => { clock.choose(); } cancel => { root.dismiss(); }
+    }
+    clock := Entry {
+        x: 180px; y: 137px; width: 106px; label: "提醒时间";
+        edited => { root.problem = ""; }
+        submit => { root.apply(date.value,clock.value); } cancel => { root.dismiss(); }
+    }
+    Label { x: 16px; y: 183px; width: 268px; height: 23px; overflow: elide;
+        text: root.problem == "" ? "按本地时间提醒，关闭后下次启动补发" : root.problem;
+        color: root.problem == "" ? Theme.muted : Theme.amber; }
+    Rectangle { x: 14px; y: 220px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+    if root.scheduled: Action {
+        x: 10px; y: 240px; width: 91px; height: 31px; label: "移除提醒"; family: Theme.captions;
+        ink: Theme.red; triggered => { root.apply("",""); }
+    }
+    Action { x: 189px; y: 240px; width: 97px; height: 31px; label: "保存提醒"; family: Theme.captions;
+        ink: Theme.cpu; background: Theme.cpu.with-alpha(0.15); triggered => { root.apply(date.value,clock.value); } }
+    init => {
+        date.value = root.draft(-1).date;
+        clock.value = root.draft(-1).time;
+        root.active = date.value == root.draft(0).date ? 0 : date.value == root.draft(1).date ? 1 : 2;
+        clock.choose();
+    }
+}

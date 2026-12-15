@@ -1,9 +1,13 @@
-import { Theme, HealthRow, Dot, CardSlot, CardData, CardValues, Action } from "../theme.slint";
+import { Theme, SearchButton, HealthRow, Dot, CardSlot, CardData, CardValues, Action } from "../theme.slint";
 
 
 export component MetricCard inherits Rectangle {
     in property <[HealthRow]> health;
     in property <string> memory-line;
+    in property <string> peak-label;
+    in property <string> uptime;
+    in property <string> process-query;
+    callback filter-process(string);
     in property <bool> remote;
     property <length> summary-height: root.slot.key == "memory" ? 18px : 0px;
     property <bool> can-end: root.ranked && !root.grouped && !root.remote;
@@ -63,7 +67,7 @@ export component MetricCard inherits Rectangle {
             border-radius: 8px; background: self.ink.with-alpha(0.12);
             property <color> ink: root.slot.key == "memory" ? (root.data.badge == "压力紧绷" ? Theme.red : Theme.amber) : root.data.accent;
             badge-text := Text {
-                text: root.slot.key == "cpu" ? root.data.badge + "°C" : root.data.badge; color: parent.ink; font-size: 10px; font-family: root.slot.key == "memory" ? Theme.notes-font : Theme.numbers;
+                text: root.slot.key == "cpu" ? root.data.badge + "°C" : root.data.badge; color: parent.ink; font-size: 10px; font-family: root.slot.key == "memory" ? Theme.captions : Theme.numbers;
                 vertical-alignment: center; horizontal-alignment: center;
             }
         }
@@ -79,8 +83,8 @@ export component MetricCard inherits Rectangle {
         extra := Text {
             x: root.disk ? value.width + 5px : parent.width - self.preferred-width;
             y: 3px; height: parent.height - 3px; text: root.slot.key == "memory" ? "" : root.disk ? "可用" :
-                root.slot.key == "cpu" ? "峰值 " + root.values.secondary : root.values.secondary;
-            color: Theme.muted; font-size: 11px; vertical-alignment: center;
+                root.slot.key == "cpu" ? "单核 " + root.values.secondary : root.values.secondary;
+            color: Theme.muted; font-family: Theme.captions; font-size: 11px; vertical-alignment: center;
         }
     }
     if root.is-network: HorizontalLayout {
@@ -102,13 +106,47 @@ export component MetricCard inherits Rectangle {
         accessible-action-default => { root.activate(); }
         clicked => { root.activate(); }
     }
+    private property <bool> searching;
+    changed expanded => { root.searching = false; }
     if root.expanded: Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: max(0px, root.drawer-height - 1px);
         clip: root.ranked && root.drawer-height < 30px + root.summary-height + max(1, root.detail-labels.length) * root.row-pitch;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
-        Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
+        if !root.searching: Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
                 root.slot.key == "network" ? "网络详情" : root.grouped ? "应用  /  TOP 10" : "进程  /  TOP 10";
             font-size: 11px; font-family: root.ranked ? Theme.captions : Theme.ui-font; color: Theme.label; }
+        if root.is-network && !root.remote && root.uptime != "": Text {
+            x: 90px; y: 2px; width: 185px; height: 19px; horizontal-alignment: right; vertical-alignment: center;
+            font-size: 11px; font-family: Theme.captions; color: Theme.muted; text: "已运行 " + root.uptime;
+        }
+        if root.ranked && !root.searching: Text {
+            x: 85px; y: 2px; width: 76px; height: 19px; vertical-alignment: center;
+            text: root.peak-label; color: Theme.muted; font-family: Theme.numbers; font-size: 11px;
+        }
+        if root.ranked && !root.remote: Rectangle {
+            x: 0px; y: 2px; width: 186px; height: 20px; border-radius: 7px;
+            background: root.searching ? Theme.field : transparent;
+            if root.searching && root.process-query == "": Text {
+                x: 7px; height: parent.height; vertical-alignment: center; color: Theme.muted;
+                text: root.grouped ? "搜索应用名称" : "搜索进程名称"; font-family: Theme.captions; font-size: 11px;
+            }
+            Rectangle { x: 6px; y: 0px; width: 153px; height: parent.height; clip: true; visible: root.searching;
+                filter := TextInput { width: parent.width; height: parent.height; single-line: true; font-size: 12px;
+                    font-family: Theme.label-font(self.text); text: root.process-query; color: Theme.text; vertical-alignment: center;
+                    edited => { root.filter-process(self.text); }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape { root.searching = false; root.filter-process(""); return accept; }
+                        return reject;
+                    }
+                }
+            }
+            if !root.searching: SearchButton { x: 160px; width: 26px; height: 20px;
+                triggered => { root.searching = true; filter.text = root.process-query; filter.focus(); }
+            }
+            if root.searching: Action { x: 160px; width: 26px; height: 20px; label: "×"; description: "关闭搜索";
+                triggered => { root.searching = false; root.filter-process(""); }
+            }
+        }
         if root.ranked: Rectangle {
             x: parent.width - 88px; y: 2px; width: 88px; height: 19px; border-radius: 9px;
             background: Theme.field;
@@ -128,7 +166,7 @@ export component MetricCard inherits Rectangle {
         }
         if root.slot.key == "memory": Text {
             x: 3px; y: 22px; height: 17px; width: parent.width - 6px; text: root.memory-line; overflow: elide;
-            font-size: 11px; color: Theme.label; font-family: Theme.label-font(self.text); vertical-alignment: center;
+            font-size: 11px; color: Theme.label; font-family: Theme.captions; vertical-alignment: center;
         }
         if root.is-network: Rectangle {
             x: 0px; y: 24px + max(1,root.detail-labels.length) * 18px; height: root.health.length * 18px; width: parent.width;
@@ -142,7 +180,7 @@ export component MetricCard inherits Rectangle {
             }
         }
         if root.detail-status != "": Text {
-            x: 4px; y: root.ranked ? 24px + root.summary-height : root.is-network ? 23px : 48px; text: root.detail-status; font-family: Theme.notes-font; color: Theme.label; font-size: 12px;
+            x: 4px; y: root.ranked ? 24px + root.summary-height : root.is-network ? 23px : 48px; text: root.detail-status; font-family: Theme.label-font(self.text); color: Theme.label; font-size: 12px;
         }
         if root.detail-status == "": Rectangle {
             x: 0px; y: 23px + root.summary-height; width: parent.width; height: root.detail-labels.length * root.row-pitch;
@@ -152,7 +190,7 @@ export component MetricCard inherits Rectangle {
                 row-hit := TouchArea { }
             }
             for label[i] in root.detail-labels: Text {
-                x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 115px : 80px)) : parent.width - (root.is-network ? 130px : 76px);
+                x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 115px : 80px)) : parent.width - (root.is-network ? 185px : 76px);
                 height: 18px; text: label;
                 vertical-alignment: center; font-family: Theme.label-font(label); color: Theme.text; font-size: root.ranked ? 12px : 11px; overflow: elide;
             }
@@ -165,7 +203,7 @@ export component MetricCard inherits Rectangle {
                 }
             }
             for value[i] in root.detail-values: Text {
-                x: parent.width - self.width - (root.can-end ? 38px : 3px); y: i * root.row-pitch; width: root.ranked ? min(76px, 2px + 8px * value.character-count) : root.is-network ? 120px : 64px; height: 18px; text: value; overflow: elide;
+                x: parent.width - self.width - (root.can-end ? 38px : 3px); y: i * root.row-pitch; width: root.ranked ? min(76px, 2px + 8px * value.character-count) : root.is-network ? 178px : 64px; height: 18px; text: value; overflow: elide;
                 horizontal-alignment: right; vertical-alignment: center; color: root.data.accent; font-size: root.ranked ? 12px : 11px; font-family: Theme.numbers;
             }
         }

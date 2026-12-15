@@ -10,6 +10,8 @@ impl Session {
         *self.desktop.borrow_mut() = Some(crate::desktop::Desktop::new(ui.as_weak()));
         let weak = Rc::downgrade(self);
         let mut poll = 0u8;
+        self.sync_privacy(ui, crate::memo::now());
+        self.check_due(ui, crate::memo::now());
         self.desktop_clock
             .start(TimerMode::Repeated, Duration::from_millis(250), move || {
                 let Some(s) = weak.upgrade() else { return };
@@ -20,20 +22,13 @@ impl Session {
                 }
                 poll = poll.wrapping_add(1);
                 if poll % 4 == 0 {
-                    let text = s.desktop.borrow().as_ref().and_then(|d| d.clipboard());
-                    if let Some(text) = text {
-                        // Provisioning a VPS often involves copying a private value.
-                        if !ui.get_vps_setup()
-                            && text.trim() != crate::remote::SETUP.trim()
-                            && !s
-                                .cfg
-                                .borrow()
-                                .remote_hosts
-                                .iter()
-                                .any(|h| h.inline_key.as_deref() == Some(text.trim()))
-                            && s.clipboard.borrow_mut().record(&text)
-                        {
-                            s.publish_clipboard(&ui);
+                    let now = crate::memo::now();
+                    s.check_due(&ui, now);
+                    s.sync_privacy(&ui, now);
+                    if ui.get_privacy_minutes() == 0 {
+                        let text = s.desktop.borrow().as_ref().and_then(|d| d.clipboard());
+                        if let Some(text) = text {
+                            s.record_clipboard(&ui, &text);
                         }
                     }
                 }
@@ -103,6 +98,7 @@ impl Session {
         match action {
             "toggle" => self.toggle_visible(ui),
             "mini" => {
+                self.clear_trend(ui);
                 self.reset_drawer(ui);
                 ui.set_mini(!ui.get_mini());
                 crate::window_geometry::resize(ui.window(), ui.get_frame_height());
@@ -127,51 +123,6 @@ impl Session {
             self.refresh(ui, Refresh::View);
         } else {
             let _ = slint::quit_event_loop();
-        }
-    }
-    pub(super) fn publish_clipboard(&self, ui: &App) {
-        // Limit display strings. The original bounded texts stay in the history.
-        ui.set_clips(model(
-            self.clipboard
-                .borrow()
-                .0
-                .iter()
-                .map(|s| {
-                    s.chars()
-                        .take(180)
-                        .collect::<String>()
-                        .replace(['\n', '\r'], " ")
-                        .into()
-                })
-                .collect(),
-        ));
-    }
-    pub(super) fn clipboard_action(self: &Rc<Self>, ui: &App, index: i32, action: &str) {
-        if action == "clear" {
-            self.clipboard.borrow_mut().0.clear();
-            self.publish_clipboard(ui);
-            return;
-        }
-        let Some(text) = self.clipboard.borrow().0.get(index as usize).cloned() else {
-            return;
-        };
-        match action {
-            "copy" => self.copy_note(ui, &text),
-            "task" => {
-                self.memo.borrow_mut().add(&text);
-                self.render_tasks(ui);
-                self.schedule_save(ui);
-                self.feedback(ui, "已转为待办");
-            }
-            "note" => {
-                self.memo
-                    .borrow_mut()
-                    .new_note(text, false, crate::memo::now());
-                self.show_note_list(ui);
-                self.schedule_save(ui);
-                self.feedback(ui, "已转为笔记");
-            }
-            _ => {}
         }
     }
     pub(super) fn reset_confirmation(&self, ui: &App) {
@@ -231,7 +182,7 @@ impl Session {
                 });
         }
     }
-    fn feedback(&self, ui: &App, text: &str) {
+    pub(super) fn feedback(&self, ui: &App, text: &str) {
         ui.set_feedback(text.into());
         let weak = ui.as_weak();
         self.feedback_timer

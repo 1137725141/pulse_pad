@@ -49,6 +49,7 @@ impl Session {
         if !self.leave_editor(ui) {
             return;
         }
+        self.close_search(ui);
         ui.set_clipboard_tab(false);
         ui.set_notes_tab(notes);
         if notes {
@@ -183,7 +184,7 @@ impl Session {
                 }
             }
             "delete" => {
-                memo.notes.remove(index);
+                self.offer_undo(ui, memo.notes.remove(index));
                 if editor {
                     self.note_index.set(None);
                     self.note_pending.set(false);

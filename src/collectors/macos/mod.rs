@@ -131,3 +131,8 @@ mod tests {
             .is_some_and(|rows| !rows.is_empty() && rows.len() <= 10));
     }
 }
+
+pub fn boot_time() -> Option<u64> {
+    let time = unsafe { sysctl::<libc::timeval>(c"kern.boottime") }?;
+    u64::try_from(time.tv_sec).ok()
+}

@@ -4,6 +4,7 @@ use super::{
     native,
     network::Rate,
     storage::{self, Capacity},
+    traffic::{Totals, Tracker},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,20 +16,29 @@ use std::{
 
 // Instant alone can exclude suspend time. Anchor a suspend-aware OS clock in
 // Instant's domain so existing differential samplers can use the same timestamps.
-pub fn now() -> Instant {
+fn boot_clock() -> Option<Duration> {
     #[cfg(target_os = "linux")]
     let clock = libc::CLOCK_BOOTTIME;
     #[cfg(target_os = "macos")]
     let clock = libc::CLOCK_MONOTONIC;
-    static START: OnceLock<(Instant, Duration)> = OnceLock::new();
+
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     if unsafe { libc::clock_gettime(clock, &mut t) } != 0 {
-        return Instant::now();
+        return None;
     }
-    let boot = Duration::new(t.tv_sec as u64, t.tv_nsec as u32);
+    Some(Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
+}
+pub fn uptime() -> Option<u64> {
+    boot_clock().map(|duration| duration.as_secs())
+}
+pub fn now() -> Instant {
+    static START: OnceLock<(Instant, Duration)> = OnceLock::new();
+    let Some(boot) = boot_clock() else {
+        return Instant::now();
+    };
     let (origin, base) = START.get_or_init(|| (Instant::now(), boot));
     *origin + boot.saturating_sub(*base)
 }
@@ -125,6 +135,10 @@ pub struct Flags {
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Summary {
     pub sampled_at: u64,
+    #[serde(default)]
+    pub uptime_secs: Option<u64>,
+    #[serde(default)]
+    pub traffic: Option<Totals>,
     pub cpu: Option<f64>,
     pub peak: Option<f64>,
     pub temperature: Option<f64>,
@@ -167,9 +181,23 @@ pub struct Sampler {
     links: native::Network,
     disk: Option<Capacity>,
     last_disk: Option<Instant>,
+    traffic: Option<Tracker>,
     last: Option<Instant>,
 }
 impl Sampler {
+    pub fn track(&mut self, file: std::path::PathBuf) {
+        self.traffic = Some(Tracker::open(file));
+    }
+
+    // The headless service has no UI clock. Only read byte counters on idle
+    // ticks, without perturbing the rate baseline used by summary requests.
+    pub fn idle_traffic(&mut self, t: Instant) {
+        if let Some(traffic) = &mut self.traffic {
+            let links = native::network(&mut Default::default(), t);
+            traffic.update(crate::memo::now() / 1000, &links);
+        }
+    }
+
     pub fn reset(&mut self) {
         self.cpu.reset();
         self.links = Default::default();
@@ -189,18 +217,26 @@ impl Sampler {
             self.disk = storage::capacity();
             self.last_disk = Some(now);
         }
+        let sampled_at = crate::memo::now() / 1000;
+        let links = if network || self.traffic.is_some() {
+            native::network(&mut self.links, now)
+        } else {
+            Vec::new()
+        };
+        let traffic = self
+            .traffic
+            .as_mut()
+            .and_then(|ledger| ledger.update(sampled_at, &links));
         Summary {
-            sampled_at: crate::memo::now() / 1000,
+            sampled_at,
+            uptime_secs: uptime(),
+            traffic,
             cpu,
             peak,
             temperature,
             memory,
             storage: self.disk,
-            network: if network {
-                native::network(&mut self.links, now)
-            } else {
-                Vec::new()
-            },
+            network: links,
             addresses: if addresses {
                 Addresses::read()
             } else {
@@ -218,6 +254,18 @@ impl Sampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn previous_agent_summary_has_no_fabricated_uptime_or_totals() {
+        let previous = serde_json::json!({
+            "sampled_at": 123, "cpu": 15.5, "peak": 30., "temperature": null,
+            "storage": null, "memory": null, "network": [], "addresses": {},
+            "alerts": {"hot": false, "memory": false, "low_disk": false}
+        });
+        let reply: Summary = serde_json::from_value(previous).unwrap();
+        assert_eq!(reply.cpu, Some(15.5));
+        assert!(reply.uptime_secs.is_none() && reply.traffic.is_none());
+    }
+
     #[test]
     fn local_and_overlay_addresses_are_separate() {
         let mut ips = Addresses::default();

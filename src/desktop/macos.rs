@@ -55,12 +55,26 @@ impl Desktop {
             Self {
                 item,
                 _target: target,
-                count: Cell::new(-1),
+                count: Cell::new({
+                    let board: Retained<AnyObject> =
+                        msg_send_id![class!(NSPasteboard), generalPasteboard];
+                    msg_send![&*board, changeCount]
+                }),
             }
         })
     }
     pub fn available(&self) -> bool {
         true
+    }
+    pub fn set_clipboard_paused(&self, paused: bool) {
+        if !paused {
+            // Advance the baseline without reading the private pasteboard.
+            autoreleasepool(|_| unsafe {
+                let board: Retained<AnyObject> =
+                    msg_send_id![class!(NSPasteboard), generalPasteboard];
+                self.count.set(msg_send![&*board, changeCount]);
+            });
+        }
     }
     pub fn clipboard(&self) -> Option<String> {
         autoreleasepool(|_| unsafe {

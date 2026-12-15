@@ -184,6 +184,15 @@ impl Desktop {
             clipboard: std::cell::RefCell::new(super::clipboard_x11::Reader::new()),
         }
     }
+    pub fn set_clipboard_paused(&self, paused: bool) {
+        // Drop both the XFixes subscription and any outstanding selection
+        // conversion. A new reader never fetches the pre-existing owner.
+        *self.clipboard.borrow_mut() = if paused {
+            None
+        } else {
+            super::clipboard_x11::Reader::new()
+        };
+    }
     pub fn clipboard(&self) -> Option<String> {
         self.clipboard.borrow_mut().as_mut()?.poll()
     }
@@ -224,7 +233,9 @@ fn notify(c: &Connection, text: &str) {
                 0u32,
                 "pulse_pad",
                 "PulsePad",
-                text,
+                text.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;"),
                 Vec::<String>::new(),
                 HashMap::<String, OwnedValue>::new(),
                 6000i32,

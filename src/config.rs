@@ -71,12 +71,15 @@ impl Network {
 #[serde(default)]
 pub struct Config {
     pub focus_minutes: u64,
+    pub mini_metrics: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub remote_hosts: Vec<crate::remote::HostConfig>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<crate::probes::Probe>,
     pub close_to_tray: bool,
+    pub clipboard_pause_until: Option<u64>,
     pub alerts_enabled: bool,
+    pub vps_background: bool,
     pub window_position: Option<[i32; 2]>,
     pub group_processes_by_app: bool,
     pub github_repo: String,
@@ -96,10 +99,13 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             focus_minutes: 25,
+            mini_metrics: vec!["cpu".into(), "memory".into(), "timer".into()],
             remote_hosts: Vec::new(),
             probes: Vec::new(),
             close_to_tray: false,
+            clipboard_pause_until: None,
             alerts_enabled: true,
+            vps_background: true,
             window_position: None,
             group_processes_by_app: true,
             github_repo: "1137725141/pulse_pad".into(),
@@ -132,6 +138,13 @@ impl Config {
         if !(1..=99).contains(&self.focus_minutes) {
             self.focus_minutes = 25;
         }
+        self.mini_metrics
+            .retain(|v| matches!(v.as_str(), "cpu" | "memory" | "network" | "timer"));
+        self.mini_metrics.sort();
+        self.mini_metrics.dedup();
+        if self.mini_metrics.is_empty() {
+            self.mini_metrics = Self::default().mini_metrics;
+        }
         self.refresh_seconds = self.refresh_seconds.clamp(1, 3);
         let selected = self.network.selected.take();
         self.network.select(selected);
@@ -147,6 +160,33 @@ impl Config {
         self.hidden.retain(|s| CARDS.contains(&s.as_str()));
         self.hidden.sort();
         self.hidden.dedup();
+    }
+
+    pub fn mini_layout(&self) -> crate::MiniLayout {
+        let has = |id: &str| self.mini_metrics.iter().any(|key| key == id);
+        crate::MiniLayout {
+            cpu: has("cpu"),
+            memory: has("memory"),
+            network: has("network"),
+            timer: has("timer"),
+        }
+    }
+
+    pub fn change_mini(&mut self, key: &str) {
+        match key {
+            "focus" => self.mini_metrics = Self::default().mini_metrics,
+            "speed" => self.mini_metrics = vec!["cpu".into(), "memory".into(), "network".into()],
+            "cpu" | "memory" | "network" | "timer" => {
+                if let Some(i) = self.mini_metrics.iter().position(|v| v == key) {
+                    if self.mini_metrics.len() > 1 {
+                        self.mini_metrics.remove(i);
+                    }
+                } else {
+                    self.mini_metrics.push(key.into());
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn toggle(&mut self, id: &str) {

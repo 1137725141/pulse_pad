@@ -13,3 +13,5 @@
 *.pfx
 /config.toml
 memos.json
+traffic.json
+agent-traffic.json

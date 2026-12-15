@@ -266,11 +266,25 @@ def verify(binary, temp):
         output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
         time.sleep(.3)
         autostart = temp / "autostart" / "pulse_pad.desktop"
-        click(281, 147)
+        click(281, 113)
         wait_for(autostart.exists, "autostart toggle failed")
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
-        click(281, 147)
+        click(281, 113)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
+        # These three toggles share a group. Exercise the actual hit areas
+        # and verify each change independently after scrolling to the end.
+        click(281, 236)
+        setting("vps_background", "false")
+        setting("alerts_enabled", "true")
+        setting("close_to_tray", "false")
+        click(281, 197)
+        setting("alerts_enabled", "false")
+        click(281, 236)
+        setting("vps_background", "true")
+        setting("alerts_enabled", "false")
+        click(281, 197)
+        setting("alerts_enabled", "true")
+        assert not autostart.exists()
         click(281, 310)
         setting("auto_check_updates", "true")
         click(281, 310)
@@ -295,7 +309,12 @@ def verify(binary, temp):
         print("Native drag, pin, settings and live opacity passed.", flush=True)
         for y in (72, 138, 204, 270):
             click(297, y - 17)
-            height({72: 530, 138: 548}.get(y, 432))
+            if y == 270:
+                # Addresses and traffic counters are optional, rows are 18px.
+                wait_for(lambda: int(geometry()["HEIGHT"]) in (432, 450, 468),
+                         "network drawer clipped its totals")
+            else:
+                height({72: 530, 138: 548}.get(y, 432))
             observe(2.3)
             if y in (72, 138):
                 assert tenth_row(y), "tenth application name or value is missing"
@@ -315,7 +334,9 @@ def verify(binary, temp):
         click(130, 246)
         setting("hidden", '["cpu"]')
         click(278, 246)
-        assert settings.read_text().index('"memory"') < settings.read_text().index('"cpu"')
+        # Mini metrics use the same names. Check only the actual card order.
+        order = re.search(r'^order\s*=\s*\[([^\]]+)\]', settings.read_text(), re.M)
+        assert order and re.findall(r'"(\w+)"', order[1]) == ["memory", "cpu", "storage", "network"]
         click(36, 19)
         height(244)
         click(269, 19)
@@ -345,6 +366,11 @@ def verify(binary, temp):
         entered("edited")
         key("Return")
         wait_for(lambda: read_memo()["tasks"][0]["text"] == "edited", "inline rename failed")
+        click(223, 144)
+        click(153, 166)
+        entered("11:22")
+        click(247, 335)
+        wait_for(lambda: read_memo()["tasks"][0].get("remind_at"), "reminder not set")
         click(285, 142)
         wait_for(lambda: not read_memo()["tasks"], "delete failed")
         click(269, 19)
@@ -361,9 +387,51 @@ def verify(binary, temp):
         assert read_memo()["notes"][1]["content"] == "桥梁温度\n"
         click(295, 89)
         wait_for(lambda: len(read_memo()["notes"]) == 1, "editor delete failed")
+        click(158, 94)
+        wait_for(lambda: len(read_memo()["notes"]) == 2, "undo did not restore the original note")
+        click(289, 144)
+        wait_for(lambda: len(read_memo()["notes"]) == 1, "card deletion failed")
         open_first_note()
         key("ctrl+End")
         entered("notes")
+        key("ctrl+1")
+        height(310)
+        key("ctrl+f")
+        height(391)
+        entered("notes")
+        key("Return")
+        # A global match focuses the matching editor, not the hidden search field.
+        key("ctrl+End")
+        entered("!")
+        wait_for(lambda: read_memo()["notes"][0]["content"].endswith("notes!"), "search did not open the edited note")
+        key("BackSpace")
+        wait_for(lambda: read_memo()["notes"][0]["content"].endswith("notes"), "search lost an edit")
+
+        # Temporarily stop the XFixes reader. A selection made during this gap
+        # must not be imported when it is re-created, even after two polls.
+        click(260, 54)
+        click(190, 94)
+        wait_for(lambda: "clipboard_pause_until" in settings.read_text(), "privacy was not enabled")
+        click(280, 94)
+        click(160, 54)
+        click(232, 143)
+        click(260, 54)
+        click(190, 94)
+        wait_for(lambda: "clipboard_pause_until" not in settings.read_text(), "clipboard did not resume")
+        observe(2.3)
+        click(46, 155)
+        assert not read_memo().get("saved_clips"), "a paused clipboard change was read on resume"
+        click(160, 54)
+        click(232, 143)
+        click(260, 54)
+        observe(2.3)
+        click(46, 155)
+        wait_for(lambda: read_memo().get("saved_clips") == ["桥梁温度\nnotes"], "favorite not written")
+        click(280, 94)
+        assert len(read_memo()["saved_clips"]) == 1
+        click(46, 155)
+        wait_for(lambda: not read_memo().get("saved_clips"), "unstar did not remove the saved text")
+        click(280, 94)
         key("ctrl+1")
         height(310)
         def cpu_ticks():
@@ -501,7 +569,10 @@ def verify_agent(binary, temp):
             try:
                 client.request("GET", "/v1/summary", headers={"Authorization": f"Bearer {key}"})
                 response = client.getresponse()
-                return response.status == 200 and json.loads(response.read())["memory"]["total"] > 0
+                summary = json.loads(response.read())
+                assert "traffic" in summary and summary["uptime_secs"] > 0
+                assert (config / "agent-traffic.json").is_file()
+                return response.status == 200 and summary["memory"]["total"] > 0
             except ConnectionRefusedError:
                 return False
             finally:
@@ -539,6 +610,8 @@ poll_interval_secs = 1
                 public.settimeout(5)
                 service = f"{address}:{public.getsockname()[1]}"
                 click(282, 93)
+                height(298)
+                click(219, 210)  # Edit in the host menu
                 height(398)
                 click(135, 270)
                 output("xdotool", "type", "--clearmodifiers", service)
@@ -565,7 +638,15 @@ poll_interval_secs = 1
                     return has_reading(95, public_up) and has_reading(114, True)
                 wait_for(lambda: both_readings(True), "both VPS TCP readings should be visible")
             wait_for(lambda: both_readings(False), "public disconnect must not mark the agent offline")
+            click(220, 95)
+            height(362)
+            click(220, 114)
+            height(362)
+            click(220, 114)
+            height(216)
             click(282, 93)
+            height(298)
+            click(219, 210)
             height(398)
             click(135, 270)
             output("xdotool", "key", "--clearmodifiers", "ctrl+a", "BackSpace")
@@ -587,6 +668,7 @@ poll_interval_secs = 1
             height(307)
             assert 'name = "Second"' in settings.read_text()
             click(281, 186)
+            click(219, 219)
             height(398)
             click(264, 362)
             assert 'name = "Second"' in settings.read_text()
@@ -595,21 +677,30 @@ poll_interval_secs = 1
             assert 'name = "Second"' not in settings.read_text()
             assert 'token_file' in settings.read_text()
             click(121, 109)
-            height(346)
-            click(150, 174)
-            height(584)
-            click(231, 215)
-            height(584)
-            click(278, 215)
-            height(584)
+            height(370)
+            click(255, 85)
+            height(423)
+            # Details share one expansion slot so the window stays compact.
+            click(244, 56)
+            height(516)
+            click(150, 344)
+            height(608)
+            click(231, 239)
+            height(608)
+            click(278, 239)
+            height(608)
             assert "group_processes_by_app = false" not in settings.read_text()
             def online():
                 pixel = capture(win)(73, 56)
                 rgb = [(pixel >> shift) & 255 for shift in (16, 8, 0)]
                 return max(rgb) - min(rgb) > 60  # Healthy or actively reporting an alert.
             wait_for(online, "connected host did not report a status")
+            checkpoint = config / "agent-traffic.json"
+            last_write = checkpoint.stat().st_mtime_ns
             agent.terminate()
-            agent.wait(timeout=5)
+            assert agent.wait(timeout=5) == 0
+            assert checkpoint.stat().st_mtime_ns > last_write, "no final traffic checkpoint"
+            assert json.loads(checkpoint.read_text())["boot"] > 0
             # The status dot changes to neutral gray without losing the last readings.
             def offline():
                 pixel = capture(win)(73, 56)
@@ -628,6 +719,7 @@ def verify_retina(binary, temp):
     config = temp / "retina"
     config.mkdir()
     (config / "config.toml").write_text("auto_check_updates = false\nui_scale_percent = 85\n")
+    (config / "memos.json").write_text(json.dumps({"tasks": [{"text": "今日测试文字"}]}))
     env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="2")
     env.pop("WAYLAND_DISPLAY", None)
     with process([binary], env=env) as app:
@@ -650,13 +742,19 @@ def verify_retina(binary, temp):
         output("xdotool", "mousemove", "--window", win, 162, 38, "click", 1)
         wait_for(lambda: "640x782" in output("xdotool", "getwindowgeometry", win),
                  "2x pad did not resize")
+        def task_readable():
+            # Six dynamic CJK glyphs must occupy six 26px cells at 2x.
+            # A fixed 13px mask leaves the far half empty.
+            image = capture(win)
+            return contrast_on_white(image, (197, 269, 47, 40)) >= 4.5
+        wait_for(task_readable, "2x task text did not scale with the window")
         # The far right of the full-width Notes segment must take the click.
         output("xdotool", "mousemove", "--window", win, 380, 112, "click", 1)
         wait_for(lambda: contrast_on_white(capture(win), (503, 161, 106, 52)) >= 4.5,
                  "2x notes toolbar missing its New button")
         output("xdotool", "mousemove", "--window", win, 594, 38, "click", 1)
         assert app.wait(timeout=5) == 0
-        print("2x software window: monitor, full-width Notes segment and New button passed.")
+        print("2x software window: monitor, scaled task text, Notes segment and New button passed.")
 
 
 if __name__ == "__main__":

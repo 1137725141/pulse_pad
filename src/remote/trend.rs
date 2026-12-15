@@ -1,0 +1,253 @@
+//! Five minutes of raw connection measurements, independent of the median
+//! shown on the card. All plotting is lazy and confined to the open drawer.
+use super::routes::Route;
+use crate::{
+    model,
+    probes::Sample,
+    renderer::sparkline::{self, LinkPoint},
+    App, LinkChart, LinkTiming, Theme,
+};
+use slint::ComponentHandle;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+const WINDOW: Duration = Duration::from_secs(300);
+
+struct Point {
+    at: Instant,
+    ms: Option<u64>,
+    gap: bool,
+    change: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Trend {
+    points: VecDeque<Point>,
+    route: Option<Route>,
+    mode: Option<LinkTiming>,
+    interrupted: bool,
+    drawn: Option<(Instant, usize)>,
+}
+
+fn route_name(route: &Route) -> String {
+    match route {
+        Route::Direct => "直连".into(),
+        Route::PeerRelay => "节点中继".into(),
+        Route::Relay(code) if code == "relay" => "中继".into(),
+        Route::Relay(code) => format!("{code} 中继"),
+    }
+}
+
+impl Trend {
+    pub fn pause(&mut self) {
+        self.interrupted = true;
+        self.route = None;
+    }
+
+    fn prune(&mut self, t: Instant) {
+        while self
+            .points
+            .front()
+            .is_some_and(|p| t.duration_since(p.at) > WINDOW)
+        {
+            self.points.pop_front();
+        }
+    }
+
+    pub fn push(
+        &mut self,
+        t: Instant,
+        interval: Duration,
+        sample: Option<Sample>,
+        route: Option<&Route>,
+    ) {
+        self.prune(t);
+        if let Some(new) = sample {
+            // TCP connect and first-byte times have different units of work.
+            if self
+                .mode
+                .replace(new.timing)
+                .is_some_and(|old| old != new.timing)
+            {
+                self.points.clear();
+            }
+        }
+        let ms = sample.and_then(|s| s.ms);
+        let gap = std::mem::take(&mut self.interrupted)
+            || self.points.back().is_none_or(|last| {
+                last.ms.is_none()
+                    || t.duration_since(last.at) > interval + interval / 2 + Duration::from_secs(2)
+            });
+        let change = match (self.route.as_ref(), route) {
+            (Some(before), Some(after)) if before != after && !gap && ms.is_some() => {
+                let stamp = crate::memo::timestamp(crate::memo::now(), false);
+                Some(format!(
+                    "{stamp}   {} → {}",
+                    route_name(before),
+                    route_name(after)
+                ))
+            }
+            _ => None,
+        };
+        self.route = route.cloned();
+        self.points.push_back(Point {
+            at: t,
+            ms,
+            gap,
+            change,
+        });
+        if self.points.len() > 360 {
+            self.points.pop_front();
+        }
+        self.drawn = None;
+    }
+
+    fn stats(&self) -> (String, u64) {
+        let (mut n, mut sum, mut high, mut diffs, mut pairs) = (0, 0, 0, 0, 0);
+        let mut prev = None;
+        for point in &self.points {
+            if let Some(ms) = point.ms {
+                n += 1;
+                sum += ms;
+                high = high.max(ms);
+                if let Some(last) = prev.filter(|_| !point.gap && point.change.is_none()) {
+                    diffs += ms.abs_diff(last);
+                    pairs += 1;
+                }
+            }
+            prev = point.ms;
+        }
+        let mean = |total: u64, count: u64, duration: bool| {
+            if count == 0 {
+                "—".into()
+            } else if duration && total < count {
+                "<1 ms".into()
+            } else {
+                format!("{} ms", (total + count / 2) / count)
+            }
+        };
+        let failed = self.points.len() - n as usize;
+        let stats = format!(
+            "平均 {}   波动 {}   失败 {} 次",
+            mean(sum, n, true),
+            mean(diffs, pairs, false),
+            failed
+        );
+        let step = if high > 400 {
+            100
+        } else if high > 100 {
+            50
+        } else {
+            10
+        };
+        (stats, high.max(1).div_ceil(step) * step)
+    }
+
+    // Don't compress an entire new host's history into the rightmost pixel.
+    // Once the buffer is full the time scale stays at five minutes.
+    fn span(&self, t: Instant) -> u64 {
+        let age = self
+            .points
+            .front()
+            .map_or(Duration::ZERO, |p| t.duration_since(p.at));
+        [15, 30, 60, 120, 180, 240]
+            .into_iter()
+            .find(|secs| age <= Duration::from_secs(*secs))
+            .unwrap_or(WINDOW.as_secs())
+    }
+
+    pub fn render(&mut self, ui: &App, t: Instant, force: bool) {
+        let scale = crate::renderer::raster_scale(ui.window().scale_factor());
+        if !force
+            && self.drawn.is_some_and(|(last, z)| {
+                scale == z && t.duration_since(last) < Duration::from_secs(5)
+            })
+        {
+            return;
+        }
+        self.prune(t);
+        self.drawn = Some((t, scale));
+        let theme = ui.global::<Theme>();
+        let (stats, top) = self.stats();
+        let span = self.span(t);
+        let points = self.points.iter().map(|p| LinkPoint {
+            x: 1. - t.duration_since(p.at).as_secs_f32() / span as f32,
+            y: p.ms.map(|ms| ms as f32 / top as f32),
+            gap: p.gap,
+            switch: p.change.is_some(),
+        });
+        let changes = self
+            .points
+            .iter()
+            .rev()
+            .filter_map(|p| p.change.as_deref().map(Into::into))
+            .collect();
+        let caption = match self.mode {
+            Some(LinkTiming::Proxy | LinkTiming::Tunnel) => "首字节",
+            _ => "TCP",
+        };
+        ui.set_link_chart(LinkChart {
+            plot: sparkline::link_image(
+                points,
+                scale,
+                theme.get_cpu(),
+                theme.get_amber(),
+                theme.get_red(),
+            ),
+            top: top.to_string().into(),
+            stats: stats.into(),
+            count: self.points.len() as i32,
+            span: span as i32,
+            changes: model(changes),
+            caption: caption.into(),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn five_minute_stats_are_raw_and_skip_outages_and_route_transitions() {
+        let mut h = Trend::default();
+        let start = Instant::now();
+        let direct = Route::Direct;
+        let relay = Route::Relay("SIN".into());
+        let mut push = |sec, ms: Option<u64>, route| {
+            h.push(
+                start + Duration::from_secs(sec),
+                Duration::from_secs(5),
+                ms.map(|n| Sample::tcp(n, None)),
+                route,
+            )
+        };
+        push(0, Some(40), Some(&direct));
+        push(5, Some(60), Some(&direct));
+        push(10, Some(300), Some(&relay));
+        push(15, None, None);
+        push(20, Some(400), Some(&direct));
+        assert_eq!(h.span(start + Duration::from_secs(20)), 30);
+        assert_eq!(h.span(start + Duration::from_secs(300)), 300);
+        assert_eq!(h.stats().0, "平均 200 ms   波动 20 ms   失败 1 次");
+        assert!(h.points[2]
+            .change
+            .as_ref()
+            .unwrap()
+            .contains("直连 → SIN 中继"));
+        assert!(h.points[4].gap && h.points[4].change.is_none());
+        h.prune(start + Duration::from_secs(300));
+        assert_eq!(h.points.len(), 5);
+        h.prune(start + Duration::from_secs(306));
+        assert_eq!(h.points.len(), 3);
+        h.pause();
+        h.push(
+            start + Duration::from_secs(310),
+            Duration::from_secs(5),
+            Some(Sample::tcp(50, None)),
+            Some(&relay),
+        );
+        assert!(h.points.back().unwrap().gap);
+    }
+}

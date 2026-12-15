@@ -1,8 +1,10 @@
 //! Read-only hosts. The GUI thread owns all models. Each request is bounded,
 //! carries its drawer generation, and returns only plain Rust data.
+mod alerts;
 mod configure;
 mod routes;
 mod transport;
+mod trend;
 use crate::{
     agent::{credential, Rows},
     collectors::{
@@ -34,9 +36,23 @@ pub struct HostConfig {
     pub token_file: Option<PathBuf>,
     #[serde(default = "default_interval")]
     pub poll_interval_secs: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
 }
 fn default_interval() -> u64 {
     5
+}
+
+impl HostConfig {
+    fn period(&self, active: bool, background: bool) -> Option<Duration> {
+        if self.paused || (!active && !(background && self.metrics())) {
+            return None;
+        }
+        let minimum = if active { 1 } else { 30 };
+        Some(Duration::from_secs(
+            self.poll_interval_secs.clamp(minimum, 3600),
+        ))
+    }
 }
 
 const CHECK_ADDRESS: &str = "请检查采集地址";
@@ -204,6 +220,13 @@ pub struct Host {
     usage: Option<[f32; 3]>,
     ping: Option<LinkReading>,
     latency: probes::Median,
+    primary: trend::Trend,
+    comparison: trend::Trend,
+    watch: alerts::Watch,
+    uptime: Option<u64>,
+    traffic: Option<crate::collectors::traffic::Totals>,
+    request_interval: Duration,
+    timed_out: bool,
     route: Option<routes::Route>,
     public: Option<(String, probes::Check)>,
     problem: &'static str,
@@ -226,7 +249,6 @@ impl Host {
     }
 
     pub(super) fn pause(&mut self) {
-        self.last_attempt = None;
         if let Some(m) = &mut self.monitor {
             m.pause();
         }
@@ -238,6 +260,7 @@ impl Host {
         t: Instant,
         interval: Duration,
     ) {
+        self.primary.push(t, interval, ping, route.as_ref());
         if ping.is_none() || self.route != route || !self.problem.is_empty() {
             self.latency = probes::Median::default();
         }
@@ -254,7 +277,9 @@ impl Host {
             }
         };
         // A reachable port and a failed API request are different states.
-        let level = if self.failed.is_some() && self.ping.is_some() {
+        let level = if cfg.paused {
+            -1
+        } else if self.failed.is_some() && self.ping.is_some() {
             1
         } else if self.failed.is_some() || self.last_seen.is_none() {
             -1
@@ -309,6 +334,23 @@ impl Host {
             name: cfg.name.as_str().into(),
             url: cfg.url.as_str().into(),
             metrics: cfg.metrics(),
+            paused: cfg.paused,
+            uptime: self
+                .uptime
+                .map(crate::collectors::traffic::uptime_label)
+                .unwrap_or_default()
+                .into(),
+            today: self
+                .traffic
+                .map(|v| v.today.label())
+                .unwrap_or_default()
+                .into(),
+            month: self
+                .traffic
+                .map(|v| v.month.label())
+                .unwrap_or_default()
+                .into(),
+            saved: self.traffic.is_some_and(|v| v.persistent),
             cpu,
             memory,
             disk,
@@ -327,6 +369,8 @@ impl Host {
             let age = (crate::memo::now() / 1000).saturating_sub(m.sampled_at);
             self.last_seen = Some(t.checked_sub(Duration::from_secs(age)).unwrap_or(t));
             self.severity = m.severity();
+            self.uptime = m.uptime_secs;
+            self.traffic = m.traffic;
             let percent = |v: Option<f64>| v.map_or(-1., |n| n.clamp(0., 100.) as f32);
             self.usage = Some([
                 percent(m.cpu),
@@ -342,6 +386,30 @@ impl Host {
                 m.pause();
             }
         }
+    }
+
+    fn collect_public(&mut self, t: Instant, interval: Duration) {
+        if let Some((_, check)) = &mut self.public {
+            if let Some(result) = check.measurement() {
+                self.comparison.push(t, interval, result, None);
+            }
+        }
+    }
+
+    fn set_paused(&mut self, cfg: &HostConfig) {
+        self.pause();
+        self.watch = Default::default();
+        self.primary.pause();
+        self.comparison.pause();
+        self.pending = None;
+        self.ping = None;
+        self.route = None;
+        self.failed = None;
+        self.problem = "";
+        self.latency = Default::default();
+        self.public = Self::public_probe(cfg);
+        self.last_attempt = None;
+        self.refresh = false;
     }
 
     fn launch(
@@ -360,6 +428,7 @@ impl Host {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         self.last_attempt = Some(t);
+        self.timed_out = false;
         let result = std::thread::Builder::new()
             .name("pulse-host".into())
             .spawn(move || {
@@ -395,10 +464,13 @@ impl Session {
             || ui.get_settings()
             || n == self.selected.get()
             || n > self.hosts.borrow().len()
-            || (n != 0 && !self.cfg.borrow().remote_hosts[n - 1].metrics())
+            || (n != 0
+                && (!self.cfg.borrow().remote_hosts[n - 1].metrics()
+                    || self.cfg.borrow().remote_hosts[n - 1].paused))
         {
             return;
         }
+        self.clear_trend(ui);
         self.reset_drawer(ui);
         self.pause_view(ui);
         self.selected.set(n);
@@ -413,50 +485,188 @@ impl Session {
         }
         self.refresh(ui, crate::Refresh::View);
     }
-    pub(super) fn poll_hosts(&self, ui: &App, force: bool, refresh: bool) {
-        if !ui.get_vps() || self.view_paused.get() || self.hosts.borrow().is_empty() {
+    pub(super) fn clear_trend(&self, ui: &App) {
+        ui.set_trend_host(0);
+        ui.set_trend_public(false);
+        ui.set_link_chart(Default::default());
+    }
+
+    fn render_trend(&self, ui: &App, force: bool) {
+        let Some(i) = (ui.get_trend_host() as usize).checked_sub(1) else {
+            return;
+        };
+        let mut hosts = self.hosts.borrow_mut();
+        let Some(host) = hosts.get_mut(i) else {
+            return;
+        };
+        let series = if ui.get_trend_public() {
+            &mut host.comparison
+        } else {
+            &mut host.primary
+        };
+        series.render(ui, now(), force);
+    }
+
+    pub(super) fn host_action(&self, ui: &App, index: i32, action: &str) {
+        if !ui.get_vps() || ui.get_settings() {
             return;
         }
+        let Some(i) = (index as usize).checked_sub(1) else {
+            return;
+        };
+        if i >= self.hosts.borrow().len() {
+            return;
+        }
+        let cfg = self.cfg.borrow().remote_hosts[i].clone();
+        let selected = self.selected.get();
+        if selected != 0 && index as usize != selected {
+            return;
+        }
+        if action == "traffic" && selected != 0 {
+            self.clear_trend(ui);
+            if !ui.get_drawer_key().is_empty() {
+                self.reset_drawer(ui);
+            }
+            ui.set_show_traffic(!ui.get_show_traffic());
+            return;
+        }
+        if matches!(action, "trend" | "comparison") {
+            let public = action == "comparison" && !cfg.public_input().is_empty();
+            if ui.get_trend_host() == index && ui.get_trend_public() == public {
+                self.clear_trend(ui);
+            } else {
+                if !ui.get_drawer_key().is_empty() {
+                    self.reset_drawer(ui);
+                }
+                ui.set_show_traffic(false);
+                ui.set_trend_host(index);
+                ui.set_trend_public(public);
+                self.render_trend(ui, true);
+            }
+            return;
+        }
+        if self.selected.get() != 0 {
+            return;
+        }
+        match action {
+            "copy-public" | "copy-private" => {
+                let address = if action == "copy-public" && cfg.metrics() {
+                    cfg.public_endpoint().ok().flatten()
+                } else if (action == "copy-private") == cfg.metrics() {
+                    endpoint(&cfg.url).ok().map(|(_, address)| address)
+                } else {
+                    None
+                };
+                if let Some(address) = address {
+                    // Copy the host alone. No scheme, port or authentication data.
+                    if let Ok(parsed) = address.parse::<ureq::http::uri::Authority>() {
+                        self.copy_note(ui, parsed.host().trim_matches(['[', ']']));
+                        self.feedback(ui, &ui.get_copy_status());
+                    }
+                }
+            }
+            "pause" => {
+                self.cfg.borrow_mut().remote_hosts[i].paused = !cfg.paused;
+                if !self.save_config(ui) {
+                    self.cfg.borrow_mut().remote_hosts[i].paused = cfg.paused;
+                    return;
+                }
+                self.hosts.borrow_mut()[i].set_paused(&self.cfg.borrow().remote_hosts[i]);
+                self.publish_hosts();
+                if cfg.paused {
+                    self.poll_hosts(ui, false, false);
+                }
+            }
+            "refresh" if !cfg.paused => {
+                {
+                    let mut hosts = self.hosts.borrow_mut();
+                    let host = &mut hosts[i];
+                    if host.pending.is_none() {
+                        host.last_attempt = None;
+                    }
+                    if let Some((_, check)) = &mut host.public {
+                        check.refresh();
+                    }
+                }
+                self.poll_hosts(ui, false, false);
+                self.feedback(ui, "刷新中");
+            }
+            _ => {}
+        }
+    }
+
+    fn host_alerts(
+        &self,
+        ui: &App,
+        host: &mut Host,
+        conf: &HostConfig,
+        t: Instant,
+        success: bool,
+        summary: Option<&Summary>,
+    ) {
+        if self.cfg.borrow().alerts_enabled {
+            for event in host
+                .watch
+                .sample(t, host.request_interval, success, summary)
+            {
+                self.remind(ui, &format!("{} · {event}", conf.name), true);
+            }
+        }
+    }
+
+    pub(super) fn reset_host_alerts(&self) {
+        for host in self.hosts.borrow_mut().iter_mut() {
+            host.watch = Default::default();
+        }
+    }
+
+    pub(super) fn poll_hosts(&self, ui: &App, force: bool, refresh: bool) {
+        if self.hosts.borrow().is_empty() {
+            return;
+        }
+        let foreground = ui.get_vps() && !self.view_paused.get() && !ui.get_vps_setup();
         let selected = self.selected.get();
         let cfg = self.cfg.borrow();
         let t = now();
         let mut hosts = self.hosts.borrow_mut();
         let mut paths = None;
-        // One in-flight request per link, including DNS resolution. A slow or
-        // failed public service never delays the agent or changes its status.
         for (i, (host, conf)) in hosts.iter_mut().zip(&cfg.remote_hosts).enumerate() {
-            let active = i + 1 == selected;
-            if (active || selected == 0) && force {
+            let active = foreground && i + 1 == selected;
+            let fast = foreground && (active || selected == 0);
+            let Some(delay) = conf.period(fast, cfg.vps_background) else {
+                continue;
+            };
+            if fast && force && host.pending.is_none() {
                 host.last_attempt = None;
+            }
+            if active {
                 host.refresh |= refresh;
             }
-            let delay = conf
-                .poll_interval_secs
-                .clamp(1, 3600)
-                .max(if active || selected == 0 { 1 } else { 30 });
-            if selected == 0 && !ui.get_vps_setup() {
+            // Background checks never dial the comparison port or request a ranking.
+            if foreground && selected == 0 {
+                host.collect_public(t, delay);
                 if let Some((address, check)) = &mut host.public {
-                    check.collect();
-                    check.start(ui, address, Duration::from_secs(delay));
+                    check.start(ui, address, delay);
                 }
             }
             if host.pending.is_some() {
-                // System name resolution can outlive the TCP timeout. Give
-                // feedback without queuing more work behind a stalled lookup.
-                if host
-                    .last_attempt
-                    .is_some_and(|last| t.duration_since(last) > Duration::from_secs(8))
-                    && host.failed.is_none()
+                if !host.timed_out
+                    && host
+                        .last_attempt
+                        .is_some_and(|start| t.duration_since(start) > Duration::from_secs(8))
                 {
-                    host.ping = None;
+                    host.timed_out = true;
                     host.problem = TIMEOUT;
+                    host.record_ping(None, None, t, host.request_interval);
                     host.record(t, None);
+                    self.host_alerts(ui, host, conf, t, false, None);
                 }
                 continue;
             }
-            if host.last_attempt.is_some_and(|last| {
-                t.duration_since(last) + Duration::from_millis(50) < Duration::from_secs(delay)
-            }) {
+            if host
+                .last_attempt
+                .is_some_and(|last| t.duration_since(last) + Duration::from_millis(50) < delay)
+            {
                 continue;
             }
             let detail = if active {
@@ -465,10 +675,14 @@ impl Session {
                 None
             };
             let paths = paths.get_or_insert_with(Arc::<routes::Batch>::default);
+            host.request_interval = delay;
             host.launch(ui, conf, detail, self.workers.current(), t, paths.clone());
         }
         drop(hosts);
-        self.publish_hosts();
+        if foreground {
+            self.publish_hosts();
+            self.render_trend(ui, false);
+        }
     }
 
     pub(super) fn deliver_hosts(&self, ui: &App) {
@@ -476,17 +690,22 @@ impl Session {
             return;
         }
         let selected = self.selected.get();
+        let foreground = ui.get_vps() && !self.view_paused.get() && !ui.get_vps_setup();
         let t = now();
         let mut retry = false;
         let mut changed = false;
+        let cfg = self.cfg.borrow();
         for (i, h) in self.hosts.borrow_mut().iter_mut().enumerate() {
-            if let Some((_, check)) = &mut h.public {
-                check.collect();
+            let conf = &cfg.remote_hosts[i];
+            if conf.paused {
+                continue;
             }
+            let interval = conf.poll_interval_secs.clamp(1, 3600);
+            h.collect_public(t, Duration::from_secs(interval));
             let Some(rx) = &h.pending else {
                 continue;
             };
-            let reply = match rx.try_recv() {
+            let mut reply = match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => continue,
                 Err(_) => Reply {
                     generation: self.workers.current(),
@@ -499,21 +718,24 @@ impl Session {
                 Ok(r) => r,
             };
             h.pending = None;
-            if !ui.get_vps() || self.view_paused.get() {
-                h.last_attempt = None;
+            if h.timed_out {
                 continue;
             }
-            let active = i + 1 == selected;
-            if active && reply.generation != self.workers.current() {
-                h.last_attempt = None;
-                retry = true;
+            if !foreground && (!cfg.vps_background || !conf.metrics()) {
                 continue;
+            }
+            let active = foreground && i + 1 == selected;
+            // A drawer change invalidates a ranking, not the summary or
+            // connection time. Opening a trend must never trigger a retry.
+            if active && reply.generation != self.workers.current() {
+                reply.detail = None;
+                if monitor::detail(ui.get_drawer_key().as_str()).is_some() {
+                    h.last_attempt = None;
+                    retry = true;
+                }
             }
             h.problem = reply.problem;
-            let interval = self.cfg.borrow().remote_hosts[i]
-                .poll_interval_secs
-                .clamp(1, 3600);
-            h.record_ping(reply.ping, reply.route, t, Duration::from_secs(interval));
+            h.record_ping(reply.ping, reply.route, t, h.request_interval);
             if reply.summary.is_none() && reply.problem.is_empty() {
                 h.last_seen = Some(t);
                 h.failed = None;
@@ -524,13 +746,20 @@ impl Session {
             } else {
                 h.record(t, reply.summary.as_ref());
             }
+            self.host_alerts(
+                ui,
+                h,
+                conf,
+                t,
+                reply.problem.is_empty(),
+                reply.summary.as_ref(),
+            );
             if !active {
                 continue;
             }
             changed = true;
             ui.set_loading(false);
             if let Some(summary) = reply.summary {
-                // Local NIC preferences do not refer to the remote machine.
                 let cfg = crate::Config::default();
                 if let Some(m) = h.monitor.as_mut() {
                     m.record(&cfg.network, t, summary, interval);
@@ -555,10 +784,11 @@ impl Session {
                 ui.set_detail_status(status.into());
             }
         }
-        if !ui.get_vps() || self.view_paused.get() {
+        if !foreground {
             return;
         }
         self.publish_hosts();
+        self.render_trend(ui, false);
         if changed {
             self.render_cards(ui);
         }
@@ -571,6 +801,20 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_checks_only_visit_enabled_resource_hosts_and_respect_slower_intervals() {
+        let mut cfg: HostConfig = toml::from_str("name = 'test'\nurl = '127.0.0.1'").unwrap();
+        assert_eq!(cfg.period(true, false), Some(Duration::from_secs(5)));
+        assert_eq!(cfg.period(false, true), None);
+        cfg.token_file = Some("fixture".into());
+        assert_eq!(cfg.period(false, false), None);
+        assert_eq!(cfg.period(false, true), Some(Duration::from_secs(30)));
+        cfg.poll_interval_secs = 90;
+        assert_eq!(cfg.period(false, true), Some(Duration::from_secs(90)));
+        cfg.paused = true;
+        assert!(cfg.period(false, true).is_none() && cfg.period(true, true).is_none());
+    }
 
     #[test]
     fn loopback_rejects_invalid_auth_and_returns_summary_and_rankings() {
@@ -590,6 +834,7 @@ mod tests {
             public_address: None,
             token_file: None,
             inline_key: Some(format!("{key}-other")),
+            paused: false,
             poll_interval_secs: 5,
         };
         assert!(Client::new(&cfg)
@@ -626,6 +871,7 @@ mod tests {
             public_address: None,
             token_file: None,
             inline_key: None,
+            paused: false,
             poll_interval_secs: 5,
         };
         let worker = std::thread::spawn(move || {
@@ -659,6 +905,7 @@ mod tests {
             public_address: None,
             token_file: None,
             inline_key: Some(std::process::id().to_string()),
+            paused: false,
             poll_interval_secs: 5,
         };
         for dual in [false, true] {
@@ -694,6 +941,7 @@ mod tests {
             public_address: None,
             inline_key: Some(std::process::id().to_string()),
             token_file: None,
+            paused: false,
             poll_interval_secs: 5,
         };
         let mut a = Host::new(&cfg);

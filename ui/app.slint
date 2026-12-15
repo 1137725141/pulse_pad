@@ -1,24 +1,38 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
-import { Theme, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
+import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
 import { MonitorPage } from "pages/monitor_page.slint";
+import { MemoSearch } from "pages/memo_search.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
+export { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
 
 export component App inherits Window {
+    // The software backend embeds glyphs encountered in Slint literals.
+    // Include the vocabulary composed by the Rust formatters as well.
+    out property <string> runtime-glyphs:
+        "临时平均失败波动天小时分次直连中继节点→—等待线路采样请输入有效日期和时间请选择未来的时间待办已完成或已移除保存失败请重试已保存本地时间未启用不可用收藏取消转为笔记到期刷新中已复制剪贴板压力升高紧绷保存于秒字已转为提醒到期无可见接口累计上传下载不可用";
+
     in property <[ServerRow]> hosts;
     in property <bool> vps;
     out property <bool> vps-setup;
     property <bool> vps-overview: root.vps && !root.mini && !root.settings && root.active-host == 0;
-    changed vps-overview => { root.vps-setup = false; }
-    property <length> vps-height: root.vps-setup || root.hosts.length == 0 ? 346px : 73px + 91px * root.hosts.length;
+    in property <LinkChart> link-chart;
+    in property <int> trend-host;
+    in property <bool> trend-public;
+    in-out property <int> host-menu;
+    in-out property <bool> show-traffic;
+    in property <bool> vps-background;
+    callback toggle-background();
+    callback host-action(int,string);
+    changed vps-overview => { root.vps-setup = false; root.host-menu = 0; root.show-traffic = false; }
+    property <length> vps-height: root.vps-setup || root.hosts.length == 0 ? 346px : max(root.host-menu > 0 ? 246px : 0px, 73px + 91px * root.hosts.length + (root.trend-host > 0 ? 146px : 0px));
     callback open-vps();
     callback configure-host(int,string,string,bool,string,string,bool) -> string;
     callback copy-setup();
@@ -36,12 +50,39 @@ export component App inherits Window {
     in property <bool> mini;
     in property <string> mini-cpu;
     in property <string> mini-memory;
+    in property <string> mini-up;
+    in property <string> mini-down;
+    in property <MiniLayout> mini-layout;
+    callback change-mini(string);
+    in property <string> peak-label;
+    in property <string> uptime;
+    in property <string> process-query;
+    callback filter-process(string);
     in property <bool> alert-pulse;
+    // Software rendering has no display-synced animation clock on some
+    // desktops. Cap both alert fades and stop ticking at either endpoint.
+    out property <int> alert-step;
+    Timer {
+        interval: 60ms;
+        running: root.alert-pulse ? root.alert-step < 8 : root.alert-step > 0;
+        triggered => { root.alert-step = clamp(root.alert-step + (root.alert-pulse ? 1 : -1), 0, 8); }
+    }
     in property <string> feedback;
     in property <bool> close-to-tray;
     in property <bool> alerts-enabled;
     in property <bool> clipboard-tab;
     in property <[string]> clips;
+    in property <int> saved-count;
+    in property <int> privacy-minutes;
+    in property <bool> can-undo;
+    callback undo-note();
+    in property <bool> search-open;
+    in-out property <string> search-query;
+    in property <[SearchHit]> search-results;
+    in property <int> focus-task: -1;
+    callback open-search(); callback dismiss-search(); callback search(string); callback select-result(int);
+    callback reminder-draft(int,int) -> ReminderDraft;
+    callback set-reminder(int,string,string) -> string;
     in property <[int]> detail-pids;
     in property <int> confirm-pid;
     callback terminate(int); callback desktop-action(string);
@@ -111,7 +152,7 @@ export component App inherits Window {
     animate animated-cpu, animated-memory { duration: 130ms; easing: ease-out; }
     property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
     property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
-    property <length> host-height: root.vps && root.active-host > 0 ? 36px : 0px;
+    property <length> host-height: root.vps && root.active-host > 0 ? 60px + (root.show-traffic ? 53px : 0px) + (root.trend-host > 0 ? 146px : 0px) : 0px;
     property <length> network-height: max(Theme.drawer-height, 32px + 18px * (root.detail-labels.length + root.health.length));
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : root.vps && root.active-host == 0 ? root.vps-height : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
@@ -133,6 +174,7 @@ export component App inherits Window {
     keys := FocusScope {
         width: parent.width; height: parent.height;
         key-pressed(e) => {
+            if e.modifiers.control && (e.text == "f" || e.text == "F") { root.open-search(); return accept; }
             if e.modifiers.control && e.text == "1" { root.page(false); return accept; }
             if e.modifiers.control && e.text == "2" { root.page(true); return accept; }
             if e.modifiers.control && e.text == "3" { root.open-vps(); return accept; }
@@ -154,18 +196,21 @@ export component App inherits Window {
             }
             Rectangle { x: 0px; y: 14px; width: parent.width; height: parent.height - 28px;
                 background: @linear-gradient(180deg, glass.top, glass.bottom); }
-            Rectangle { border-radius: 14px; border-width: 1px; border-color: root.alert-pulse ? Theme.amber : Theme.frame;
-                animate border-color { duration: 500ms; easing: ease-in-out; } }
+            Rectangle { border-radius: 14px; border-width: 1px;
+                property <float> progress: root.alert-step / 8.0;
+                border-color: Theme.amber.mix(Theme.frame, progress * progress * (3 - 2 * progress));
+            }
         }
         pill := MiniPill {
             visible: root.mini; x: 0px; y: 0px; width: parent.width;
+            options: root.mini-layout; up: root.mini-up; down: root.mini-down;
             cpu: root.mini-cpu; memory: root.mini-memory;
             minutes: root.focus-minutes; time: root.focus-label; running: root.focusing; paused: root.focus-paused;
             ring: root.focus-ring(root.focus-remaining, 1px / 1phx);
             action(a) => { root.focus-action(a); }
         }
-        if root.feedback != "" && !root.mini: Text {x: 156px; y: 8px; width: 70px; height: 22px; text: root.feedback;
-            overflow: elide; color: Theme.amber; font-size: 11px; vertical-alignment: center;}
+        if root.feedback != "" && !root.mini && !root.config-error && root.status != "保存失败": Text {x: 156px; y: 8px; width: 70px; height: 22px; text: root.feedback;
+            overflow: elide; color: Theme.amber; font-family: Theme.captions; font-size: 11px; vertical-alignment: center;}
         toolbar := TopBar { visible: !root.mini; vps: root.vps; open-vps => { root.open-vps(); }
             x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
             page(p) => { root.page(p); } pin => { root.pin(); }
@@ -179,6 +224,8 @@ export component App inherits Window {
         if root.vps-overview: VpsPage {
             expanded(b) => { root.vps-setup = b; }
             x: 10px; y: 42px; width: 300px; height: root.content-height;
+            chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
+            menu <=> root.host-menu; host-action(i,k) => { root.host-action(i,k); }
             hosts: root.hosts; copy-status: root.copy-status;
             select-host(i) => { root.select-host(i); }
             copy-setup => { root.copy-setup(); }
@@ -187,10 +234,14 @@ export component App inherits Window {
         if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
             x: 10px; y: 42px; width: 300px; height: root.host-height;
             server: root.hosts[root.active-host - 1];
+            chart: root.link-chart; expanded: root.trend-host == root.active-host;
+            traffic: root.show-traffic; public-link: root.trend-public; action(kind) => { root.host-action(root.active-host,kind); }
             back => { root.select-host(0); }
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
+            peak-label: root.peak-label; uptime: root.uptime;
+            process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
             network-height: root.network-height; memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
             cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values;
             detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
@@ -200,7 +251,19 @@ export component App inherits Window {
             activate(k) => { root.activate(k); }
             refresh => { root.refresh(); }
         }
-        if !root.mini && root.pad && !root.settings: MemoPage {
+        if !root.mini && root.pad && !root.settings && root.search-open: MemoSearch {
+            x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
+            query <=> root.search-query; results: root.search-results;
+            search(text) => { root.search(text); }
+            dismiss => { root.dismiss-search(); }
+            select-result(i) => { root.select-result(i); }
+        }
+        if !root.mini && root.pad && !root.settings && !root.search-open: MemoPage {
+            saved-count: root.saved-count; privacy-minutes: root.privacy-minutes;
+            can-undo: root.can-undo; undo-note => { root.undo-note(); }
+            focus-task: root.focus-task; open-search => { root.open-search(); }
+            reminder-draft(i,d) => {return root.reminder-draft(i,d);}
+            set-reminder(i,d,t) => {return root.set-reminder(i,d,t);}
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
             clipboard-tab: root.clipboard-tab; clips: root.clips; select-clipboard => {root.select-clipboard();} clipboard-action(i,a) => {root.clipboard-action(i,a);}
             tasks: root.tasks; draft <=> root.draft; notes: root.notes; notes-tab: root.notes-tab;
@@ -215,6 +278,8 @@ export component App inherits Window {
         if !root.mini && root.settings: SettingsPage {
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
             ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
+            mini-layout: root.mini-layout; change-mini(k) => { root.change-mini(k); }
+            vps-background: root.vps-background; toggle-background => { root.toggle-background(); }
             close-to-tray: root.close-to-tray; alerts-enabled: root.alerts-enabled; toggle-tray => {root.toggle-tray();} toggle-alerts => {root.toggle-alerts();}
             pinned: root.pinned; interval: root.interval; cards: root.cards;
             interfaces: root.interfaces; selected-interface: root.selected-interface;

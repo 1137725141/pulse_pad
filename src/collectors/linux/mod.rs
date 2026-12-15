@@ -44,3 +44,10 @@ pub fn memory() -> Option<Memory> {
         .and_then(|s| memory::psi(&s));
     Some(m.with_psi(wait))
 }
+
+pub fn boot_time() -> Option<u64> {
+    std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|s| s.strip_prefix("btime ")?.parse().ok())
+}

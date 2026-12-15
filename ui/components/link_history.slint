@@ -1,0 +1,56 @@
+import { Theme, LinkChart, Action } from "../theme.slint";
+
+component Caption inherits Text {
+    font-family: Theme.captions; font-size: 11px; color: Theme.muted;
+    vertical-alignment: center; overflow: elide;
+}
+
+// Only the selected link owns an image. A host's normal sampling cadence
+// drives this drawer, including while switching between the two measurements.
+export component LinkHistory inherits Rectangle {
+    in property <LinkChart> chart;
+    in property <bool> dual;
+    in property <bool> public-link;
+    in property <bool> metrics;
+    in property <bool> overview-only;
+    callback select(string);
+    private property <int> event;
+    property <int> current: min(root.event, max(0,root.chart.changes.length - 1));
+    height: 146px;
+    Rectangle { x: 12px; y: 0px; width: parent.width - 24px; height: 1px; background: Theme.edge; }
+    if root.dual: Rectangle {
+        x: 11px; y: 6px; width: 86px; height: 21px; border-radius: 8px; background: Theme.field;
+        for label[i] in ["内网","公网"]: Action {
+            x: 1px + i*42px; y: 1px; width: 42px; height: 19px; family: Theme.captions; type-size: 11px;
+            label: label; selected: root.public-link == (i == 1);
+            triggered => { if !self.selected { root.select(i == 1 ? "comparison" : "trend"); } }
+        }
+    }
+    if !root.dual: Caption { x: 13px; y: 5px; height: 22px; color: Theme.text;
+        text: root.metrics ? "采集线路" : "服务延迟"; font-size: 12px; }
+    Caption { x: 106px; y: 5px; height: 22px; width: 183px; horizontal-alignment: right;
+        text: (root.overview-only ? "仅概览采样" : "近 5 分钟") + "   ·   " + root.chart.caption + " / ms"; }
+    for i in [0,1,2]: Rectangle {
+        x: 14px; y: 36px + i*21px; width: 234px; height: 1px; background: Theme.divider;
+    }
+    if root.chart.count > 0: Image { x: 12px; y: 33px; width: 238px; height: 48px; source: root.chart.plot; }
+    if root.chart.count == 0: Caption {
+        x: 10px; y: 42px; width: 280px; height: 27px; horizontal-alignment: center; text: "等待线路采样…";
+    }
+    Caption { x: 251px; y: 28px; width: 36px; height: 16px; horizontal-alignment: right; text: root.chart.top; }
+    Caption { x: 251px; y: 70px; width: 36px; height: 16px; horizontal-alignment: right; text: "0"; }
+    Caption { x: 13px; y: 81px; height: 17px; text: root.chart.span < 60 ? root.chart.span + " 秒前" : root.chart.span / 60 + " 分钟前"; font-size: 10px; }
+    Caption { x: 214px; y: 81px; width: 35px; height: 17px; text: "现在"; font-size: 10px; horizontal-alignment: right; }
+    Caption { x: 13px; y: 98px; width: 276px; height: 21px; text: root.chart.stats; color: Theme.text; font-size: 12px; }
+    Caption { x: 13px; y: 119px; width: 243px; height: 20px;
+        color: root.chart.changes.length > 0 ? Theme.amber : Theme.muted;
+        text: root.chart.changes.length > 0 ? root.chart.changes[root.current] +
+            (root.chart.changes.length > 1 ? "   " + (root.current+1) + "/" + root.chart.changes.length + " ›" : "") :
+            root.chart.count + " 次采样  ·  缺测留白"; }
+    if root.chart.changes.length > 1: TouchArea {
+        x: 9px; y: 118px; width: 223px; height: 26px; mouse-cursor: pointer;
+        clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
+    }
+    Action { x: 245px; y: 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.cpu; type-size: 11px;
+        triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
+}

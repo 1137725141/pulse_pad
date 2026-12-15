@@ -7,6 +7,7 @@ mod desktop_state;
 mod focus;
 mod memo;
 mod memo_page;
+mod memo_tools;
 mod monitor;
 mod platform;
 mod probes;
@@ -59,6 +60,9 @@ struct Session {
     desktop: RefCell<Option<desktop::Desktop>>,
     desktop_clock: Timer,
     clipboard: RefCell<desktop_state::ClipboardHistory>,
+    next_due: Cell<Option<u64>>,
+    undo: RefCell<Vec<(u64, memo::NoteItem)>>,
+    undo_serial: Cell<u64>,
     confirmation: RefCell<desktop_state::Confirmation>,
     identities: RefCell<Vec<desktop_state::ProcessIdentity>>,
     confirm_timer: Timer,
@@ -123,8 +127,10 @@ impl Session {
             let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_worker_ready());
         })?;
         let (update_tx, update_rx) = std::sync::mpsc::channel();
+        let mut sampler = collectors::summary::Sampler::default();
+        sampler.track(dir.join("traffic.json"));
         Ok(Rc::new(Self {
-            sampler: Default::default(),
+            sampler: RefCell::new(sampler),
             selected: Cell::new(0),
             host_rows: Default::default(),
             hosts: RefCell::new(
@@ -141,6 +147,9 @@ impl Session {
             desktop: Default::default(),
             desktop_clock: Timer::default(),
             clipboard: Default::default(),
+            next_due: Cell::new(None),
+            undo: Default::default(),
+            undo_serial: Cell::new(0),
             confirmation: Default::default(),
             identities: Default::default(),
             confirm_timer: Timer::default(),
@@ -189,6 +198,23 @@ impl Session {
         } else {
             hosts[self.selected.get() - 1].monitor.as_ref().unwrap()
         };
+        let drawer = ui.get_drawer_key();
+        if matches!(drawer.as_str(), "cpu" | "memory") {
+            let peak = monitor.peak(drawer == "memory");
+            if ui.get_peak_label().as_str() != peak {
+                ui.set_peak_label(peak.into());
+            }
+        }
+        if drawer == "network" {
+            ui.set_uptime(
+                monitor
+                    .latest
+                    .uptime_secs
+                    .map(collectors::traffic::uptime_label)
+                    .unwrap_or_default()
+                    .into(),
+            );
+        }
         if ui.get_memory_line().as_str() != monitor.memory_line {
             ui.set_memory_line(monitor.memory_line.as_str().into());
         }
@@ -270,10 +296,22 @@ impl Session {
                     index_key: i as i32,
                     title: t.text.clone().into(),
                     starred: t.starred,
+                    due: t
+                        .remind_at
+                        .map(memo::reminder::label)
+                        .unwrap_or_default()
+                        .into(),
                     done: t.done,
                 }
             })
             .collect();
+        self.next_due.set(
+            memo.tasks
+                .iter()
+                .filter(|t| !t.done)
+                .filter_map(|t| t.remind_at)
+                .min(),
+        );
         ui.set_completed(memo.tasks.iter().filter(|t| t.done).count() as i32);
         ui.set_tasks(model(rows));
     }
@@ -290,6 +328,8 @@ impl Session {
         ui.set_detail_pids(model(Vec::new()));
         self.cancel(ui);
         self.cpu_cache.take();
+        ui.set_process_query("".into());
+        ui.set_peak_label("".into());
         ui.set_health(model(Vec::new()));
         ui.set_drawer_key("".into());
         self.update_rows(Vec::new());
@@ -331,10 +371,11 @@ impl Session {
             }
             ui.set_detail_status("正在统计根目录…".into());
         }
-        if self
-            .workers
-            .request(kind, self.cfg.borrow().group_processes_by_app)
-        {
+        if self.workers.request(
+            kind,
+            self.cfg.borrow().group_processes_by_app,
+            ui.get_process_query().trim(),
+        ) {
             self.busy.set(true);
             ui.set_loading(kind == Detail::Storage);
         }
@@ -349,6 +390,9 @@ impl Session {
             ui.set_loading(false);
             if reply.detail != Detail::Storage {
                 self.render_cards(ui);
+                if reply.query != ui.get_process_query().trim() {
+                    continue;
+                }
             }
             let Some(rows) = reply.rows else {
                 ui.set_detail_status("无法读取".into());
@@ -371,6 +415,7 @@ impl Session {
                 self.disk_cache.replace(Some(rows.clone()));
             }
             let status = match (rows.is_empty(), reply.detail) {
+                (true, _) if !reply.query.is_empty() => "没有匹配的名称",
                 (true, Detail::Cpu) => "等待下一次采样…",
                 (true, _) => "暂无可读数据",
                 _ => "",
@@ -444,6 +489,7 @@ impl Session {
         let local = dashboard && !ui.get_vps();
         let network = local && ui.get_drawer_key() == "network";
         let sampled = self.sample_local(ui, cause, now, hidden, network);
+        self.poll_hosts(ui, resumed, false);
         if hidden {
             return;
         }
@@ -455,7 +501,6 @@ impl Session {
             }
             return;
         }
-        self.poll_hosts(ui, resumed, false);
         if !local {
             if resumed {
                 self.render_cards(ui);
@@ -510,6 +555,10 @@ impl Session {
         let closing = ui.get_drawer_key().as_str() == key;
         self.reset_drawer(ui);
         if !closing {
+            if self.selected.get() != 0 {
+                self.clear_trend(ui);
+                ui.set_show_traffic(false);
+            }
             ui.set_drawer_key(key.into());
             ui.set_detail_status("正在采样…".into());
             if key == "cpu" && self.selected.get() == 0 {
@@ -596,8 +645,10 @@ impl Session {
         if ui.get_pad() && !ui.get_settings() && !self.leave_editor(ui) {
             return;
         }
+        self.close_search(ui);
         self.reset_drawer(ui);
         self.pause_view(ui);
+        self.clear_trend(ui);
         self.selected.set(0);
         ui.set_active_host(0);
         ui.set_grouped(self.cfg.borrow().group_processes_by_app);
@@ -616,7 +667,9 @@ impl Session {
         if entering && ui.get_pad() && !self.leave_editor(ui) {
             return;
         }
+        self.close_search(ui);
         self.reset_drawer(ui);
+        self.clear_trend(ui);
         ui.set_settings(entering);
         if entering {
             ui.set_autostart(self.autostart_file.is_file());
@@ -668,12 +721,16 @@ impl Session {
     }
 
     fn task_action(self: &Rc<Self>, ui: &App, idx: i32, action: &str) {
+        ui.set_focus_task(-1);
         let mut memo = self.memo.borrow_mut();
         let Some(task) = memo.tasks.get_mut(idx as usize) else {
             return;
         };
         match action {
-            "done" => task.done = !task.done,
+            "done" => {
+                task.done = !task.done;
+                task.remind_at = None;
+            }
             "star" => task.starred = !task.starred,
             "delete" => {
                 memo.tasks.remove(idx as usize);
@@ -704,7 +761,16 @@ impl Session {
         match ui.get_drawer_key().as_str() {
             "cpu" => {
                 if let Some((apps, individual)) = self.cpu_cache.borrow().as_ref() {
-                    self.update_rows(if grouped { apps } else { individual }.clone());
+                    let rows = if grouped { apps } else { individual };
+                    ui.set_detail_status(
+                        match (rows.is_empty(), ui.get_process_query().trim().is_empty()) {
+                            (false, _) => "",
+                            (true, false) => "没有匹配的名称",
+                            (true, true) => "等待下一次采样…",
+                        }
+                        .into(),
+                    );
+                    self.update_rows(rows.clone());
                 }
             }
             "memory" => {
@@ -839,9 +905,24 @@ impl Session {
                 s.save_config(&w);
             }
         });
+        bind!(on_change_mini, |s, w, key| {
+            s.cfg.borrow_mut().change_mini(key.as_str());
+            w.set_mini_layout(s.cfg.borrow().mini_layout());
+            s.save_config(&w);
+        });
         ui.on_focus_ring(renderer::gauge::countdown);
         bind!(on_focus_action, |s, w, action| {
             s.focus_action(&w, action.as_str());
+        });
+        bind!(on_host_action, |s, w, index, action| {
+            s.host_action(&w, index, action.as_str());
+        });
+        bind!(on_toggle_background, |s, w| {
+            let enabled = !w.get_vps_background();
+            w.set_vps_background(enabled);
+            s.cfg.borrow_mut().vps_background = enabled;
+            s.reset_host_alerts();
+            s.save_config(&w);
         });
         bind!(on_select_host, |s, w, idx| {
             s.select_host(&w, idx);
@@ -860,10 +941,47 @@ impl Session {
             w.set_alerts_enabled(enabled);
             s.cfg.borrow_mut().alerts_enabled = enabled;
             s.alerts.replace(Default::default());
+            s.reset_host_alerts();
             s.save_config(&w);
+        });
+        bind!(on_open_search, |s, w| {
+            s.open_search(&w);
+        });
+        bind!(on_dismiss_search, |s, w| {
+            s.close_search(&w);
+        });
+        bind!(on_search, |s, w, text| {
+            s.search(&w, &text);
+        });
+        bind!(on_select_result, |s, w, i| {
+            s.activate_result(&w, i);
+        });
+        bind!(on_undo_note, |s, w| {
+            s.undo_delete(&w);
+        });
+        let session = Rc::downgrade(self);
+        ui.on_reminder_draft(move |i, day| {
+            session
+                .upgrade()
+                .map(|s| s.reminder_draft(i, day))
+                .unwrap_or_default()
+        });
+        let session = Rc::downgrade(self);
+        ui.on_set_reminder(move |i, date, time| {
+            let Some(s) = session.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            let Some(w) = s.ui.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            s.change_reminder(&w, i, &date, &time)
+                .err()
+                .unwrap_or_default()
+                .into()
         });
         bind!(on_select_clipboard, |s, w| {
             if s.leave_editor(&w) {
+                s.close_search(&w);
                 w.set_clipboard_tab(true);
                 s.publish_clipboard(&w);
             }
@@ -873,6 +991,19 @@ impl Session {
         });
         bind!(on_terminate, |s, w, row| {
             s.terminate(&w, row);
+        });
+        bind!(on_filter_process, |s, w, text| {
+            if s.selected.get() == 0 && matches!(w.get_drawer_key().as_str(), "cpu" | "memory") {
+                let query = text.chars().take(96).collect::<String>();
+                if w.get_process_query().as_str() != query {
+                    w.set_process_query(query.into());
+                    s.reset_confirmation(&w);
+                    s.identities.borrow_mut().clear();
+                    s.publish_pids(&w);
+                    s.cpu_cache.take();
+                    w.set_detail_status("等待下一次采样…".into());
+                }
+            }
         });
         bind!(on_grouping, |s, w, value| {
             s.group(&w, value);
@@ -1073,6 +1204,7 @@ impl Session {
         });
         let weak = Rc::downgrade(self);
         let mut ctrl = false;
+        let mut meta = false;
         let mut pointer = None;
         let mut native_drag = false;
         let mut last_press: Option<(Instant, f32, f32)> = None;
@@ -1161,15 +1293,23 @@ impl Session {
                         }
                     }
                 }
-                WindowEvent::ModifiersChanged(m) => ctrl = m.state().control_key(),
-                WindowEvent::Focused(false) => ctrl = false,
+                WindowEvent::ModifiersChanged(m) => {
+                    ctrl = m.state().control_key();
+                    meta = cfg!(target_os = "macos") && m.state().super_key();
+                }
+                WindowEvent::Focused(false) => {
+                    ctrl = false;
+                    meta = false;
+                }
                 WindowEvent::KeyboardInput { event, .. }
-                    if ctrl && event.state == ElementState::Pressed =>
+                    if (ctrl || meta) && event.state == ElementState::Pressed =>
                 {
                     if let Key::Character(ch) = &event.logical_key {
                         if let Some(s) = weak.upgrade() {
                             if let Some(w) = s.ui.upgrade() {
                                 let action = match ch.as_str() {
+                                    "f" | "F" => Some(4),
+                                    _ if !ctrl => return EventResult::Propagate,
                                     "1" => Some(1),
                                     "2" => Some(2),
                                     "3" => Some(3),
@@ -1177,7 +1317,9 @@ impl Session {
                                     _ => return EventResult::Propagate,
                                 };
                                 let _ = w.as_weak().upgrade_in_event_loop(move |w| {
-                                    if action == Some(3) {
+                                    if action == Some(4) {
+                                        w.invoke_open_search();
+                                    } else if action == Some(3) {
                                         w.invoke_open_vps();
                                     } else if let Some(tab) = action {
                                         w.invoke_page(tab == 2);
@@ -1235,13 +1377,18 @@ fn initialize(
     ui.set_ui_scale_percent(cfg.ui_scale_percent);
     ui.set_close_to_tray(cfg.close_to_tray);
     ui.set_alerts_enabled(cfg.alerts_enabled);
+    ui.set_vps_background(cfg.vps_background);
+    ui.set_mini_layout(cfg.mini_layout());
     ui.set_pinned(cfg.always_on_top);
     let theme = ui.global::<Theme>();
     let ui_font = theme.get_ui_font();
     let notes_font = theme.get_notes_font();
+    let reading_font = slint::SharedString::from("PulsePad Reading");
     theme.on_label_font(move |text| {
         if text.is_ascii() {
             ui_font.clone()
+        } else if renderer::notes_font::common(&text) {
+            reading_font.clone()
         } else {
             notes_font.clone()
         }
@@ -1274,6 +1421,7 @@ fn initialize(
     ui.set_detail_labels(s.detail_labels.clone().into());
     ui.set_detail_values(s.detail_values.clone().into());
     s.render_tasks(ui);
+    s.publish_clipboard(ui);
     s.render_cards(ui);
     if !s.dir.join("config.toml").exists() {
         s.save_config(ui);
@@ -1327,7 +1475,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(all(test, target_os = "macos"))]
     let _isolated_config = measure_macos::isolate()?;
-    let term = platform::block_termination()?;
+    let term = platform::block_termination(&[libc::SIGTERM])?;
     let dir = config::directory()?;
     let Some(instance) = singleton::Instance::acquire(&dir)? else {
         return Ok(());
@@ -1346,7 +1494,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
     *s.instance.borrow_mut() = Some(instance);
-    platform::watch_termination(term, ui.as_weak())?;
+    let window = ui.as_weak();
+    platform::watch_termination(term, move || {
+        window
+            .upgrade_in_event_loop(|w| w.invoke_desktop_action("quit".into()))
+            .is_ok()
+    })?;
     ui.show()?;
     s.restore_position(&ui);
     s.start_desktop(&ui);
