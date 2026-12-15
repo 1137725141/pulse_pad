@@ -1,7 +1,7 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
-import { Theme, HealthRow, LinkState, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
+import { Theme, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
@@ -10,7 +10,7 @@ import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, HealthRow, LinkState, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
+export { Theme, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
 
 export component App inherits Window {
     in property <[ServerRow]> hosts;

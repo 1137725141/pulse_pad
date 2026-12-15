@@ -1,5 +1,5 @@
 //! Time the agent's own TCP connection, after DNS and before TLS or sampling.
-use crate::probes::Handshake;
+use crate::probes::Sample;
 use std::{
     fmt,
     net::IpAddr,
@@ -54,7 +54,7 @@ pub(super) fn validate_target(base: &str, dual: bool) -> Result<(), &'static str
 #[derive(Debug)]
 struct AgentTcp {
     dual: bool,
-    handshake: Arc<OnceLock<Handshake>>,
+    handshake: Arc<OnceLock<Sample>>,
 }
 
 impl Connector for AgentTcp {
@@ -81,12 +81,7 @@ impl Connector for AgentTcp {
                 .first()
                 .map(|a| a.ip().to_canonical())
                 .filter(|ip| details.addrs.iter().all(|a| a.ip().to_canonical() == *ip));
-            let _ = self.handshake.set(Handshake {
-                ms,
-                peer,
-                source: None,
-                tunnel: false,
-            });
+            let _ = self.handshake.set(Sample::tcp(ms, peer));
         }
         Ok(stream)
     }
@@ -95,7 +90,7 @@ impl Connector for AgentTcp {
 pub(super) fn agent(
     config: ureq::config::Config,
     dual: bool,
-) -> (ureq::Agent, Arc<OnceLock<Handshake>>) {
+) -> (ureq::Agent, Arc<OnceLock<Sample>>) {
     let handshake = Arc::new(OnceLock::new());
     let connector = AgentTcp {
         dual,

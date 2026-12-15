@@ -945,12 +945,17 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_active_host(), 0);
     assert_eq!(d.ui.get_drawer_key(), "");
     assert!(d.ui.get_grouped());
+    // The age below Edit is part of the card, not the editor's hit area.
+    d.click(282., 114.);
+    assert_eq!(d.ui.get_active_host(), 1);
+    assert!(!d.ui.get_vps_setup());
+    d.click(41., 55.);
     d.click(36., 18.);
     assert!(d.ui.get_memory_line().starts_with("Swap "));
 }
 
 #[test]
-fn vps_tunnel_hint_and_route_labels_fit_the_compact_and_retina_window() {
+fn vps_response_and_route_labels_fit_the_compact_and_retina_window() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     platform::set_platform(Box::new(TestPlatform {
         window: window.clone(),
@@ -962,19 +967,36 @@ fn vps_tunnel_hint_and_route_labels_fit_the_compact_and_retina_window() {
     let font = theme.get_ui_font();
     theme.on_label_font(move |_| font.clone());
     ui.set_vps(true);
-    ui.set_hosts(model(vec![ServerRow {
-        name: "Fixture".into(),
+    let host = ServerRow {
+        name: "Long fixture server name".into(),
         metrics: true,
         route: "SIN".into(),
         age: "12s".into(),
         public_address: "fixture".into(),
         ping: probes::latency(350),
-        public_ping: LinkReading {
-            status: LinkState::Tunnel,
-            ms: 0,
-        },
         ..Default::default()
-    }]));
+    };
+    ui.set_hosts(model(vec![
+        ServerRow {
+            public_ping: LinkReading {
+                timing: LinkTiming::Proxy,
+                ..probes::latency(68)
+            },
+            ..host.clone()
+        },
+        ServerRow {
+            public_ping: LinkReading {
+                timing: LinkTiming::Tunnel,
+                status: LinkState::NoResponse,
+                ms: 0,
+            },
+            ..host.clone()
+        },
+        ServerRow {
+            public_ping: probes::latency(1250),
+            ..host
+        },
+    ]));
     ui.show().unwrap();
     for scale in [0.85, 1., 1.7, 2.] {
         ui.window().dispatch_event(WindowEvent::ScaleFactorChanged {
@@ -997,9 +1019,25 @@ fn vps_tunnel_hint_and_route_labels_fit_the_compact_and_retina_window() {
                 assert!(ink(84., 180., 43., 57., 165), "host name at {scale}x");
                 assert!(ink(84., 180., 59., 73., 85), "route at {scale}x");
             } else {
-                assert!(ink(36., 150., 105., 124., 85), "path and age at {scale}x");
-                assert!(ink(200., 250., 86., 104., 190), "TUN at {scale}x");
-                assert!(ink(16., 285., 175., 198., 85), "hint at {scale}x");
+                let dot = |y: f32| image[px(y) * w + px(252.)];
+                for top in [85., 176., 267.] {
+                    assert!(ink(36., 136., top + 19., top + 39., 85), "path at {scale}x");
+                    assert!(ink(260., 303., top + 19., top + 39., 85), "age at {scale}x");
+                    assert!(ink(141., 189., top, top + 20., 95), "label at {scale}x");
+                    assert!(ink(191., 245., top, top + 20., 175), "reading at {scale}x");
+                    assert!(
+                        ink(191., 245., top + 19., top + 39., 175),
+                        "agent at {scale}x"
+                    );
+                    assert!(
+                        dot(top + 29.).r > dot(top + 29.).b,
+                        "slow agent at {scale}x"
+                    );
+                }
+                assert!(dot(95.).g > dot(95.).r, "quick response at {scale}x");
+                assert!(dot(186.).r > dot(186.).b, "no response at {scale}x");
+                assert!(dot(277.).r > dot(277.).b, "slow connection at {scale}x");
+                assert!(ink(16., 285., 357., 381., 85), "hint at {scale}x");
             }
         }
     }

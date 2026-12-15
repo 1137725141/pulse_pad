@@ -553,15 +553,16 @@ poll_interval_secs = 1
 
                 def both_readings(public_up):
                     image = capture(win)
-                    def has_ink(top, up):
-                        for y in range(top, top + 18):
-                            for x in range(191, 251):
-                                p = image(x, y)
-                                r, g = (p >> 16) & 255, (p >> 8) & 255
-                                if (g - r if up else r - g) > 65:
-                                    return True
-                        return False
-                    return has_ink(86, public_up) and has_ink(105, True)
+                    def has_reading(center, up):
+                        # Check both the separate status dot and the adjacent text.
+                        p = image(252, center)
+                        r, g = (p >> 16) & 255, (p >> 8) & 255
+                        if (g - r if up else r - g) <= 65:
+                            return False
+                        return any((image(x, y) >> 16 & 255) > 155
+                                   for y in range(center - 8, center + 9)
+                                   for x in range(191, 245))
+                    return has_reading(95, public_up) and has_reading(114, True)
                 wait_for(lambda: both_readings(True), "both VPS TCP readings should be visible")
             wait_for(lambda: both_readings(False), "public disconnect must not mark the agent offline")
             click(282, 93)

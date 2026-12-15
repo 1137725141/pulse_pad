@@ -1,9 +1,10 @@
 //! Opt-in health checks. A slow resolver can occupy at most one worker per item.
-use crate::{model, App, HealthRow, LinkReading, LinkState};
+use crate::{model, App, HealthRow, LinkReading, LinkState, LinkTiming};
 use slint::{ComponentHandle, Model};
 use std::{
     io,
     net::{IpAddr, TcpStream, ToSocketAddrs},
+    os::fd::AsRawFd,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -20,73 +21,139 @@ fn interval() -> u64 {
 }
 const TIMEOUT: Duration = Duration::from_millis(1500);
 
+// Only TCP connections and actual first-byte events have a duration.
+// A connected tunnel with no reply must never expose its local handshake.
 #[derive(Debug, Copy, Clone)]
-pub(crate) struct Handshake {
-    pub ms: u64,
+pub(crate) struct Sample {
     pub peer: Option<IpAddr>,
-    pub source: Option<IpAddr>,
-    pub tunnel: bool,
+    source: Option<IpAddr>,
+    pub timing: LinkTiming,
+    ms: Option<u64>,
 }
 
-fn tunnel_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["utun", "tun", "tap", "wg", "tailscale", "mihomo", "clash"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
-}
-
-fn tunnel_source(source: IpAddr) -> bool {
-    let source = source.to_canonical();
-    if source.is_loopback() {
-        return false;
+impl Sample {
+    pub fn tcp(ms: u64, peer: Option<IpAddr>) -> Self {
+        Self {
+            peer,
+            source: None,
+            timing: LinkTiming::Tcp,
+            ms: Some(ms),
+        }
     }
-    let mut tunnel = false;
-    crate::collectors::summary::for_each_address(|name, addr| {
-        if source != addr.to_canonical() {
-            return;
-        }
-        tunnel |= tunnel_name(name);
-        // A Linux TUN device can have an arbitrary name.
-        #[cfg(target_os = "linux")]
-        if !tunnel {
-            tunnel = std::path::Path::new("/sys/class/net")
-                .join(name)
-                .join("tun_flags")
-                .is_file();
-        }
-    });
-    tunnel
+
+    fn reading(self) -> LinkReading {
+        let mut reading = self.ms.map_or_else(
+            || LinkReading {
+                status: LinkState::NoResponse,
+                ..Default::default()
+            },
+            latency,
+        );
+        reading.timing = self.timing;
+        reading
+    }
 }
 
-pub(crate) fn connect(
+fn interface_timing(name: &str) -> LinkTiming {
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("mihomo") || lower.starts_with("clash") {
+        return LinkTiming::Proxy;
+    }
+    if ["utun", "tun", "tap", "wg", "tailscale"]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+    {
+        return LinkTiming::Tunnel;
+    }
+    // A Linux TUN device can have an arbitrary name.
+    #[cfg(target_os = "linux")]
+    if std::path::Path::new("/sys/class/net")
+        .join(name)
+        .join("tun_flags")
+        .is_file()
+    {
+        return LinkTiming::Tunnel;
+    }
+    LinkTiming::Tcp
+}
+
+fn source_timing(source: IpAddr) -> LinkTiming {
+    let mut timing = LinkTiming::Tcp;
+    if !source.is_loopback() {
+        crate::collectors::summary::for_each_address(|name, addr| {
+            if source == addr.to_canonical() && timing != LinkTiming::Proxy {
+                let candidate = interface_timing(name);
+                if candidate != LinkTiming::Tcp {
+                    timing = candidate;
+                }
+            }
+        });
+    }
+    timing
+}
+
+// A TUN stack can finish connect() locally. Wait on the very same socket
+// for the configured service to speak first. Never send or inspect payload.
+// EOF and errors also wake poll, so require actual queued bytes.
+fn first_byte(stream: &TcpStream, dial: Instant, deadline: Instant) -> Option<u64> {
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let timeout = left.as_nanos().div_ceil(1_000_000) as i32;
+        // One valid pollfd, owned by the caller throughout the wait.
+        let result = unsafe { libc::poll(&mut fd, 1, timeout) };
+        if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        let arrived = Instant::now();
+        if result <= 0 || arrived > deadline {
+            return None;
+        }
+        // FIONREAD writes a single int. The byte itself stays in the kernel.
+        let mut count: libc::c_int = 0;
+        if unsafe { libc::ioctl(fd.fd, libc::FIONREAD, &mut count) } != 0 || count <= 0 {
+            return None;
+        }
+        return Some(arrived.duration_since(dial).as_millis() as u64);
+    }
+}
+
+// DNS and waiting share the budget. Start timing only the selected endpoint.
+fn connect(
     address: &str,
     start: Instant,
     budget: Duration,
-    inspect_path: bool,
-) -> io::Result<Handshake> {
+    classify: impl FnOnce(IpAddr, IpAddr) -> LinkTiming,
+) -> io::Result<Sample> {
+    let deadline = start + budget.min(TIMEOUT);
     let mut last = io::ErrorKind::NotFound;
     for endpoint in address.to_socket_addrs()?.take(4) {
-        let remaining = budget.saturating_sub(start.elapsed());
-        if remaining.is_zero() {
+        let dial = Instant::now();
+        let Some(remaining) = deadline
+            .checked_duration_since(dial)
+            .filter(|d| !d.is_zero())
+        else {
             return Err(io::ErrorKind::TimedOut.into());
-        }
-        let handshake = Instant::now();
+        };
         match TcpStream::connect_timeout(&endpoint, remaining) {
             Ok(stream) => {
-                let ms = handshake.elapsed().as_millis() as u64;
-                // Use the source selected by the OS for this very connection.
-                // No second probe, forced interface or latency-based guessing.
-                let source = if inspect_path {
-                    stream.local_addr().ok().map(|a| a.ip().to_canonical())
-                } else {
-                    None
+                let elapsed = dial.elapsed();
+                let peer = endpoint.ip().to_canonical();
+                let source = stream.local_addr()?.ip().to_canonical();
+                let timing = classify(source, peer);
+                let ms = match timing {
+                    LinkTiming::Tcp => Some(elapsed.as_millis() as u64),
+                    _ => first_byte(&stream, dial, deadline),
                 };
-                drop(stream);
-                return Ok(Handshake {
+                return Ok(Sample {
                     ms,
-                    peer: Some(endpoint.ip().to_canonical()),
-                    source,
-                    tunnel: source.is_some_and(tunnel_source),
+                    peer: Some(peer),
+                    source: Some(source),
+                    timing,
                 });
             }
             Err(e) => last = e.kind(),
@@ -95,25 +162,33 @@ pub(crate) fn connect(
     Err(last.into())
 }
 
-// One window per VPS link. Only completed handshakes enter the window, never
-// refreshes of the same UI row. Restart on a different peer or a missed poll.
+pub(crate) fn service(address: &str, private: impl FnOnce(IpAddr) -> bool) -> io::Result<Sample> {
+    connect(address, Instant::now(), TIMEOUT, |source, peer| {
+        // A standalone card may deliberately time an internal service over a VPN.
+        if private(peer) {
+            LinkTiming::Tcp
+        } else {
+            source_timing(source)
+        }
+    })
+}
+
+// Never mix service response times with TCP handshakes, even if both
+// connections use the same pair of addresses.
 #[derive(Default)]
 pub(crate) struct Median {
     samples: [u64; 3],
     len: usize,
-    endpoints: (Option<IpAddr>, Option<IpAddr>),
+    endpoints: (Option<IpAddr>, Option<IpAddr>, LinkTiming),
     last: Option<Instant>,
 }
 impl Median {
-    pub fn push(&mut self, sample: Handshake, now: Instant, interval: Duration) -> LinkReading {
-        if sample.tunnel {
+    pub fn push(&mut self, sample: Sample, now: Instant, interval: Duration) -> LinkReading {
+        let Some(ms) = sample.ms else {
             *self = Self::default();
-            return LinkReading {
-                status: LinkState::Tunnel,
-                ms: 0,
-            };
-        }
-        let endpoints = (sample.source, sample.peer);
+            return sample.reading();
+        };
+        let endpoints = (sample.source, sample.peer, sample.timing);
         if endpoints != self.endpoints
             || self.last.is_some_and(|last| {
                 now.duration_since(last) > interval.saturating_mul(2).saturating_add(TIMEOUT)
@@ -124,22 +199,26 @@ impl Median {
         self.endpoints = endpoints;
         self.last = Some(now);
         self.samples.rotate_right(1);
-        self.samples[0] = sample.ms;
+        self.samples[0] = ms;
         self.len = (self.len + 1).min(self.samples.len());
         let mut sorted = self.samples;
         sorted[..self.len].sort_unstable();
-        latency(if self.len == 2 {
+        let median = if self.len == 2 {
             sorted[0].midpoint(sorted[1])
         } else {
             sorted[self.len / 2]
-        })
+        };
+        LinkReading {
+            timing: sample.timing,
+            ..latency(median)
+        }
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Check {
     last: Option<Instant>,
-    receiver: Option<mpsc::Receiver<io::Result<Handshake>>>,
+    receiver: Option<mpsc::Receiver<io::Result<Sample>>>,
     result: LinkReading,
     interval: Duration,
     median: Option<Median>,
@@ -152,13 +231,13 @@ impl Check {
         }
     }
 
-    fn complete(&mut self, result: io::Result<Handshake>) {
+    fn complete(&mut self, result: io::Result<Sample>) {
         self.result = match result {
             Ok(sample) => match &mut self.median {
                 Some(history) => {
                     history.push(sample, crate::collectors::summary::now(), self.interval)
                 }
-                None => latency(sample.ms),
+                None => sample.reading(),
             },
             Err(e) => {
                 if let Some(history) = &mut self.median {
@@ -168,7 +247,10 @@ impl Check {
                     io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => LinkState::Timeout,
                     _ => LinkState::Offline,
                 };
-                LinkReading { status, ms: 0 }
+                LinkReading {
+                    status,
+                    ..Default::default()
+                }
             }
         };
     }
@@ -209,7 +291,13 @@ impl Check {
         let worker = std::thread::Builder::new()
             .name("pulse-health".into())
             .spawn(move || {
-                let result = connect(&address, at, TIMEOUT, inspect_path);
+                let result = connect(&address, at, TIMEOUT, |source, _| {
+                    if inspect_path {
+                        source_timing(source)
+                    } else {
+                        LinkTiming::Tcp
+                    }
+                });
                 if tx.send(result).is_ok() {
                     let _ = weak.upgrade_in_event_loop(|w| w.invoke_worker_ready());
                 }
@@ -234,6 +322,7 @@ pub(crate) fn latency(ms: u64) -> LinkReading {
             LinkState::Connected
         },
         ms: ms as i32,
+        timing: LinkTiming::Tcp,
     }
 }
 
@@ -279,42 +368,122 @@ impl Checks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use std::{
+        io::{Read, Write},
+        net::{Ipv4Addr, TcpListener},
+    };
 
-    fn sample(ms: u64) -> Handshake {
-        Handshake {
-            ms,
-            peer: Some(Ipv4Addr::LOCALHOST.into()),
-            source: None,
-            tunnel: false,
-        }
+    fn sample(ms: u64) -> Sample {
+        Sample::tcp(ms, Some(Ipv4Addr::LOCALHOST.into()))
     }
 
     #[test]
     fn public_probe_distinguishes_a_tunnel_from_a_fast_handshake() {
-        for name in ["utun3", "tun0", "Mihomo", "clash0", "tailscale0", "wg1"] {
-            assert!(tunnel_name(name));
+        for name in ["Mihomo", "clash0", "CLASH"] {
+            assert_eq!(interface_timing(name), LinkTiming::Proxy);
+        }
+        for name in ["utun3", "tun0", "tailscale0", "wg1"] {
+            assert_eq!(interface_timing(name), LinkTiming::Tunnel);
         }
         for name in ["en0", "eth0", "wlp3s0", "lo"] {
-            assert!(!tunnel_name(name));
+            assert_eq!(interface_timing(name), LinkTiming::Tcp);
         }
         let mut check = Check::public();
         check.complete(Ok(sample(0)));
         assert_eq!(check.reading(), latency(0));
-        for ms in [0, 21] {
-            let via_tun = Handshake {
-                tunnel: true,
-                ..sample(ms)
-            };
-            check.complete(Ok(via_tun));
-            assert_eq!(check.reading().status, LinkState::Tunnel);
-            // The monitor's ordinary network health checks retain their raw timing.
-            let mut monitor = Check::default();
-            monitor.complete(Ok(via_tun));
-            assert_eq!(monitor.reading(), latency(ms));
+        for timing in [LinkTiming::Proxy, LinkTiming::Tunnel] {
+            check.complete(Ok(Sample {
+                timing,
+                ms: None,
+                ..sample(0)
+            }));
+            assert_eq!(check.reading().status, LinkState::NoResponse);
+            assert_eq!(check.reading().timing, timing);
         }
         check.complete(Ok(sample(47)));
         assert_eq!(check.reading(), latency(47));
+    }
+
+    #[test]
+    fn proxy_timing_includes_delayed_response_without_sending_or_reconnecting() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let worker = std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            client.write_all(&[1]).unwrap();
+            // Closing a socket with unread data can yield a reset on Unix.
+            match client.read(&mut [0]) {
+                Ok(0) => {}
+                Err(err) if err.kind() == io::ErrorKind::ConnectionReset => {}
+                result => panic!("unexpected client data or stalled connection: {result:?}"),
+            }
+            listener.set_nonblocking(true).unwrap();
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+        });
+        let result = connect(&address, Instant::now(), TIMEOUT, |_, _| LinkTiming::Proxy);
+        worker.join().unwrap();
+        let mut check = Check::public();
+        check.complete(result);
+        let row = check.reading();
+        assert_eq!(row.timing, LinkTiming::Proxy);
+        assert!((50..=1500).contains(&row.ms), "{row:?}");
+    }
+
+    #[test]
+    fn first_byte_requires_data_and_keeps_the_original_deadline() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let pair = || {
+            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let peer = listener.accept().unwrap().0;
+            (client, peer)
+        };
+        let (mut client, mut peer) = pair();
+        let start = Instant::now();
+        assert_eq!(
+            first_byte(&client, start, start + Duration::from_millis(30)),
+            None
+        );
+        assert!(start.elapsed() < Duration::from_secs(1));
+        peer.write_all(&[7]).unwrap();
+        drop(peer);
+        assert_eq!(first_byte(&client, start, start), None);
+        assert!(first_byte(&client, start, Instant::now() + TIMEOUT).is_some());
+        let mut byte = [0];
+        client.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [7], "the measurement must not consume the byte");
+        let (client, peer) = pair();
+        drop(peer);
+        assert_eq!(first_byte(&client, start, Instant::now() + TIMEOUT), None);
+    }
+
+    #[test]
+    fn response_window_resets_when_timing_changes_or_no_data_arrives() {
+        let mut check = Check::public();
+        let mut push = |timing, ms| {
+            check.complete(Ok(Sample {
+                timing,
+                ms,
+                ..sample(0)
+            }));
+            check.reading()
+        };
+        assert_eq!(push(LinkTiming::Tcp, Some(2)), latency(2));
+        for (ms, expected) in [(62, 62), (410, 236), (70, 70)] {
+            let response = push(LinkTiming::Proxy, Some(ms));
+            assert_eq!(response.timing, LinkTiming::Proxy);
+            assert_eq!(response.ms, expected);
+        }
+        assert_eq!(push(LinkTiming::Proxy, None).status, LinkState::NoResponse);
+        assert_eq!(push(LinkTiming::Proxy, Some(389)).status, LinkState::Slow);
+        assert_eq!(push(LinkTiming::Tunnel, Some(101)).ms, 101);
+        assert_eq!(push(LinkTiming::Tcp, Some(9)), latency(9));
     }
 
     #[test]
@@ -332,13 +501,22 @@ mod tests {
         ] {
             assert_eq!(push(n, sample(ms)), latency(expected));
         }
-        let other = Handshake {
+        let other = Sample {
             peer: Some(Ipv4Addr::new(192, 0, 2, 4).into()),
             ..sample(12)
         };
         assert_eq!(push(25, other), latency(12));
-        assert_eq!(push(65, Handshake { ms: 56, ..other }), latency(56));
-        let new_link = Handshake {
+        assert_eq!(
+            push(
+                65,
+                Sample {
+                    ms: Some(56),
+                    ..other
+                }
+            ),
+            latency(56)
+        );
+        let new_link = Sample {
             source: Some(Ipv4Addr::new(192, 0, 2, 5).into()),
             ..other
         };
@@ -372,17 +550,18 @@ mod tests {
     fn loopback_latency_deadline_and_closed_listener() {
         let l = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         let a = l.local_addr().unwrap().to_string();
-        let observed = connect(&a, Instant::now(), TIMEOUT, true).unwrap();
-        assert!(observed.ms < 1500 && !observed.tunnel);
+        let observed = connect(&a, Instant::now(), TIMEOUT, |s, _| source_timing(s)).unwrap();
+        assert!(observed.ms.unwrap() < 1500);
+        assert_eq!(observed.timing, LinkTiming::Tcp);
         assert!(observed.peer.unwrap().is_loopback());
         assert!(observed.source.unwrap().is_loopback());
         assert_eq!(
-            connect(&a, Instant::now(), Duration::ZERO, true)
+            connect(&a, Instant::now(), Duration::ZERO, |s, _| source_timing(s))
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::TimedOut
         );
         drop(l);
-        assert!(connect(&a, Instant::now(), TIMEOUT, true).is_err());
+        assert!(connect(&a, Instant::now(), TIMEOUT, |s, _| source_timing(s)).is_err());
     }
 }
