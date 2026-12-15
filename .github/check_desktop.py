@@ -739,6 +739,65 @@ poll_interval_secs = 1
               "disconnect, recovery and traffic persistence passed.")
 
 
+def verify_compact_host_menu(binary, temp):
+    """Check the action target when two cards open their menu at the same position."""
+    import select
+    import socket
+    from contextlib import ExitStack
+    config = temp / "host-menu"
+    config.mkdir()
+    settings = config / "config.toml"
+    env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), XDG_CONFIG_HOME=str(temp),
+               WINIT_X11_SCALE_FACTOR="2")
+    env.pop("WAYLAND_DISPLAY", None)
+    with ExitStack() as stack:
+        fixture = "auto_check_updates = false\nui_scale_percent = 85\n"
+        services = []
+        for name in ("First", "Second", "Third"):
+            service = stack.enter_context(socket.socket())
+            service.bind(("127.0.0.1", 0))
+            service.listen()
+            service.settimeout(5)
+            services.append(service)
+            fixture += (f'[[remote_hosts]]\nname = "{name}"\n'
+                        f'url = "127.0.0.1:{service.getsockname()[1]}"\n'
+                        'poll_interval_secs = 60\npaused = true\n')
+        settings.write_text(fixture)
+        app = stack.enter_context(process([binary], env=env))
+        win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid",
+                     app.pid, "--name", "^PulsePad$").splitlines()[0]
+
+        output("xdotool", "windowactivate", "--sync", win)
+
+        def click(x, y):
+            output("xdotool", "mousemove", "--window", win, round(x * 1.7), round(y * 1.7), "click", 1)
+
+        def paused():
+            return ["paused = true" in item for item in settings.read_text().split("[[remote_hosts]]")[1:]]
+
+        wait_for(lambda: "544x527" in output("xdotool", "getwindowgeometry", win),
+                 "compact monitor did not settle before opening VPS")
+        click(125, 18)
+        wait_for(lambda: "544x677" in output("xdotool", "getwindowgeometry", win),
+                 "compact three-host overview did not keep its logical size")
+        click(282, 275)
+        click(200, 95)  # Dismiss over the first card's resume button.
+        assert paused() == [True] * 3, "menu dismissal passed through to a host"
+        for index in (2, 1):
+            click(200, 95 + 91 * index)
+            with services[index].accept()[0] as connection:
+                connection.settimeout(5)
+                assert connection.recv(1) == b""
+            assert paused() == [i != index for i in range(3)]
+            assert not select.select(services, [], [], 0)[0], "a paused host was contacted"
+            click(282, 93 + 91 * index)
+            click(219, 337)
+            wait_for(lambda: paused() == [True] * 3, "pause targeted a different host")
+        click(297, 19)
+        assert app.wait(timeout=5) == 0
+        print("2x compact VPS menus paused and resumed the right loopback hosts.")
+
+
 def verify_retina(binary, temp):
     config = temp / "retina"
     config.mkdir()
@@ -798,5 +857,6 @@ if __name__ == "__main__":
                 wait_for(lambda: compositor_ready(compositor), "X11 compositor never took the selection")
                 verify_history(binary, temp)
                 verify_agent(binary, temp)
+                verify_compact_host_menu(binary, temp)
                 verify_retina(binary, temp)
                 verify(binary, temp)
