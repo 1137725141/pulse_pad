@@ -877,6 +877,7 @@ fn vps_editor_manages_three_hosts_and_preserves_the_local_monitor() {
             format!("127.0.0.1:{port}").into(),
             false,
             "".into(),
+            "".into(),
             remove,
         )
     };
@@ -916,6 +917,7 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
             "127.0.0.1:1".into(),
             true,
             key.into(),
+            "".into(),
             false
         ),
         ""
@@ -945,4 +947,132 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert!(d.ui.get_grouped());
     d.click(36., 18.);
     assert!(d.ui.get_memory_line().starts_with("Swap "));
+}
+
+#[test]
+fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
+    use std::io::Read;
+    use std::net::{Ipv4Addr, TcpListener};
+
+    let d = Desktop::new();
+    let listen = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let agent = listen();
+    let address = agent.local_addr().unwrap().to_string();
+    let key = format!("fixture-{}", std::process::id());
+    let worker_key = key.clone();
+    let worker = std::thread::spawn(move || {
+        let mut service = crate::agent::Service::new(&worker_key);
+        drop(agent.accept().unwrap()); // the private link handshake
+        service.handle(agent.accept().unwrap().0).unwrap();
+    });
+    let save = |index, input: &str, public: &str| {
+        assert_eq!(
+            d.ui.invoke_configure_host(
+                index,
+                "test".into(),
+                address.as_str().into(),
+                true,
+                input.into(),
+                public.into(),
+                false,
+            ),
+            ""
+        );
+    };
+    let wait = |ready: fn(&ServerRow) -> bool| {
+        let limit = Instant::now() + Duration::from_secs(5);
+        loop {
+            d.session.deliver_hosts(&d.ui);
+            let row = d.ui.get_hosts().row_data(0).unwrap();
+            if ready(&row) {
+                return row;
+            }
+            assert!(Instant::now() < limit, "timed out waiting for both links");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let verify_tcp_only = |listener: &TcpListener| {
+        listener.set_nonblocking(true).unwrap();
+        let (mut client, _) = listener.accept().unwrap();
+        client.set_nonblocking(false).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    };
+    let public = listen();
+    let service = public.local_addr().unwrap().to_string();
+    d.ui.invoke_open_vps();
+    save(0, &key, &service);
+    let online = wait(|r| r.public_ping.status == LinkState::Connected && r.memory >= 0.);
+    assert_eq!(online.ping.status, LinkState::Connected);
+    assert!(online.problem.is_empty());
+    worker.join().unwrap();
+    verify_tcp_only(&public);
+
+    // Replace only the comparison address. Keep the last good agent readings
+    // and the credential, even when the new public service refuses connections.
+    let closed = listen().local_addr().unwrap().to_string();
+    save(1, "", &closed);
+    let private_only = wait(|r| r.public_ping.status == LinkState::Offline);
+    assert_eq!(private_only.memory, online.memory);
+    assert_eq!(private_only.level, online.level);
+    assert!(private_only.problem.is_empty());
+    assert!(d.config().remote_hosts[0].inline_key.as_deref() == Some(&key));
+
+    // With the agent gone, its link goes offline independently of the public one.
+    save(1, "", &service);
+    d.session.poll_hosts(&d.ui, true, false);
+    let public_only =
+        wait(|r| r.public_ping.status == LinkState::Connected && !r.problem.is_empty());
+    assert_eq!(public_only.level, -1);
+    assert_eq!(public_only.memory, online.memory);
+    verify_tcp_only(&public);
+    save(1, "", "");
+    assert!(d
+        .ui
+        .get_hosts()
+        .row_data(0)
+        .unwrap()
+        .public_address
+        .is_empty());
+    assert!(d.config().remote_hosts[0].public_address.is_none());
+}
+
+#[test]
+fn vps_upgrade_prefills_only_the_public_field_and_requires_a_private_target() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "demo".into(),
+            "127.0.0.1:1".into(),
+            false,
+            "".into(),
+            "".into(),
+            false,
+        ),
+        ""
+    );
+    d.click(121., 109.);
+    assert!(d.ui.get_vps_setup());
+    d.click(135., 226.);
+    d.key(format!("fixture-{}", std::process::id()));
+    d.click(285., 55.);
+    assert!(d.ui.get_vps_setup());
+    assert!(d.config().remote_hosts[0].inline_key.is_none());
+
+    d.click(135., 180.);
+    d.key("127.0.0.1:2");
+    d.click(285., 55.);
+    assert!(!d.ui.get_vps_setup());
+    let cfg = d.config();
+    let saved = &cfg.remote_hosts[0];
+    assert!(saved.url.ends_with(":2") && saved.inline_key.is_some());
+    assert_eq!(saved.public_address.as_deref(), Some("127.0.0.1:1"));
 }

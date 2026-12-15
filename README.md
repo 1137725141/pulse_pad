@@ -177,14 +177,35 @@ address = "<service_host>:443"
 打开 **VPS → + 添加**。名称可选，最多同时监测三台，保存后立即连接。点「编辑」修改，移除需再次确认。
 
 - **仅延迟**　填写自己服务器上已开放的 `主机名:端口`，如 `<host>:443`。TCP Ping 显示该端口的 TCP 建连时间，排除 DNS 查询时间。无需安装采集端。防火墙或端口关闭也会导致无法连接。
-- **资源监控**　先在自己的 VPS 上运行 PulsePad 只读采集端，然后在应用中填写地址和令牌。概览显示 CPU、内存和根分区的已用百分比。点进主机，再点 CPU 或 Memory 看单进程 Top 10，也可切到按应用查看。点击 Storage 查看 Top 5 目录。远端不能结束进程。
+- **资源监控**　先在自己的 VPS 上运行 PulsePad 只读采集端，然后在应用中填写采集地址和令牌。概览显示 CPU、内存和根分区的已用百分比。点进主机，再点 CPU 或 Memory 看单进程 Top 10，也可切到按应用查看。点击 Storage 查看 Top 5 目录。远端不能结束进程。
 
-### 首次接入 Ubuntu x86_64
+### 在同一张卡片比较两条线路
 
-1. 将电脑和 VPS 接入同一 Tailscale 私网，限制只有自己的设备能访问服务端口。打开 **VPS → 接入指南 → 复制安装与启动命令**。
-2. 在 VPS 的私有终端粘贴执行，按提示输入这台 VPS 的 Tailscale IPv4。命令使用 `curl` 下载官方 Linux 发行版，校验 SHA-256 后安装为 `~/.local/bin/pulse-pad-agent`，使用 `openssl` 首次生成随机令牌。终端会显示地址和令牌，请勿分享或截图。保持这个终端打开，Ctrl+C 可停止。长期运行可按下文配置用户服务。
-3. 在应用中选择 **+ 添加 → 资源监控**，粘贴地址和令牌，点「保存」。已有仅延迟卡片也可直接点击升级接入。裸主机名默认端口为 19190。使用 HTTP 时只走可信加密私网，公网访问需配置可信 HTTPS 入口。
-4. 应用内填写的令牌保存在本机权限为 `0600` 的 `config.toml` 中，未加密。编辑原地址时留空保留原令牌，更换地址须重新输入。切回仅延迟会移除令牌配置。若要将令牌与配置分开存放，可用下文的 `token_file`。
+已有资源卡点 **编辑 → 公网**，填写这台 VPS 上已有的公开服务，例如 `<public_host>:443`，保存即可。**采集** 保留原 Tailscale 地址，令牌留空沿用。公网留空时仍显示一条延迟。请勿为此开放新端口或公开采集端口 19190。
+
+| 卡片读数 | 实际测量 |
+| --- | --- |
+| 公网 | 仅连接指定服务的 TCP 端口，握手后立即断开，不发送 HTTP 请求或令牌。只在 VPS 概览可见时探测。 |
+| 内网 | 连接采集地址的 TCP 建连时间。摘要、排行榜和令牌始终只发往采集地址，内网断开时不会转向公网。 |
+
+两行都排除 DNS 解析和数据处理时间，达到 300 ms 时显示琥珀色。每条线路独立更新。公网异常不影响资源卡的在线状态，内网断开时保留最后一次资源读数并显示离线时长。公网明显更快时，可在电脑上执行 `tailscale ping <peer>` 确认当前路径。仅凭延迟差不能确定是否走了中继。域名若指向 CDN，公网读数对应 CDN 入口。
+
+### 一次安装到 Ubuntu x86_64
+
+1. 将电脑和 VPS 加入同一 Tailscale 私网，限制只有自己的设备能访问采集端口。在应用中打开 **VPS → 接入指南 → 复制常驻安装命令**。
+2. 在 VPS 的私人 SSH 终端中，用准备长期运行采集端的账号粘贴整段命令并回车。命令自动读取本机 Tailscale IPv4，只绑定该私网地址。首次安装显示下载进度，校验 GitHub Release 的 SHA-256，安装到 `~/.local/bin/pulse-pad-agent`，并用 `openssl` 生成权限为 `0600` 的随机令牌。成功后可退出 SSH。
+3. 在 **+ 添加 → 资源监控** 填入终端显示的采集地址和令牌。公网地址选填。已有「仅延迟」卡片可点击升级，原服务地址只供公网测速，采集地址须另填。裸主机名默认使用端口 19190。**勿分享令牌或终端截图**。
+4. 应用内填写的令牌保存在本机权限为 `0600` 的 `config.toml` 中，未加密。更换采集地址须重新输入令牌。切回仅延迟会移除客户端的令牌配置。也可用下文的 `token_file` 单独存放。
+
+安装命令使用 systemd。普通账号启用用户服务及该账号的 `linger`，使用户服务能在开机时启动、退出登录后继续运行。若系统要求授权，仅为启用 linger 请求 sudo。root 登录时使用系统服务。两种服务均在异常退出后等 10 秒再试，安装时确认自启、运行状态和私网监听。
+
+| VPS 上的操作 | 普通账号 | root |
+| --- | --- | --- |
+| 查看状态 | `systemctl --user status pulse-pad-agent` | `systemctl status pulse-pad-agent` |
+| 查看日志 | `journalctl --user -u pulse-pad-agent -n 30` | `journalctl -u pulse-pad-agent -n 30` |
+| 停止并取消自启 | `systemctl --user disable --now pulse-pad-agent` | `systemctl disable --now pulse-pad-agent` |
+
+**已有安装**　系统服务已经在线时无需重装。旧版前台运行的用户请先在原终端按 Ctrl+C，再用原账号执行常驻安装命令。重复执行会复用已有程序和令牌，不会升级二进制。若提示端口被占用或同名服务配置不同，先检查已有服务。需要重新查看令牌时，仅在私人终端执行 `cat ~/.config/pulse_pad/agent.token`。停用服务后，关闭账号的 linger 会影响该账号下的其他用户服务，请按需处理。
 
 ## 无头采集与多主机
 
@@ -198,7 +219,7 @@ chmod +x ./pulse_pad-linux-x86_64
 
 也可由服务管理器提供环境变量 `PULSE_PAD_AGENT_TOKEN`。文件优先，凭据缺失或为空时拒绝启动。服务直接提供 HTTP，**只在回环或可信加密隧道内使用，不要暴露到公网**。不要把凭据放进 URL、启动参数、日志或仓库。运行时无需图形会话，服务不启动托盘、剪贴板或自动更新。
 
-### 可选的 systemd 用户服务
+### 手动配置 systemd 用户服务
 
 将二进制放到 `~/.local/bin/pulse-pad-agent`，保留上面生成的凭据。将以下内容放入 `~/.config/systemd/user/pulse-pad-agent.service`。根据部署环境修改监听地址。
 
@@ -218,7 +239,7 @@ UMask=0077
 WantedBy=default.target
 ```
 
-退出前台实例后执行 `systemctl --user daemon-reload && systemctl --user enable --now pulse-pad-agent.service`。无登录会话时需确保用户服务管理器仍在运行。
+仅在未使用应用内安装命令时操作。退出前台实例后执行 `loginctl enable-linger "$(id -un)" && systemctl --user daemon-reload && systemctl --user enable --now pulse-pad-agent.service`。
 
 ### 可选的手动配置
 
@@ -228,6 +249,7 @@ WantedBy=default.target
 [[remote_hosts]]
 name = "开发机"
 url = "http://<tailscale_address>:19190"
+public_address = "<public_host>:443" # 可选，留空或删除此行即可关闭公网对照
 token_file = "<absolute_path_to_private_file>"
 poll_interval_secs = 5
 ```

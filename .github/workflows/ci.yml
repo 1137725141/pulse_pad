@@ -26,6 +26,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
+      - name: Check the VPS installer with offline service fixtures
+        if: runner.os == 'Linux'
+        run: python3 .github/check_vps_setup.py
       - name: Prepare Apple Silicon packaging
         if: runner.os == 'macOS'
         run: |

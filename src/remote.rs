@@ -8,7 +8,7 @@ use crate::{
         Detail,
     },
     monitor::{self, Monitor},
-    update_row, App, ServerRow, Session,
+    probes, update_row, App, LinkReading, LinkState, ServerRow, Session,
 };
 use configure::endpoint;
 pub(super) use configure::LIMIT;
@@ -25,6 +25,8 @@ use std::{
 pub struct HostConfig {
     pub name: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_address: Option<String>,
     #[serde(rename = "token")]
     pub inline_key: Option<String>,
     pub token_file: Option<PathBuf>,
@@ -171,11 +173,26 @@ pub struct Host {
     severity: i32,
     usage: Option<[f32; 3]>,
     ping: Option<u64>,
+    public: Option<(String, probes::Check)>,
     problem: &'static str,
     pending: Option<mpsc::Receiver<Reply>>,
     refresh: bool,
 }
 impl Host {
+    fn public_probe(cfg: &HostConfig) -> Option<(String, probes::Check)> {
+        cfg.public_endpoint()
+            .ok()
+            .flatten()
+            .map(|address| (address, probes::Check::default()))
+    }
+
+    pub(super) fn new(cfg: &HostConfig) -> Self {
+        Self {
+            public: Self::public_probe(cfg),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn pause(&mut self) {
         self.last_attempt = None;
         if let Some(m) = &mut self.monitor {
@@ -191,30 +208,47 @@ impl Host {
                 format!("{}m", s / 60)
             }
         };
-        let (level, text) = if let Some(failed) = self.failed {
-            if self.ping.is_some() {
-                // A reachable port and a failed API request are different states.
-                (
-                    1,
-                    self.last_seen
-                        .map_or_else(String::new, |at| format!("{} 前", age(at))),
-                )
-            } else {
-                (
-                    -1,
-                    format!("离线 {}", age(self.last_seen.unwrap_or(failed))),
-                )
-            }
-        } else if let Some(at) = self.last_seen {
-            (self.severity, format!("{} 前", age(at)))
+        // A reachable port and a failed API request are different states.
+        let level = if self.failed.is_some() && self.ping.is_some() {
+            1
+        } else if self.failed.is_some() || self.last_seen.is_none() {
+            -1
         } else {
-            (-1, "…".into())
+            self.severity
         };
+        let age = self
+            .last_seen
+            .or(self.failed.filter(|_| self.ping.is_none()))
+            .map(age)
+            .unwrap_or_default();
         let [cpu, memory, disk] = self.usage.unwrap_or([-1.; 3]);
         let ping = match self.ping {
-            Some(0) => "<1 ms".into(),
-            Some(ms) => format!("{ms} ms"),
-            None => "--".into(),
+            Some(ms) => probes::latency(ms),
+            None if self.failed.is_some() => LinkReading {
+                status: LinkState::Offline,
+                ms: 0,
+            },
+            None => LinkReading::default(),
+        };
+        let public_ping = match &self.public {
+            Some((_, check)) => check.reading(),
+            None if !cfg.public_input().is_empty() => LinkReading {
+                status: LinkState::Invalid,
+                ms: 0,
+            },
+            None => LinkReading::default(),
+        };
+        // When upgrading a TCP-only card, offer its existing service only in
+        // the optional comparison field. The agent address starts empty.
+        let public_address = if cfg.metrics() {
+            cfg.public_input().into()
+        } else {
+            endpoint(&cfg.url)
+                .ok()
+                .map(|(_, address)| address)
+                .filter(|address| !address.ends_with(":19190"))
+                .unwrap_or_default()
+                .into()
         };
         ServerRow {
             name: cfg.name.as_str().into(),
@@ -223,9 +257,11 @@ impl Host {
             cpu,
             memory,
             disk,
-            ping: ping.into(),
+            ping,
+            public_address,
+            public_ping,
             problem: self.problem.into(),
-            text: text.into(),
+            age: age.into(),
             level,
         }
     }
@@ -326,7 +362,8 @@ impl Session {
         let cfg = self.cfg.borrow();
         let t = now();
         let mut hosts = self.hosts.borrow_mut();
-        // At most one in-flight request per server, including DNS resolution.
+        // One in-flight request per link, including DNS resolution. A slow or
+        // failed public service never delays the agent or changes its status.
         for (i, (host, conf)) in hosts.iter_mut().zip(&cfg.remote_hosts).enumerate() {
             let active = i + 1 == selected;
             if (active || selected == 0) && force {
@@ -337,6 +374,12 @@ impl Session {
                 .poll_interval_secs
                 .clamp(1, 3600)
                 .max(if active || selected == 0 { 1 } else { 30 });
+            if selected == 0 && !ui.get_vps_setup() {
+                if let Some((address, check)) = &mut host.public {
+                    check.collect();
+                    check.start(ui, address, Duration::from_secs(delay));
+                }
+            }
             if host.pending.is_some() {
                 // System name resolution can outlive the TCP timeout. Give
                 // feedback without queuing more work behind a stalled lookup.
@@ -376,6 +419,9 @@ impl Session {
         let mut retry = false;
         let mut changed = false;
         for (i, h) in self.hosts.borrow_mut().iter_mut().enumerate() {
+            if let Some((_, check)) = &mut h.public {
+                check.collect();
+            }
             let Some(rx) = &h.pending else {
                 continue;
             };
@@ -476,6 +522,7 @@ mod tests {
         let mut cfg = HostConfig {
             name: "loopback".into(),
             url: format!("http://{endpoint}"),
+            public_address: None,
             token_file: None,
             inline_key: Some(format!("{key}-other")),
             poll_interval_secs: 5,
@@ -508,6 +555,7 @@ mod tests {
         let mut cfg = HostConfig {
             name: "fixture".into(),
             url: format!("http://{endpoint}"),
+            public_address: None,
             token_file: None,
             inline_key: None,
             poll_interval_secs: 5,
@@ -554,13 +602,14 @@ mod tests {
         };
         h.record(t, Some(&sample));
         assert_eq!(
-            h.row(&cfg.remote_hosts[0], t + Duration::from_secs(2)).text,
-            "2s 前"
+            h.row(&cfg.remote_hosts[0], t + Duration::from_secs(2)).age,
+            "2s"
         );
         h.record(t + Duration::from_secs(10), None);
         let row = h.row(&cfg.remote_hosts[0], t + Duration::from_secs(180));
         assert_eq!(row.level, -1);
-        assert_eq!(row.text, "离线 3m");
+        assert_eq!(row.age, "3m");
+        assert_eq!(row.ping.status, LinkState::Offline);
         sample.alerts.low_disk = true;
         h.record(t, Some(&sample));
         assert_eq!(h.row(&cfg.remote_hosts[0], t).level, 2);
