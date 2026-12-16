@@ -117,6 +117,14 @@ fn glass_geometry(ui: &App, percent: i32, alpha: f64) {
         let backing = window.backingScaleFactor();
         let bounds = view.bounds().size;
         assert!(window.hasShadow() && layer.masksToBounds() && !layer.isOpaque());
+        // Check the presented child, too. A correctly resized but empty or
+        // stale backing layer would otherwise still pass the window tests.
+        let children = unsafe { layer.sublayers() }.expect("software content layer");
+        assert!(children.to_vec().iter().any(|child| {
+            child.frame() == layer.bounds()
+                && child.contentsScale() == layer.contentsScale()
+                && unsafe { child.contents() }.is_some()
+        }), "software layer did not follow the AppKit view");
         assert!(unsafe { !window.isOpaque() && window.backgroundColor().alphaComponent() < 1e-6 });
         assert!((unsafe { window.alphaValue() } - alpha).abs() < 1e-5);
         assert!((layer.cornerRadius() * backing - 14. * f64::from(scale)).abs() < 0.01);
@@ -249,13 +257,16 @@ pub(super) fn start(ui: &App) -> Measurement {
         } else {
             ui.get_detail_labels().row_count()
         };
-        let stats = window.get_or_insert_with(|| Window {
-            start: Instant::now(),
-            cpu_start: cpu_seconds(),
-            footprint: Bytes::new(footprint),
-            rss: Bytes::new(rss),
-            samples: 0,
-            min_rows: rows,
+        let stats = window.get_or_insert_with(|| {
+            softbuffer::metrics::take(); // Exclude resize and warmup from frame counts.
+            Window {
+                start: Instant::now(),
+                cpu_start: cpu_seconds(),
+                footprint: Bytes::new(footprint),
+                rss: Bytes::new(rss),
+                samples: 0,
+                min_rows: rows,
+            }
         });
         stats.footprint.observe(footprint);
         stats.rss.observe(rss);
@@ -280,11 +291,18 @@ pub(super) fn start(ui: &App) -> Measurement {
         if drawer == "memory" {
             assert!(ui.get_memory_line().starts_with("Swap "), "missing swap summary");
         }
-        let ok = lifetime_peak < FOOTPRINT_LIMIT && sized && (view == "live" || stats.min_rows > 0) && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
+        let frames = softbuffer::metrics::take();
+        // A stalled surface cannot pass as an efficient renderer. Count actual
+        // Slint damage bounds separately from the full CGImage presented to CA.
+        let painting = frames.presented > 0 && frames.reused > frames.copies;
+        let ok = painting && lifetime_peak < FOOTPRINT_LIMIT && sized
+            && (view == "live" || stats.min_rows > 0)
+            && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
         println!("{view} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} lifetime_peak={lifetime_peak} CPU={cpu:.2}% passed={ok}",
             stats.samples, stats.min_rows, stats.footprint, stats.rss);
+        println!("AppKit frames {frames:?}");
         if std::env::var_os("GITHUB_ACTIONS").is_some() {
-            println!("::notice title=PulsePad resources::{view} grouped={grouped} scale={scale} cpu_percent={cpu:.2} phys_footprint[{}] warmup_peak={warmup_peak} lifetime_peak={lifetime_peak} min_rows={} passed={ok}", stats.footprint, stats.min_rows);
+            println!("::notice title=PulsePad resources::{view} grouped={grouped} scale={scale} cpu_percent={cpu:.2} phys_footprint[{}] warmup_peak={warmup_peak} lifetime_peak={lifetime_peak} min_rows={} frames={frames:?} passed={ok}", stats.footprint, stats.min_rows);
         }
         count.set(count.get() + usize::from(ok));
         case += 1;

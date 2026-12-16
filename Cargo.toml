@@ -28,6 +28,13 @@ objc2-foundation = { version = "0.2.2", features = ["NSString", "NSUserNotificat
 objc2-app-kit = { version = "0.2.2", features = ["NSResponder", "NSView", "NSWindow", "NSColor", "objc2-quartz-core"] }
 objc2-quartz-core = { version = "0.2.2", features = ["CALayer", "CATransaction"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+softbuffer = { path = "crates/softbuffer", features = ["metrics"] }
+
+# Slint 1.12 takes its redraw policy from softbuffer's buffer age.
+[patch.crates-io]
+softbuffer = { path = "crates/softbuffer" }
+
 [build-dependencies]
 slint-build = "=1.12.1"
 

@@ -1,0 +1,26 @@
+[package]
+name = "softbuffer"
+version = "0.4.6"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+metrics = []
+wayland = ["upstream/wayland"]
+wayland-dlopen = ["upstream/wayland-dlopen"]
+x11 = ["upstream/x11"]
+x11-dlopen = ["upstream/x11-dlopen"]
+
+# A crates.io patch can't re-import itself. Pin the original v0.4.6 commit
+# for the unchanged X11 and Wayland implementations.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+upstream = { package = "softbuffer", git = "https://github.com/rust-windowing/softbuffer", rev = "ad3bd6d2f930391e5840752a0f4514874821d5ea", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+raw-window-handle = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "objc2-quartz-core"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "libc", "CGColorSpace", "CGDataProvider", "CGImage"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "CALayer", "CATransaction"] }

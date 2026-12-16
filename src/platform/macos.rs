@@ -96,7 +96,9 @@ pub fn set_content_limits(native: &Window, pixels: slint::PhysicalSize) {
 pub fn window_opacity(native: &Window, alpha: f64) {
     with_view(native, |view| {
         if let Some(window) = view.window() {
-            unsafe { window.setAlphaValue(alpha) };
+            if unsafe { window.alphaValue() } != alpha {
+                unsafe { window.setAlphaValue(alpha) };
+            }
         }
     });
 }

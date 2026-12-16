@@ -22,6 +22,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 ## 3. 技术与性能红线
 
 - 使用 Rust + Slint。Slint 必须保留 `default-features = false`，窗口后端只选 `backend-winit`，渲染器只选 `renderer-software`。保留现有标准库、兼容性与 Winit 访问特性。禁止引入 OpenGL、Vulkan、Skia、FemtoVG 等硬件渲染路径。
+- `crates/softbuffer/` 适配 Slint 1.12 的软件画布。Linux 转用固定提交的上游 0.4.6。macOS 在物理尺寸不变时保留上一帧，首帧和尺寸变化必须全绘，禁止改写 Quartz 正在读取的像素。修改画布时对比标准与紧凑档 1x / 2x 的局部重绘和全绘像素，核对 Mac 基准的实际提交、缓冲复用和复制次数。
 - Release 内存上限为 50,000,000 字节，目标 15–25 MB。Linux 的 `VmRSS`、macOS 进程的 `ri_phys_footprint` 均须严格低于上限。macOS 同时记录 `ri_resident_size`，用于分析共享驻留页等因素。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
 - 平台适配通过 `#[cfg(target_os = "...")]` 在编译期选择，平台依赖放入对应的 Cargo target 表。公共 UI、采样调度与历史缓冲复用同一实现。Linux 系统指标直接读取 `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。macOS 直接使用 Mach、sysctl、libproc、getifaddrs 和 statvfs，采集禁止调用 `vm_stat`、`netstat` 等命令。Apple Silicon 温度保持缺省。
 - 不加 GPU 监控、重型数据库或 `tokio` 等重型异步运行时。配置用 `toml`，备忘用 `serde_json`。沿用 `src/config.rs` 的原子写入，在目标文件同目录写临时文件、同步后 `rename`。
