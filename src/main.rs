@@ -129,6 +129,9 @@ impl Session {
         let (update_tx, update_rx) = std::sync::mpsc::channel();
         let mut sampler = collectors::summary::Sampler::default();
         sampler.track(Some(dir.join("traffic.json")));
+        if let Some(tracker) = &mut sampler.traffic {
+            tracker.start_desktop();
+        }
         Ok(Rc::new(Self {
             sampler: RefCell::new(sampler),
             selected: Cell::new(0),
@@ -261,13 +264,76 @@ impl Session {
             }
         }
         if ui.get_drawer_key().as_str() == "network" {
-            let rows = monitor.network_rows();
+            let remote = self.selected.get() != 0;
+            let rows = monitor.network_rows(remote);
+            if !remote {
+                self.render_traffic(ui, monitor, ui.get_app_traffic().period);
+            }
             ui.set_detail_status(if rows.is_empty() {
                 "无可见接口".into()
             } else {
                 "".into()
             });
             self.update_rows(rows);
+        }
+    }
+
+    fn render_traffic(&self, ui: &App, monitor: &Monitor, period: TrafficPeriod) {
+        use collectors::traffic::amount;
+        let sampler = self.sampler.borrow();
+        let Some(tracker) = &sampler.traffic else {
+            ui.set_app_traffic(Default::default());
+            return;
+        };
+        let current = ui.get_app_traffic();
+        // An unrecognized NIC can still have attributable application
+        // traffic. Keep both lookups available without claiming a zero total.
+        let total = |n: Option<u64>| n.map(amount).unwrap_or_else(|| "—".into()).into();
+        let totals = monitor.latest.traffic;
+        let mut info = AppTraffic {
+            period,
+            saved: tracker.persistent(),
+            today_up: total(totals.map(|t| t.today.up)),
+            today_down: total(totals.map(|t| t.today.down)),
+            month_up: total(totals.map(|t| t.month.up)),
+            month_down: total(totals.map(|t| t.month.down)),
+            ..Default::default()
+        };
+        if period != TrafficPeriod::Closed {
+            let ranks = tracker.rankings(period == TrafficPeriod::Month);
+            let rows = |entries: Vec<(String, u64)>, old: &ModelRc<DetailRow>| {
+                let next: Vec<_> = entries
+                    .into_iter()
+                    .map(|(name, bytes)| DetailRow {
+                        label: name.into(),
+                        value: if bytes < 1000 {
+                            format!("{bytes} B")
+                        } else {
+                            amount(bytes)
+                        }
+                        .into(),
+                    })
+                    .collect();
+                // Preserve Slint delegates for unchanged rankings, even if
+                // the opposite direction or the interface counters changed.
+                if old.iter().eq(next.iter().cloned()) {
+                    old.clone()
+                } else {
+                    model(next)
+                }
+            };
+            info.uploads = rows(ranks.up, &current.uploads);
+            info.downloads = rows(ranks.down, &current.downloads);
+            info.caption = ranks.caption.into();
+        }
+        if info != current {
+            ui.set_app_traffic(info);
+        }
+    }
+
+    fn allow_socket_lookup(&self, visible: bool) {
+        if let Some(tracker) = &self.sampler.borrow().traffic {
+            tracker.expand_apps(visible);
         }
     }
 
@@ -323,6 +389,8 @@ impl Session {
     }
 
     fn reset_drawer(&self, ui: &App) {
+        self.allow_socket_lookup(false);
+        ui.set_app_traffic(Default::default());
         self.reset_confirmation(ui);
         self.identities.borrow_mut().clear();
         ui.set_detail_pids(model(Vec::new()));
@@ -337,6 +405,7 @@ impl Session {
     }
 
     fn pause_view(&self, ui: &App) {
+        self.allow_socket_lookup(false);
         if !self.view_paused.replace(true) {
             self.cancel(ui);
             if let Some(i) = self.selected.get().checked_sub(1) {
@@ -488,6 +557,7 @@ impl Session {
         }
         let local = dashboard && !ui.get_vps();
         let network = local && ui.get_drawer_key() == "network";
+        self.allow_socket_lookup(network && ui.get_app_traffic().period != TrafficPeriod::Closed);
         let sampled = self.sample_local(ui, cause, now, hidden, network);
         self.poll_hosts(ui, resumed, false);
         if hidden {
@@ -1085,6 +1155,22 @@ impl Session {
         });
         bind!(on_activate, |s, w, key| {
             s.toggle_drawer(&w, key.as_str());
+        });
+        bind!(on_traffic_period, |s, w, period| {
+            if s.selected.get() == 0
+                && !s.view_paused.get()
+                && !w.get_vps()
+                && w.get_drawer_key() == "network"
+                && !w.get_app_traffic().today_up.is_empty()
+            {
+                let next = if w.get_app_traffic().period == period {
+                    TrafficPeriod::Closed
+                } else {
+                    period
+                };
+                s.allow_socket_lookup(next != TrafficPeriod::Closed);
+                s.render_traffic(&w, &s.monitor.borrow(), next);
+            }
         });
         bind!(on_refresh, |s, w| {
             if w.get_drawer_key().as_str() == "storage" && !s.busy.get() {

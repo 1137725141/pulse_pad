@@ -406,6 +406,71 @@ fn note_back_and_window_close_flush_last_keystroke() {
 }
 
 #[test]
+fn local_network_period_rows_switch_independent_top_fives_and_collapse() {
+    let d = Desktop::new();
+    // Use a real on-disk ledger but keep the rankings deterministic even
+    // on a machine with no physical network interface.
+    let path = d.dir.join("traffic.json");
+    let mut sampler = d.session.sampler.borrow_mut();
+    sampler.traffic.take();
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut entries = serde_json::Map::new();
+    for i in 1..=7 {
+        entries.insert(
+            format!("Editor {i}"),
+            serde_json::json!({
+                "today": { "up": i*1000, "down": (8-i)*2000 },
+                "month": { "up": (8-i)*1000000, "down": i*2000000 },
+            }),
+        );
+    }
+    data["apps"] = serde_json::json!({"started": memo::now()/1000, "by_name": entries});
+    config::atomic_write(&path, &serde_json::to_vec(&data).unwrap()).unwrap();
+    sampler.track(Some(path));
+    drop(sampler);
+    d.session.monitor.borrow_mut().latest.traffic = None;
+    d.click(120., 270.);
+    d.draw();
+    let closed = d.ui.get_frame_height();
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
+    assert_eq!(d.ui.get_app_traffic().today_up, "—");
+    d.click(40., 334.);
+    d.draw();
+    let daily = d.ui.get_app_traffic();
+    assert_eq!(daily.period, TrafficPeriod::Today);
+    assert_eq!(d.ui.get_frame_height(), 626.);
+    assert_eq!(
+        (daily.uploads.row_count(), daily.downloads.row_count()),
+        (5, 5)
+    );
+    assert_eq!(daily.uploads.row_data(0).unwrap().label, "Editor 7");
+    assert_eq!(daily.uploads.row_data(0).unwrap().value, "7 KB");
+    assert_eq!(daily.downloads.row_data(0).unwrap().label, "Editor 1");
+    assert_eq!(daily.downloads.row_data(0).unwrap().value, "14 KB");
+    assert_eq!(d.ui.get_detail_pids().row_count(), 0);
+    d.session.render_cards(&d.ui);
+    assert!(d.ui.get_app_traffic() == daily);
+    d.click(284., 356.);
+    let monthly = d.ui.get_app_traffic();
+    assert_eq!(monthly.period, TrafficPeriod::Month);
+    assert_eq!(monthly.uploads.row_data(0).unwrap().label, "Editor 1");
+    assert_eq!(monthly.downloads.row_data(0).unwrap().label, "Editor 7");
+    assert_eq!(monthly.downloads.row_data(4).unwrap().value, "6.0 MB");
+    d.click(169., 356.);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
+    assert_eq!(d.ui.get_frame_height(), closed);
+    d.click(250., 334.);
+    d.click(120., 72.);
+    assert_eq!(d.ui.get_app_traffic().uploads.row_count(), 0);
+    assert_eq!(d.ui.get_drawer_key(), "cpu");
+    d.click(80., 18.);
+    d.click(35., 18.);
+    d.ui.invoke_activate("network".into());
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
+}
+
+#[test]
 fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
     let d = Desktop::new();
     let height = || d.ui.window().size().height;
@@ -945,6 +1010,11 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     d.click(121., 110.);
     assert_eq!(d.ui.get_active_host(), 1);
     assert_eq!(d.ui.get_frame_height(), 370.);
+    d.ui.invoke_activate("network".into());
+    d.ui.invoke_traffic_period(TrafficPeriod::Month);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
+    assert_eq!(d.ui.get_app_traffic().today_up, "");
+    d.ui.invoke_activate("network".into());
     assert!(!d.ui.get_grouped());
     d.ui.invoke_activate("memory".into());
     d.ui.invoke_host_action(1, "trend".into());

@@ -1,6 +1,9 @@
 //! Day/month totals use interface byte counters, never integrated rates or
 //! the UI's current interface. Keep names and checkpoints local to the machine.
-use super::network::Rate;
+use super::{
+    app_traffic::{Applications, Rankings, Worker},
+    network::Rate,
+};
 use crate::{config, memo};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -12,7 +15,12 @@ pub struct Bytes {
 }
 
 impl Bytes {
-    fn add_since(&mut self, change: Self, previous: u64, start: u64, now: u64) {
+    pub(super) fn add(&mut self, other: Self) {
+        self.up = self.up.saturating_add(other.up);
+        self.down = self.down.saturating_add(other.down);
+    }
+
+    pub(super) fn add_since(&mut self, change: Self, previous: u64, start: u64, now: u64) {
         // Interpolate only the sample straddling midnight. Local midnights
         // are computed by mktime, so DST days need not have 86400 seconds.
         let share = |n: u64| {
@@ -22,24 +30,27 @@ impl Bytes {
                 (n as u128 * now.saturating_sub(start) as u128 / (now - previous) as u128) as u64
             }
         };
-        self.up = self.up.saturating_add(share(change.up));
-        self.down = self.down.saturating_add(share(change.down));
+        self.add(Self {
+            up: share(change.up),
+            down: share(change.down),
+        });
     }
 
     pub fn label(self) -> String {
-        fn amount(n: u64) -> String {
-            let n = n as f64;
-            if n >= 1e12 {
-                format!("{:.1} TB", n / 1e12)
-            } else if n >= 1e9 {
-                format!("{:.1} GB", n / 1e9)
-            } else if n >= 1e6 {
-                format!("{:.1} MB", n / 1e6)
-            } else {
-                format!("{:.0} KB", n / 1e3)
-            }
-        }
         format!("↑ {}   ↓ {}", amount(self.up), amount(self.down))
+    }
+}
+
+pub fn amount(n: u64) -> String {
+    let n = n as f64;
+    if n >= 1e12 {
+        format!("{:.1} TB", n / 1e12)
+    } else if n >= 1e9 {
+        format!("{:.1} GB", n / 1e9)
+    } else if n >= 1e6 {
+        format!("{:.1} MB", n / 1e6)
+    } else {
+        format!("{:.0} KB", n / 1e3)
     }
 }
 
@@ -75,9 +86,11 @@ struct Ledger {
     today: Bytes,
     monthly: Bytes,
     last: BTreeMap<String, (u64, Bytes)>,
+    #[serde(default, skip_serializing_if = "Applications::empty")]
+    apps: Applications,
 }
 
-fn periods(timestamp: u64) -> Option<(u64, u64)> {
+pub(crate) fn periods(timestamp: u64) -> Option<(u64, u64)> {
     let mut local = memo::local_date(timestamp.checked_mul(1000)?)?;
     local.tm_hour = 0;
     local.tm_min = 0;
@@ -109,6 +122,9 @@ fn byte_delta(new: u64, old: u64, short_counter: bool) -> u64 {
 
 impl Ledger {
     fn observe(&mut self, now: u64, boot: u64, (day, month): (u64, u64), rates: &[Rate]) {
+        if self.day != day || self.month != month {
+            self.apps.rollover(self.month != month);
+        }
         if self.day != day {
             self.day = day;
             self.today = Bytes::default();
@@ -161,6 +177,7 @@ pub struct Tracker {
     persistent: bool,
     dirty: bool,
     cached_periods: Option<(u64, u64, u64)>,
+    desktop: Option<Worker>,
 }
 
 impl Tracker {
@@ -180,7 +197,32 @@ impl Tracker {
             persistent: false,
             dirty: false,
             cached_periods: None,
+            desktop: None,
         }
+    }
+
+    // Opt in from the desktop session only. Never add application data to
+    // Totals, which is also serialized into the headless service's summary.
+    pub fn start_desktop(&mut self) {
+        self.desktop.get_or_insert_with(Worker::start);
+    }
+
+    pub fn expand_apps(&self, visible: bool) {
+        if let Some(worker) = &self.desktop {
+            worker.expand(visible);
+        }
+    }
+
+    pub fn persistent(&self) -> bool {
+        self.persistent
+    }
+
+    pub fn rankings(&self, monthly: bool) -> Rankings {
+        self.ledger.apps.rankings(
+            monthly,
+            self.ledger.day,
+            self.desktop.as_ref().is_some_and(Worker::available),
+        )
     }
 
     pub fn update(&mut self, now: u64, links: &[Rate]) -> Option<Totals> {
@@ -194,6 +236,9 @@ impl Tracker {
         };
         let rollover = self.ledger.day != day;
         self.ledger.observe(now, self.boot, (day, month), links);
+        if let Some(worker) = &mut self.desktop {
+            worker.collect(&mut self.ledger.apps, now, day, month);
+        }
         self.dirty = true;
         if rollover || self.attempted.is_none_or(|at| now.abs_diff(at) >= 60) {
             self.save(now);
@@ -228,6 +273,17 @@ impl Tracker {
 
 impl Drop for Tracker {
     fn drop(&mut self) {
+        if let Some(worker) = &mut self.desktop {
+            worker.finish();
+            let ledger = &mut self.ledger;
+            worker.collect(
+                &mut ledger.apps,
+                memo::now() / 1000,
+                ledger.day,
+                ledger.month,
+            );
+            self.dirty = !ledger.apps.empty() || self.dirty;
+        }
         self.save(memo::now() / 1000);
     }
 }
@@ -290,6 +346,55 @@ mod tests {
         assert_eq!(next.today, Bytes { up: 25, down: 50 });
         assert_eq!(next.month, next.today);
     }
+    #[test]
+    fn legacy_ledger_accepts_desktop_rankings_and_keeps_them_private_on_restart() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("traffic.json");
+        let t = 1_800_000_000;
+        let (day, month) = periods(t).unwrap();
+        let mut checkpoint = serde_json::json!({
+            "boot": 1, "day": day, "month": month,
+            "today": {"up": 40, "down": 21},
+            "monthly": {"up": 81, "down": 120},
+            "last": {"eth0": [t, {"up": 100, "down": 200}]}
+        });
+        std::fs::write(&path, checkpoint.to_string()).unwrap();
+        let mut tracker = Tracker::open(Some(path.clone()));
+        tracker.boot = 1;
+        assert!(tracker.rankings(false).up.is_empty());
+        assert_eq!(
+            tracker
+                .update(t + 1, &[rate("eth0", 125)])
+                .unwrap()
+                .month
+                .up,
+            106
+        );
+        drop(tracker);
+        checkpoint = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(checkpoint.get("apps").is_none());
+        checkpoint["apps"] = serde_json::json!({
+            "started": t, "by_name": {"Files": {
+                "today": {"up": 15, "down": 17}, "month": {"up": 50, "down": 70}
+            }}
+        });
+        std::fs::write(&path, checkpoint.to_string()).unwrap();
+        let mut tracker = Tracker::open(Some(path.clone()));
+        tracker.boot = 1;
+        let totals = tracker.update(t + 2, &[rate("eth0", 128)]).unwrap();
+        assert_eq!(totals.today.up, 68);
+        assert!(!serde_json::to_string(&totals).unwrap().contains("Files"));
+        drop(tracker);
+        let reopened = Tracker::open(Some(path.clone()));
+        assert_eq!(reopened.rankings(false).up, [("Files".into(), 15)]);
+        assert_eq!(reopened.rankings(true).down, [("Files".into(), 70)]);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
+            0
+        );
+    }
+
     #[test]
     fn checkpoint_survives_restart_and_does_not_charge_unknown_previous_days() {
         let tmp = tempfile::tempdir().unwrap();

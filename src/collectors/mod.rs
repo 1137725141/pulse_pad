@@ -1,3 +1,4 @@
+pub mod app_traffic;
 #[cfg(any(test, target_os = "macos"))]
 mod darwin;
 pub mod memory;

@@ -380,7 +380,7 @@ impl Monitor {
         rows
     }
 
-    pub fn network_rows(&self) -> Vec<DetailRow> {
+    pub fn network_rows(&self, remote: bool) -> Vec<DetailRow> {
         let mut rows = Vec::new();
         for (label, addr) in [
             ("LAN", self.latest.addresses.lan_ip),
@@ -393,7 +393,9 @@ impl Monitor {
                 });
             }
         }
-        if let Some(totals) = self.latest.traffic {
+        // The local desktop renders the two periods as interactive controls.
+        // Leave the read-only remote rows exactly as they are.
+        if let Some(totals) = self.latest.traffic.filter(|_| remote) {
             for (label, bytes) in [("今日", totals.today), ("本月", totals.month)] {
                 rows.push(DetailRow {
                     label: if totals.persistent {

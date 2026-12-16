@@ -44,15 +44,33 @@ pub(super) fn isolate() -> io::Result<tempfile::TempDir> {
         dir.path().join("config.toml"),
         "auto_check_updates = false\nrefresh_seconds = 1\n",
     )?;
+    // Render two full application lists even on an idle, isolated runner.
+    let now = memo::now() / 1000;
+    let (day, month) = collectors::traffic::periods(now).unwrap();
+    let mut entries = serde_json::Map::new();
+    for i in 1..=6 {
+        let bytes = serde_json::json!({"up": i * 1_000_000, "down": (7 - i) * 2_000_000});
+        entries.insert(
+            format!("Test {i}"),
+            serde_json::json!({"today": bytes, "month": bytes}),
+        );
+    }
+    let zero = serde_json::json!({"up": 0, "down": 0});
+    let ledger = serde_json::json!({
+        "boot": 0, "day": day, "month": month, "today": zero, "monthly": zero, "last": {},
+        "apps": {"started": now, "by_name": entries},
+    });
+    std::fs::write(dir.path().join("traffic.json"), ledger.to_string())?;
     std::env::set_var("PULSE_PAD_CONFIG_DIR", dir.path());
     Ok(dir)
 }
 
-const CASES: [(&str, bool); 4] = [
+const CASES: [(&str, bool); 5] = [
     ("cpu", true),
     ("cpu", false),
     ("memory", true),
     ("memory", false),
+    ("network", true),
 ];
 const WARMUP: Duration = Duration::from_secs(10);
 const WINDOW: Duration = Duration::from_secs(61);
@@ -182,12 +200,18 @@ pub(super) fn start(ui: &App) -> Measurement {
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         let Some(&(drawer, grouped)) = CASES.get(case) else { return };
         let ui = ui.unwrap();
-        if ui.get_drawer_key() != drawer || ui.get_grouped() != grouped {
+        let traffic = drawer == "network";
+        if ui.get_drawer_key() != drawer || (!traffic && ui.get_grouped() != grouped) {
             println!("begin drawer={drawer} grouped={grouped}");
             checkpoint("before drawer change");
-            ui.invoke_grouping(grouped);
+            if !traffic {
+                ui.invoke_grouping(grouped);
+            }
             if ui.get_drawer_key() != drawer {
                 ui.invoke_activate(drawer.into());
+            }
+            if traffic {
+                ui.invoke_traffic_period(TrafficPeriod::Month);
             }
             checkpoint("drawer requested");
             since = Instant::now();
@@ -200,7 +224,15 @@ pub(super) fn start(ui: &App) -> Measurement {
             warmup_peak = warmup_peak.max(footprint);
             return;
         }
-        let rows = ui.get_detail_labels().row_count();
+        let rows = if traffic {
+            let info = ui.get_app_traffic();
+            assert_eq!(info.period, TrafficPeriod::Month);
+            assert_eq!((info.uploads.row_count(), info.downloads.row_count()), (5, 5));
+            assert_eq!(ui.get_frame_height(), 626.);
+            info.uploads.row_count() + info.downloads.row_count()
+        } else {
+            ui.get_detail_labels().row_count()
+        };
         let stats = window.get_or_insert_with(|| Window {
             start: Instant::now(),
             cpu_start: cpu_seconds(),
@@ -219,13 +251,16 @@ pub(super) fn start(ui: &App) -> Measurement {
         }
         let seconds = elapsed.as_secs_f64();
         let cpu = 100. * (cpu_seconds() - stats.cpu_start) / seconds;
-        let graph_width = ui.get_charts().row_data(if drawer == "cpu" { 0 } else { 1 })
+        let chart = match drawer { "cpu" => 0, "memory" => 1, "network" => 3, _ => unreachable!() };
+        let graph_width = ui.get_charts().row_data(chart)
             .map_or(0, |image| image.size().width);
         let scale = ui.window().scale_factor();
         let pixel_width = ui.window().size().width;
         let sized = pixel_width == (320. * scale).round() as u32
             && graph_width == (renderer::WIDTH * renderer::raster_scale(scale)) as u32;
-        assert!(ui.get_peak_label().starts_with("60s ↑ "), "missing history peak");
+        if !traffic {
+            assert!(ui.get_peak_label().starts_with("60s ↑ "), "missing history peak");
+        }
         if drawer == "memory" {
             assert!(ui.get_memory_line().starts_with("Swap "), "missing swap summary");
         }

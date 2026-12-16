@@ -1,4 +1,5 @@
-import { Theme, SearchButton, HealthRow, Dot, CardSlot, CardData, CardValues, Action } from "../theme.slint";
+import { Theme, SearchButton, AppTraffic, TrafficPeriod, HealthRow, Dot, CardSlot, CardData, CardValues, Action } from "../theme.slint";
+import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 
 export component MetricCard inherits Rectangle {
@@ -6,10 +7,15 @@ export component MetricCard inherits Rectangle {
     in property <string> memory-line;
     in property <string> peak-label;
     in property <string> uptime;
+    in property <AppTraffic> app-traffic;
+    callback traffic-period(TrafficPeriod);
+    property <bool> show-periods: root.is-network && !root.remote && root.app-traffic.today-up != "";
+    property <bool> show-ranks: root.show-periods && root.app-traffic.period != TrafficPeriod.closed;
     in property <string> process-query;
     callback filter-process(string);
     in property <bool> remote;
-    property <length> summary-height: root.slot.key == "memory" ? 18px : 0px;
+    property <length> summary-height: root.slot.key == "memory" ? 18px :
+        root.show-periods ? Theme.traffic-height : 0px;
     property <bool> can-end: root.ranked && !root.grouped && !root.remote;
     in property <CardSlot> slot;
     in property <CardData> data;
@@ -168,8 +174,12 @@ export component MetricCard inherits Rectangle {
             x: 3px; y: 22px; height: 17px; width: parent.width - 6px; text: root.memory-line; overflow: elide;
             font-size: 11px; color: Theme.label; font-family: Theme.captions; vertical-alignment: center;
         }
-        if root.is-network: Rectangle {
-            x: 0px; y: 24px + max(1,root.detail-labels.length) * 18px; height: root.health.length * 18px; width: parent.width;
+        if root.show-periods: TrafficBreakdown {
+            x: 0px; y: 23px; width: parent.width; height: root.drawer-height - 32px;
+            info: root.app-traffic; select-period(p) => { root.traffic-period(p); }
+        }
+        if root.is-network && !root.show-ranks: Rectangle {
+            x: 0px; y: 24px + root.summary-height + max(1, root.detail-labels.length) * 18px; height: root.health.length * 18px; width: parent.width;
             for check[i] in root.health: Rectangle {
                 x: 0px; y: i * 18px; height: 18px; width: parent.width;
                 Dot { x: 3px; y: 6px; level: check.level; }
@@ -179,10 +189,10 @@ export component MetricCard inherits Rectangle {
                     horizontal-alignment: right; vertical-alignment: center; font-family: Theme.label-font(self.text); font-size: 11px; }
             }
         }
-        if root.detail-status != "": Text {
-            x: 4px; y: root.ranked ? 24px + root.summary-height : root.is-network ? 23px : 48px; text: root.detail-status; font-family: Theme.label-font(self.text); color: Theme.label; font-size: 12px;
+        if root.detail-status != "" && !root.show-ranks: Text {
+            x: 4px; y: root.ranked ? 24px + root.summary-height : root.is-network ? 23px + root.summary-height : 48px; text: root.detail-status; font-family: Theme.label-font(self.text); color: Theme.label; font-size: 12px;
         }
-        if root.detail-status == "": Rectangle {
+        if root.detail-status == "" && !root.show-ranks: Rectangle {
             x: 0px; y: 23px + root.summary-height; width: parent.width; height: root.detail-labels.length * root.row-pitch;
             for label[i] in root.detail-labels: Rectangle {
                 x: 0px; y: i * root.row-pitch; width: parent.width; height: root.row-pitch;

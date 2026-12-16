@@ -1,5 +1,6 @@
 """Run inside an isolated X11 display with JWM and xcompmgr installed."""
 import ctypes
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,20 @@ def verify(binary, temp):
     settings, notes = config / "config.toml", config / "memos.json"
     settings.write_text('auto_check_updates = false\n[network.aliases]\nlo = "本地回环"\n')
     notes.write_text(json.dumps({"tasks": [], "scratch": "桥梁温度\n"}, ensure_ascii=False))
+    # The local Top 5 is calendar data. Exercise real hit targets even on an
+    # idle display, without sending traffic to an external host.
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = int(today.timestamp())
+    month = int(today.replace(day=1).timestamp())
+    counters = {f"Test {i}": {
+        "today": {"up": i * 10**8, "down": (8 - i) * 10**8},
+        "month": {"up": (8 - i) * 10**10, "down": i * 10**10},
+    } for i in range(1, 8)}
+    zero = {"up": 0, "down": 0}
+    (config / "traffic.json").write_text(json.dumps({
+        "boot": 0, "day": start, "month": month, "today": zero, "monthly": zero, "last": {},
+        "apps": {"started": start, "by_name": counters},
+    }))
     env = dict(os.environ, XDG_CONFIG_HOME=str(temp), PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="1")
     env.pop("WAYLAND_DISPLAY", None)
     read_memo = lambda: json.loads(notes.read_text())
@@ -155,6 +170,19 @@ def verify(binary, temp):
         while time.monotonic() < until:
             sample()
             time.sleep(0.15)
+
+    def measure(drawer):
+        def cpu_ticks():
+            fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")", 1)[1].split()
+            return int(fields[11]) + int(fields[12])
+
+        output("xdotool", "mousemove", 795, 796)
+        observe(3)
+        start, ticks = time.monotonic(), cpu_ticks()
+        observe(60)
+        cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
+        print(f"{drawer}: {cpu:.2f}% of one core, peak VmRSS so far {peak_rss / 1e6:.2f} MB", flush=True)
+        assert cpu < 3.0, f"{drawer} exceeded its single-core budget"
 
     def setting(key, value):
         wait_for(lambda: f"{key} = {value}" in settings.read_text(), f"{key} did not persist")
@@ -310,9 +338,33 @@ def verify(binary, temp):
         for y in (72, 138, 204, 270):
             click(297, y - 17)
             if y == 270:
-                # Addresses and traffic counters are optional, rows are 18px.
-                wait_for(lambda: int(geometry()["HEIGHT"]) in (432, 450, 468),
+                # Two 22px local period targets, followed by optional addresses.
+                wait_for(lambda: int(geometry()["HEIGHT"]) in (444, 462, 480),
                          "network drawer clipped its totals")
+                overview = int(geometry()["HEIGHT"])
+                click(40, 334)
+                height(626)
+                def rankings():
+                    image = capture(win)
+                    for top in (393, 511):
+                        # Each title belongs above row one. A vertically
+                        # centered title overlaps row two even at full height.
+                        if contrast_on_white(image, (24, top - 20, 102, 17)) < 2:
+                            return None
+                        for left, width in ((40, 136), (216, 82)):
+                            if contrast_on_white(image, (left, top + 4 * 19, width, 18)) < 2.5:
+                                return None
+                    return tuple(image(x, y) for x in range(216, 298) for y in range(393, 411))
+                wait_for(rankings, "missing an upload or download heading or fifth row")
+                daily = rankings()
+                click(267, 356)
+                wait_for(lambda: rankings() not in (None, daily), "monthly traffic did not switch")
+                measure("Network application Top 5")
+                height(626)
+                assert rankings(), "ranking did not survive idle refreshes"
+                click(38, 356)
+                height(overview)
+                print("Local traffic: Today and Month both showed two application Top 5 lists.", flush=True)
             else:
                 height({72: 530, 138: 548}.get(y, 432))
             observe(2.3)
@@ -434,23 +486,13 @@ def verify(binary, temp):
         click(280, 94)
         key("ctrl+1")
         height(310)
-        def cpu_ticks():
-            fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")", 1)[1].split()
-            return int(fields[11]) + int(fields[12])
-
         for drawer, center in (("CPU", 72), ("Memory", 138)):
             click(145, center)
             height(530 if drawer == "CPU" else 548)
             for grouped in (True, False):
                 click(233 if grouped else 278, center + 40)
                 setting("group_processes_by_app", str(grouped).lower())
-                output("xdotool", "mousemove", 795, 796)
-                observe(3)
-                start, ticks = time.monotonic(), cpu_ticks()
-                observe(60)
-                cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
-                print(f"{drawer} grouped={grouped}: {cpu:.2f}% of one core, peak VmRSS so far {peak_rss / 1e6:.2f} MB", flush=True)
-                assert cpu < 3.0, f"{drawer} exceeded its single-core budget"
+                measure(f"{drawer} grouped={grouped}")
             click(145, center)
             height(310)
         key("ctrl+2")
@@ -575,6 +617,8 @@ def verify_agent(binary, temp):
                 summary = json.loads(response.read())
                 assert "traffic" in summary and summary["uptime_secs"] > 0
                 assert checkpoint.is_file()
+                assert "apps" not in json.loads(checkpoint.read_text())
+                assert not summary["traffic"] or set(summary["traffic"]) == {"today", "month", "persistent"}
                 assert checkpoint.stat().st_mode & 0o077 == 0
                 return response.status == 200 and summary["memory"]["total"] > 0
             except ConnectionRefusedError:

@@ -56,16 +56,22 @@ pub(crate) fn usage(pid: i32) -> Option<libc::rusage_info_v4> {
     (rc == 0).then(|| unsafe { usage.assume_init() })
 }
 
-fn names(pid: i32) -> (String, Rc<str>) {
-    let mut bytes = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+pub(in crate::collectors) fn executable(pid: i32, bytes: &mut [u8]) -> Option<&Path> {
     let n = unsafe { libc::proc_pidpath(pid, bytes.as_mut_ptr().cast(), bytes.len() as u32) };
     if n <= 0 {
+        return None;
+    }
+    let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    Some(Path::new(OsStr::from_bytes(&bytes[..len])))
+}
+
+fn names(pid: i32) -> (String, Rc<str>) {
+    let mut bytes = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let Some(path) = executable(pid, &mut bytes) else {
         let name = format!("PID {pid}");
         let group = Rc::from(name.as_str());
         return (name, group);
-    }
-    let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-    let path = Path::new(OsStr::from_bytes(&bytes[..len]));
+    };
     (
         process_name(&path.file_name().unwrap_or_default().to_string_lossy()),
         app_name(path).into(),

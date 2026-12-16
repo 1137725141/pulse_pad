@@ -181,7 +181,7 @@ pub struct Sampler {
     links: native::Network,
     disk: Option<Capacity>,
     last_disk: Option<Instant>,
-    traffic: Option<Tracker>,
+    pub(crate) traffic: Option<Tracker>,
     last: Option<Instant>,
 }
 impl Sampler {

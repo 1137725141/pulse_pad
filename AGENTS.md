@@ -49,6 +49,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 - 按刚过去的采样周期判断是否漏采，正常的 5 秒低频采样保持连线。休眠等真实中断后重建 CPU 和网络差分基线。中断前后有效读数相隔超过 4 秒时，1x 与 2x 均断开线段和填充，忽略旧孤点，只标记最新点。桌面回归需覆盖切页期间的真实回环流量和隐藏后恢复。
 - 本机网络抽屉用原生接口枚举地址。仅在展开可见时对至多四个配置项执行有超时的 TCP 检查。采集、探针、通知禁止派生外部命令。Mini Pill 内可选预设、输入 1–99 分钟、取消或复位，计时按钮与拖动热区隔离，空闲时不启动计时器。
 - 运行时间取系统启动时钟。按主机本地日历累计常用物理网卡字节，避开隧道双计，处理日月切换、重启和计数回退。桌面和无头进程分别定期原子保存 `traffic.json`、`agent-traffic.json`，损坏的文件不得覆盖。远端摘要只增加可选字段，须兼容旧采集端。
+- **本机应用流量**　仅本机 Network 抽屉的「今日」「本月」可切换应用上传、下载双榜，各取非零 Top 5。复用桌面采样时钟和本地日历，按连接标识去重并取字节增量，首次建立基线，不从整机总量反推应用。Linux 用 SOCK_DIAG 与桌面应用 cgroup，仅在本机流量榜可见时限时补查未归属的文件描述符。macOS 用 sysctl 和 libproc 定向解析连接所属应用。仅将应用名和汇总计数写入桌面私有账本，禁止持久化连接信息或向 VPS、无头接口暴露榜单。
 - `--agent` 必须优先于窗口、单例和桌面初始化。只允许经恒定时间鉴权的 GET 读取摘要和榜单。凭据缺失必须拒绝启动，禁止记录请求头、凭据或原始配置。部署示例见 README 的无头采集和 systemd 用户服务章节，默认仅绑定回环。所有示例使用占位符或回环。
 - 独立 VPS 页最多同时展示三台主机，沿用 `[[remote_hosts]]`，旧配置超过三台时保留多余项。本机监控与备忘不嵌入主机列表。资源卡可选 `public_address` 对照公网和内网。公网对照只在概览中连接用户指定的已有服务，状态独立于采集端。
 - 内网延迟直接计时摘要请求的 TCP 建连，排除 DNS、TLS 和服务处理时间。双线路和 HTTP 采集只允许回环或私网地址，连接前检查本次解析的全部候选地址。仅单线路兼容显式 HTTPS 网关。采集不走代理、不跟随重定向，资源和令牌严禁向公网探针回退。编辑公网端点保留原令牌，更换采集地址必须重新输入。
@@ -74,10 +75,10 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
    ```
 
 2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
-3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测四种 Top 10 视图的单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
+3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py`。该脚本实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
-推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用两个独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测四种抽屉。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。四组数据均须输出并通过。
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用两个独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测 CPU 和 Memory 的四种视图，以及本机 Network 的应用流量双榜。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。五组数据均须输出并通过。
 
 ## 6. Git 身份、推送 main、双端 CI 与发版权限
 
