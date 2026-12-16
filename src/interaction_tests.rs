@@ -453,6 +453,7 @@ fn local_network_period_rows_switch_independent_top_fives_and_collapse() {
     assert!(d.ui.get_app_traffic() == daily);
     d.ui.invoke_toggle_mask();
     let masked = d.ui.get_app_traffic();
+    assert!(masked.uploads == daily.uploads && masked.downloads == daily.downloads);
     assert_eq!(masked.uploads.row_data(0).unwrap().label, "App 01");
     assert!(masked.downloads.iter().all(|r| !r.label.contains("Editor")));
     d.ui.invoke_toggle_mask();
@@ -908,6 +909,31 @@ fn reused_drawer_frames_match_full_redraw_at_both_display_scales() {
         assert!(
             dirty.width > 0 && dirty.height < size.height,
             "{scale}x: {dirty:?}"
+        );
+        // Even with a process drawer open, the two Network rates change
+        // nearly every second. They must not invalidate the entire window.
+        d.session.values.set_row_data(
+            3,
+            CardValues {
+                primary: format!("↑ {scale} MB/s").into(),
+                secondary: "↓ 52 KB/s".into(),
+            },
+        );
+        let rates = paint(ReusedBuffer, &mut pixels);
+        assert!(
+            rates.width > 0 && rates.height <= (32. * scale).ceil() as u32,
+            "rates at {scale}x: {rates:?}"
+        );
+        let mut plot = slint::SharedPixelBuffer::new(80, 42);
+        plot.make_mut_slice()
+            .fill(slint::Rgb8Pixel::new(0, (scale * 100.) as u8, 150));
+        d.session
+            .charts
+            .set_row_data(3, slint::Image::from_rgb8(plot));
+        let graph = paint(ReusedBuffer, &mut pixels);
+        assert!(
+            graph.width > 0 && graph.height <= (44. * scale).ceil() as u32,
+            "chart at {scale}x: {graph:?}"
         );
         let mut reference = vec![slint::Rgb8Pixel::default(); pixels.len()];
         paint(NewBuffer, &mut reference);

@@ -1,6 +1,6 @@
 use crate::WinitWindowAccessor;
-use crate::{update_row, App, Refresh, Session};
-use slint::{ComponentHandle, Model, TimerMode};
+use crate::{update_rows_in_place, App, Refresh, Session};
+use slint::{ComponentHandle, TimerMode};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -146,13 +146,11 @@ impl Session {
         // Keep the action delegates and their hover state on unchanged rows.
         let ids = self.identities.borrow();
         let visible = self.selected.get() == 0 && !ui.get_grouped() && !ui.get_masked();
-        let len = if visible { ids.len() } else { 0 };
-        for (i, id) in ids[..len].iter().enumerate() {
-            update_row(&self.detail_pids, i, if id.allowed() { id.pid } else { 0 });
-        }
-        while self.detail_pids.row_count() > len {
-            self.detail_pids.remove(self.detail_pids.row_count() - 1);
-        }
+        let shown = if visible { ids.as_slice() } else { &[] };
+        update_rows_in_place(
+            &self.detail_pids,
+            shown.iter().map(|id| if id.allowed() { id.pid } else { 0 }),
+        );
     }
     pub(super) fn terminate(self: &Rc<Self>, ui: &App, row: i32) {
         if self.selected.get() != 0

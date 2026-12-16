@@ -13,21 +13,21 @@ export component WeekList inherits Rectangle {
             x: 5px; height: parent.height; text: day.label; color: i == 0 ? Theme.text : Theme.label;
             font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
         }
-        for value[j] in [day.up,day.down]: Text {
+        for upload[j] in [true, false]: Text {
             x: parent.width - 190px + j * 94px; width: 90px; height: parent.height;
-            text: value; horizontal-alignment: right; vertical-alignment: center;
-            font-family: Theme.numbers; color: j == 0 ? Theme.upload : Theme.download; font-size: 11px;
+            text: upload ? day.up : day.down; horizontal-alignment: right; vertical-alignment: center;
+            font-family: Theme.numbers; color: upload ? Theme.upload : Theme.download; font-size: 11px;
         }
     }
     Text {
         x: 4px; y: 0px; height: 23px; text: root.week.coverage == 7 ? "七日合计" : "已记录 " + root.week.coverage + " 天";
         font-size: 11px; font-family: Theme.label-font(self.text); color: Theme.text; vertical-alignment: center;
     }
-    for value[i] in [root.week.up,root.week.down]: Text {
+    for upload[i] in [true, false]: Text {
         x: parent.width - 190px + i * 94px; y: 0px; width: 90px; height: 23px;
-        text: (i == 0 ? "↑ " : "↓ ") + (root.week.coverage == 0 ? "—" : value);
+        text: (upload ? "↑ " : "↓ ") + (root.week.coverage == 0 ? "—" : upload ? root.week.up : root.week.down);
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
-        font-family: Theme.numbers; color: i == 0 ? Theme.upload : Theme.download; font-size: 11px;
+        font-family: Theme.numbers; color: upload ? Theme.upload : Theme.download; font-size: 11px;
     }
 }
 
@@ -69,9 +69,9 @@ component LiveList inherits Rectangle {
             x: 4px; width: parent.width - 166px; height: parent.height; text: row.label; color: Theme.text;
             font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center; overflow: elide;
         }
-        for value[j] in [row.up,row.down]: Text {
+        for is-up[j] in [true, false]: Text {
             x: parent.width - 159px + j * 79px; width: 76px; height: parent.height;
-            text: value; font-size: 11px; font-family: Theme.numbers; color: j == 0 ? Theme.upload : Theme.download;
+            text: is-up ? row.up : row.down; font-size: 11px; font-family: Theme.numbers; color: is-up ? Theme.upload : Theme.download;
             horizontal-alignment: right; vertical-alignment: center; overflow: elide;
         }
         hit := TouchArea {
@@ -83,8 +83,9 @@ component LiveList inherits Rectangle {
         if root.selected == row.label && row.today != "": Rectangle {
             x: 0px; y: 111px - i * 22px; width: parent.width; height: 36px;
             border-radius: 5px; background: #232b37;
-            for item[k] in [row.today, row.month]: Text {
-                x: 5px; y: k * 18px; width: parent.width - 10px; height: 18px; text: (k == 0 ? "今日    " : "本月    ") + item;
+            for today[k] in [true, false]: Text {
+                x: 5px; y: k * 18px; width: parent.width - 10px; height: 18px;
+                text: today ? "今日    " + row.today : "本月    " + row.month;
                 color: Theme.label; font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
             }
         }

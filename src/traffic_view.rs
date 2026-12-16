@@ -4,7 +4,7 @@ use crate::{
     model, App, AppTraffic, DayRow, DetailRow, Monitor, Session, SpeedRow, TrafficPeriod,
     WeekUsage,
 };
-use slint::{Model, ModelRc};
+use slint::{Model, ModelRc, VecModel};
 
 impl TrafficPeriod {
     pub(super) fn applications(self) -> bool {
@@ -17,11 +17,28 @@ impl TrafficPeriod {
 }
 
 fn reuse<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, next: Vec<T>) -> ModelRc<T> {
-    if old.iter().eq(next.iter().cloned()) {
-        old.clone()
-    } else {
-        model(next)
+    // Changing any one counter must not discard the entire set of delegates.
+    // The initial empty model has no VecModel until the first row appears.
+    if let Some(rows) = old.as_any().downcast_ref::<VecModel<T>>() {
+        crate::update_rows_in_place(rows, next.into_iter());
+        return old.clone();
     }
+    if next.is_empty() && old.row_count() == 0 {
+        return old.clone();
+    }
+    model(next)
+}
+
+#[test]
+fn changing_rankings_reuse_their_model_and_drop_stale_rows() {
+    let initial = reuse(&ModelRc::default(), vec![12, 8, 3]);
+    let changed = reuse(&initial, vec![21, 12, 8, 1]);
+    assert!(changed == initial);
+    assert!(initial.iter().eq([21, 12, 8, 1]));
+    let shorter = reuse(&changed, vec![5]);
+    assert!(shorter == initial && initial.iter().eq([5]));
+    let empty = reuse(&shorter, vec![]);
+    assert!(empty == initial && initial.row_count() == 0);
 }
 
 fn rate(bytes: u64) -> String {
