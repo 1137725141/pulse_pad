@@ -65,7 +65,7 @@ jobs:
         env:
           SLINT_SCALE_FACTOR: "2"
         run: cargo bench --locked --offline --bench macos_resources -- --appearance
-      - name: Measure the 2x AppKit software window with each Top 10 drawer open
+      - name: Measure 2x AppKit CPU, Memory and local Network rankings
         if: runner.os == 'macOS'
         env:
           SLINT_SCALE_FACTOR: "2"

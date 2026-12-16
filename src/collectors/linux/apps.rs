@@ -21,22 +21,24 @@ fn unescape(unit: &str) -> Option<String> {
         .filter(|s| !s.chars().any(char::is_control))
 }
 
+pub(in crate::collectors) fn scope_id(part: &str) -> Option<String> {
+    let scope = part.strip_suffix(".scope")?.strip_prefix("app-")?;
+    let (id, instance) = scope
+        .strip_prefix("gnome-")
+        .unwrap_or(scope)
+        .rsplit_once('-')?;
+    if id.is_empty() || instance.is_empty() {
+        return None;
+    }
+    unescape(id)
+}
+
 fn scope(cgroups: &str) -> Option<String> {
     cgroups
         .lines()
         .filter_map(|line| line.splitn(3, ':').nth(2))
         .flat_map(|path| path.rsplit('/'))
-        .find_map(|part| {
-            let scope = part.strip_suffix(".scope")?.strip_prefix("app-")?;
-            let (id, instance) = scope
-                .strip_prefix("gnome-")
-                .unwrap_or(scope)
-                .rsplit_once('-')?;
-            if id.is_empty() || instance.is_empty() {
-                return None;
-            }
-            unescape(id)
-        })
+        .find_map(scope_id)
 }
 
 pub fn identify(dir: &Path, comm: &[u8]) -> String {

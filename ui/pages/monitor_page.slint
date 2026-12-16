@@ -1,4 +1,4 @@
-import { Theme, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
+import { Theme, AppTraffic, TrafficPeriod, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 
 export component MonitorPage inherits VerticalLayout {
@@ -7,6 +7,8 @@ export component MonitorPage inherits VerticalLayout {
     in property <string> memory-line;
     in property <string> peak-label;
     in property <string> uptime;
+    in property <AppTraffic> app-traffic;
+    callback traffic-period(TrafficPeriod);
     in property <string> process-query;
     callback filter-process(string);
     in property <bool> remote;
@@ -31,6 +33,7 @@ export component MonitorPage inherits VerticalLayout {
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
         peak-label: root.peak-label; uptime: root.uptime;
+        app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
         process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
         memory-line: root.memory-line; health: root.health; remote: root.remote;
         detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}

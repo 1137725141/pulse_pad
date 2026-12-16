@@ -3,6 +3,7 @@ mod process;
 pub(crate) use super::darwin::excluded_mounts as mountpoints;
 use super::{darwin, memory::Memory};
 pub use network::{sample as network, Network};
+pub(super) use process::executable;
 #[cfg(test)]
 pub(crate) use process::usage;
 pub use process::Processes;

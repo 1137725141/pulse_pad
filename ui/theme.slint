@@ -28,6 +28,11 @@ export global Theme {
     out property <string> notes-font: "PulsePad Notes";
     out property <length> card-height: 60px;
     out property <length> process-row-pitch: 19px;
+    out property <length> period-pitch: 22px;
+    out property <length> traffic-height: 2 * self.period-pitch + 4px;
+    public pure function flow-height(count: int) -> length {
+        return 23px + max(1, count) * self.process-row-pitch;
+    }
     out property <length> drawer-height: 122px;
     out property <length> gap: 6px;
 }
@@ -58,6 +63,12 @@ export struct CardData {
 }
 export struct CardValues { primary: string, secondary: string }
 export struct DetailRow { label: string, value: string }
+export enum TrafficPeriod { closed, today, month }
+export struct AppTraffic {
+    period: TrafficPeriod, saved: bool, today-up: string, today-down: string,
+    month-up: string, month-down: string, caption: string,
+    uploads: [DetailRow], downloads: [DetailRow],
+}
 export struct InterfaceRow { name: string, label: string, shown: bool }
 export struct NoteRow { index-key: int, title: string, preview: string, stamp: string, pinned: bool }
 export struct TaskRow { index-key: int, title: string, done: bool, starred: bool, due: string }

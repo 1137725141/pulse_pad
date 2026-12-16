@@ -1,4 +1,4 @@
-mod apps;
+pub(super) mod apps;
 mod cpu;
 mod memory;
 mod mounts;
