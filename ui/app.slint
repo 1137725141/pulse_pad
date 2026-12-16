@@ -3,8 +3,8 @@ import "assets/medium.ttf";
 import "assets/captions.ttf";
 import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage } from "theme.slint";
 export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
-import { Budget, HostEvent, TaskClock, Action } from "theme.slint";
-export { Budget, HostEvent, TaskClock }
+import { Budget, HostEvent, TaskClock, Action, AgentTraffic, TrafficView } from "theme.slint";
+export { Budget, HostEvent, TaskClock, AgentTraffic, TrafficView }
 import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
@@ -32,7 +32,7 @@ export component App inherits Window {
     in property <bool> trend-public;
     in-out property <int> host-menu;
     in-out property <bool> show-traffic;
-    in property <int> traffic-mode;
+    in property <TrafficView> traffic-mode;
     in property <WeekUsage> host-week;
     in property <int> event-host;
     in property <[HostEvent]> host-events;
@@ -170,7 +170,8 @@ export component App inherits Window {
     property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
     property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
     property <length> host-height: root.vps && root.active-host > 0 ? 60px +
-        (root.show-traffic ? root.traffic-mode == 1 ? 222px : root.traffic-mode == 2 ? 202px :
+        (root.show-traffic ? root.traffic-mode == TrafficView.week ? 222px :
+            root.traffic-mode == TrafficView.upgrade || root.traffic-mode == TrafficView.budget ? 202px :
             root.hosts[root.active-host - 1].budget.gb > 0 ? 150px : 86px
             : root.trend-host > 0 || root.event-host > 0 ? 146px : 0px) : 0px;
     property <length> network-height: max(Theme.drawer-height, 32px
@@ -266,6 +267,7 @@ export component App inherits Window {
             configure-host(i,n,u,m,k,p,d) => { return root.configure-host(i,n,u,m,k,p,d); }
         }
         if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
+            masked: root.masked; copy-status: root.copy-status; version: root.version;
             show-events: root.event-host == root.active-host; events: root.host-events; history-saved: root.history-saved;
             traffic-mode: root.traffic-mode; week: root.host-week;
             save-budget(g,d,m) => { return root.save-budget(g,d,m); }

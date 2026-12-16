@@ -1533,6 +1533,65 @@ fn search_from_another_page_locates_all_three_types_without_writing_history() {
 }
 
 #[test]
+fn network_buttons_and_task_outlines_survive_compact_and_retina_scaling() {
+    let d = Desktop::new();
+    let frame = |scale: f32| {
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        let px = move |n: f32| (n * scale).round() as usize;
+        let (w, h) = (px(320.), px(d.ui.get_frame_height()));
+        d.window
+            .set_size(slint::PhysicalSize::new(w as u32, h as u32));
+        let mut image = vec![slint::Rgb8Pixel::default(); w * h];
+        d.ui.window().request_redraw();
+        d.window.draw_if_needed(|r| {
+            r.render(&mut image, w);
+        });
+        move |left, top, right, bottom, blue| {
+            (px(top)..px(bottom)).any(|y| (px(left)..px(right)).any(|x| image[y * w + x].b >= blue))
+        }
+    };
+    let scales = [0.85, 1., 1.7, 2.];
+    d.click(120., 270.);
+    for scale in scales {
+        let visible = frame(scale);
+        // Look in the empty padding beside the labels. Text alone must not pass.
+        for (left, right) in [(21., 91.), (97., 160.)] {
+            for edge in [left, right] {
+                assert!(
+                    visible(edge - 2., 309., edge + 2., 317., 110),
+                    "chip at {edge}, {scale}x"
+                );
+            }
+        }
+    }
+    d.ui.invoke_page(true);
+    d.ui.invoke_add("example".into());
+    for scale in scales {
+        let visible = frame(scale);
+        for x in [30.5, 234.5] {
+            let y = 145.5;
+            for (dx, dy) in [(-6., 0.), (6., 0.), (0., -6.), (0., 6.)] {
+                assert!(
+                    visible(x + dx - 2., y + dy - 2., x + dx + 2., y + dy + 2., 150),
+                    "missing outline at {x} ({dx}, {dy}), {scale}x"
+                );
+            }
+        }
+        assert!(
+            visible(233., 141., 236., 144., 170),
+            "minute hand at {scale}x"
+        );
+        assert!(
+            visible(236., 144., 239., 147., 170),
+            "hour hand at {scale}x"
+        );
+    }
+}
+
+#[test]
 fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
     let d = Desktop::new();
     d.click(120., 270.);
@@ -1772,6 +1831,84 @@ fn screen_mask_keeps_edits_and_blocks_clipboard_search_and_remote_identity() {
 }
 
 #[test]
+fn legacy_agent_help_is_scoped_to_traffic_and_never_records_its_commands() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "Example".into(),
+            "127.0.0.1:1".into(),
+            true,
+            format!("fixture-{}", std::process::id()).into(),
+            "".into(),
+            false,
+        ),
+        ""
+    );
+    d.ui.invoke_select_host(1);
+    d.click(252., 84.);
+    // Drive the model below without mixing in timed loopback reports.
+    d.session.clock.stop();
+    let mut row = d.ui.get_hosts().row_data(0).unwrap();
+    let set_state = |row: &mut ServerRow, state| {
+        row.traffic = state;
+        d.session.host_rows.set_row_data(0, row.clone());
+        d.draw();
+    };
+    for state in [
+        AgentTraffic::Waiting,
+        AgentTraffic::Unavailable,
+        AgentTraffic::NoAdapter,
+    ] {
+        set_state(&mut row, state);
+        d.click(255., 121.);
+        d.ui.invoke_host_action(1, "upgrade".into());
+        assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
+    }
+    set_state(&mut row, AgentTraffic::Missing);
+    d.click(255., 121.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Upgrade);
+    assert_eq!(d.ui.get_frame_height(), 572.);
+    d.draw();
+    d.click(160., 270.);
+    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    d.advance(1501);
+    d.click(45., 115.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
+    d.click(52., 163.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Week);
+    set_state(&mut row, AgentTraffic::Totals);
+    d.click(150., 224.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Upgrade);
+    d.click(45., 115.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Week);
+    d.click(150., 224.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Upgrade);
+    set_state(&mut row, AgentTraffic::Daily);
+    d.ui.invoke_host_action(1, "copy-upgrade".into());
+    assert!(d.ui.get_copy_status().is_empty());
+    d.session.publish_hosts();
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
+    d.click(186., 84.);
+    assert_eq!(d.ui.get_event_host(), 1);
+    assert!(!d.ui.get_show_traffic());
+    d.ui.invoke_host_action(1, "copy-upgrade".into());
+    assert!(d.ui.get_copy_status().is_empty());
+    d.ui.invoke_toggle_mask();
+    d.ui.invoke_host_action(1, "traffic".into());
+    d.ui.invoke_host_action(1, "upgrade".into());
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
+    d.ui.invoke_toggle_mask();
+    for command in [remote::SETUP, remote::UPGRADE, remote::LOCAL_UPGRADE] {
+        d.session.record_clipboard(&d.ui, command);
+    }
+    assert_eq!(d.ui.get_clips().row_count(), 0);
+    assert!(remote::UPGRADE.starts_with("bash -s -- upgrade "));
+    assert!(remote::SETUP.starts_with("bash -s -- install "));
+}
+
+#[test]
 fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials() {
     let d = Desktop::new();
     d.ui.invoke_open_vps();
@@ -1800,11 +1937,11 @@ fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials(
     d.click(252., 84.);
     assert!(d.ui.get_show_traffic() && d.ui.get_event_host() == 0);
     d.click(52., 163.);
-    assert_eq!(d.ui.get_traffic_mode(), 1);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Week);
     d.click(42., 116.);
     d.click(262., 163.);
     d.draw();
-    assert_eq!(d.ui.get_traffic_mode(), 2);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Budget);
     assert_ne!(d.ui.invoke_save_budget("50".into(), "32".into(), 0), "");
     assert_eq!(d.ui.invoke_save_budget("50".into(), "18".into(), 1), "");
     assert_eq!(d.ui.get_frame_height(), 520.);

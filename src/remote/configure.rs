@@ -3,7 +3,22 @@ use crate::{agent::credential, App, Session};
 use std::net::IpAddr;
 
 pub(crate) const LIMIT: usize = 3;
-pub(crate) const SETUP: &str = include_str!("setup.sh");
+// Keep installer and updater as separate, explicit user actions. Neither
+// clipboard command is constructed from a host, URL or credential.
+macro_rules! guide_command {
+    ($mode:literal) => {
+        concat!(
+            "bash -s -- ",
+            $mode,
+            " <<'PULSEPAD_SETUP'\n",
+            include_str!("setup.sh"),
+            "\nPULSEPAD_SETUP\n"
+        )
+    };
+}
+pub(crate) const SETUP: &str = guide_command!("install");
+pub(crate) const UPGRADE: &str = guide_command!("upgrade");
+pub(crate) const LOCAL_UPGRADE: &str = "bash scripts/update_vps_agent.sh";
 
 pub(super) fn endpoint(value: &str) -> Result<(String, String), &'static str> {
     let raw = value.trim().trim_end_matches('/');
@@ -147,7 +162,7 @@ impl Session {
         if !ui.get_vps()
             || ui.get_settings()
             || !ui.get_show_traffic()
-            || ui.get_traffic_mode() != 2
+            || ui.get_traffic_mode() != crate::TrafficView::Budget
         {
             return Err("请返回流量设置");
         }
@@ -168,7 +183,7 @@ impl Session {
         self.journal
             .borrow_mut()
             .reconcile(&self.cfg.borrow().remote_hosts);
-        ui.set_traffic_mode(0);
+        ui.set_traffic_mode(crate::TrafficView::Totals);
         self.publish_hosts();
         Ok(())
     }

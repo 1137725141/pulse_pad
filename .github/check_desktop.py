@@ -635,6 +635,13 @@ def verify_agent(binary, temp):
     env.pop("WAYLAND_DISPLAY", None)
     headless = env.copy()
     headless.pop("DISPLAY", None)
+    # The candidate preflight must not need a display, service credential,
+    # installation or traffic ledger, even when launched from an SSH session.
+    headless.pop("PULSE_PAD_AGENT_TOKEN", None)
+    capabilities = subprocess.check_output([binary, "--agent", "--capabilities"],
+                                           env=headless, text=True, timeout=5)
+    assert capabilities.strip() == "uptime traffic daily"
+    assert list(config.iterdir()) == [private]
     command = [binary, "--agent", "--listen", endpoint, "--token-file", private]
     checkpoint = config / "agent-traffic.json"
     with process(command, env=headless) as agent:

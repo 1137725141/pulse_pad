@@ -1,5 +1,6 @@
 """Exercise the pasted installer offline. No real network, login or systemd access."""
 from hashlib import sha256
+import fcntl
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,6 +11,10 @@ import unittest
 SETUP = Path("src/remote/setup.sh").read_text()
 ASSET = "pulse_pad-linux-x86_64"
 UNIT = "pulse-pad-agent.service"
+CANDIDATE = b"""#!/bin/bash
+[[ $* == '--agent --capabilities' ]] || exit 1
+echo 'uptime traffic daily'
+"""
 MOCK = r"""#!/bin/bash
 set -eu
 cmd=${0##*/}
@@ -28,18 +33,38 @@ case "$cmd" in
     while [[ $1 != -o ]]; do shift; done
     cp "$HOME/files/${3##*/}" "$2" ;;
   ss)
-    if [[ $CASE == busy || ( -f $HOME/started && $CASE != unbound ) ]]; then
+    if [[ $CASE == busy || ( -f $HOME/started && $CASE != unbound && ! -e $HOME/not-ready ) ]]; then
       echo "LISTEN 0 128 $ADDRESS:19190 *:*"
     fi ;;
   systemctl)
-    if [[ $1 == --user ]]; then shift; fi
+    fragment="$HOME/system/pulse-pad-agent.service"
+    if [[ $1 == --user ]]; then shift; fragment="$HOME/.config/systemd/user/pulse-pad-agent.service"; fi
     case "$1" in
-      show) echo not-found ;;
+      show)
+        case "$3" in
+          LoadState) echo not-found ;;
+          FragmentPath) echo "$fragment" ;;
+          DropInPaths) if [[ $CASE == override ]]; then echo custom; fi ;;
+          NeedDaemonReload) if [[ $CASE == changed ]]; then echo yes; else echo no; fi ;;
+          *) exit 1 ;;
+        esac ;;
       daemon-reload) ;;
       enable) [[ $2 == --now ]]; : > "$HOME/started" ;;
+      restart)
+        if cmp -s "$HOME/.local/bin/pulse-pad-agent" "$HOME/files/pulse_pad-linux-x86_64"; then
+          if [[ $CASE == restart-failed ]]; then exit 1; fi
+          if [[ $CASE == no-listener ]]; then : > "$HOME/not-ready"; fi
+        else
+          rm -f "$HOME/not-ready"
+        fi ;;
       is-active|is-enabled) [[ -f $HOME/started ]] ;;
       *) exit 1 ;;
     esac ;;
+  ssh)
+    [[ $# == 10 && $1 == -T && $2 == -o && $3 == ConnectTimeout=12 &&
+       $4 == -o && $5 == ServerAliveInterval=15 && $6 == -o && $7 == ServerAliveCountMax=3 &&
+       $8 == -- && $9 == fixture ]]
+    exec bash -c "${10}" ;;
   sleep) ;;
   *) exit 1 ;;
 esac
@@ -59,9 +84,9 @@ class Installer(unittest.TestCase):
         self.commands.mkdir()
         # Fail closed on accidental calls to anything outside this allowlist.
         for tool in ("bash uname timeout sha256sum mktemp chmod mkdir install openssl "
-                     "stat awk id cmp cat cp rm ln").split():
+                     "stat awk id cmp cat cp rm ln mv flock tar gzip dirname").split():
             (self.commands / tool).symlink_to(shutil.which(tool))
-        for tool in "tailscale loginctl sudo curl ss systemctl sleep".split():
+        for tool in "tailscale loginctl sudo curl ss systemctl sleep ssh".split():
             path = self.commands / tool
             path.write_text(MOCK)
             path.chmod(0o700)
@@ -72,22 +97,112 @@ class Installer(unittest.TestCase):
         self.sums = files / "SHA256SUMS.txt"
         self.sums.write_text(f"{sha256(self.asset.read_bytes()).hexdigest()}  {ASSET}\n")
 
-    def install(self, *, root=False, case="", subnet=64, success=True):
+    def fixture(self, root=False, case="", subnet=64):
         # Force both uid branches into the temporary home, including system units.
         body = SETUP.replace("/etc/systemd/system", str(self.home / "system"))
         body = body.replace("/root", str(self.home)).replace("EUID", "0" if root else "1000")
         address = ".".join(("100", str(subnet), "0", "1"))
         env = dict(PATH=str(self.commands), HOME=str(self.home), TMPDIR=str(self.home),
                    ADDRESS=address, CASE=case)
-        result = subprocess.run(["bash"], input=body, cwd=self.home, env=env, text=True,
+        return body, env
+
+    def install(self, *, root=False, case="", subnet=64, success=True, upgrade=False):
+        body, env = self.fixture(root, case, subnet)
+        mode = "upgrade" if upgrade else "install"
+        command = f"bash -s -- {mode} <<'PULSEPAD_SETUP'\n{body}\nPULSEPAD_SETUP\n"
+        result = subprocess.run(["bash"], input=command, cwd=self.home, env=env, text=True,
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, success, result.stderr)
-        self.assertEqual("安装成功" in result.stdout, success)
+        if not upgrade:
+            self.assertEqual("安装成功" in result.stdout, success)
         if self.key.exists():
             self.assertNotIn(self.key.read_text().strip(), result.stdout + result.stderr)
-        if success:
-            self.assertIn(address + ":19190", result.stdout)
+        if success and not upgrade:
+            self.assertIn(env["ADDRESS"] + ":19190", result.stdout)
         return result
+
+    def candidate(self, data=CANDIDATE):
+        self.asset.write_bytes(data)
+        self.sums.write_text(f"{sha256(data).hexdigest()}  {ASSET}\n")
+
+    def test_upgrade_preserves_credentials_ledger_and_service_and_skips_repeat(self):
+        self.install()
+        ledger = self.key.with_name("agent-traffic.json")
+        ledger.write_bytes(b"accounting")
+        saved = {p: p.read_bytes() for p in [self.key, self.service, ledger]}
+        self.candidate()
+        self.assertIn("更新成功", self.install(upgrade=True).stdout)
+        self.assertEqual(self.bin.read_bytes(), CANDIDATE)
+        self.assertEqual(self.bin.stat().st_mode & 0o777, 0o700)
+        self.assertIn("不需要替换", self.install(upgrade=True).stdout)
+        actions = self.actions.read_text()
+        self.assertEqual(actions.count("systemctl --user restart " + UNIT), 1)
+        self.assertEqual(actions.count("daemon-reload"), 1)
+        for path, data in saved.items():
+            self.assertTrue(path.read_bytes() == data)
+        self.assertEqual(list(self.bin.parent.iterdir()), [self.bin])
+
+    def test_no_upgrade_on_missing_unit_override_incompatible_release_or_tampering(self):
+        self.install(upgrade=True, success=False)
+        self.assertFalse(self.key.exists() or self.bin.exists())
+        self.install()
+        self.candidate()
+        for case in ("override", "changed", "unbound", "download"):
+            self.install(upgrade=True, case=case, success=False)
+        self.asset.write_bytes(CANDIDATE + b"\n")
+        self.install(upgrade=True, success=False)
+        self.candidate(b"#!/bin/bash\necho 'uptime traffic daily'\nexit 1\n")
+        self.install(upgrade=True, success=False)
+        self.candidate(b"#!/bin/bash\necho 'old'\n")
+        self.assertIn("每日流量", self.install(upgrade=True, success=False).stderr)
+        self.assertEqual(self.bin.read_bytes(), b"fixture")
+        self.assertNotIn("restart ", self.actions.read_text())
+        self.assertEqual(list(self.bin.parent.iterdir()), [self.bin])
+
+    def test_concurrent_upgrade_cannot_replace_the_running_service(self):
+        self.install()
+        self.candidate()
+        with self.service.open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            attempt = self.install(upgrade=True, success=False)
+        self.assertIn("正在更新", attempt.stderr)
+        self.assertEqual(self.bin.read_bytes(), b"fixture")
+        self.assertNotIn("restart ", self.actions.read_text())
+
+    def test_root_restores_the_old_binary_on_restart_or_listener_failure(self):
+        self.install(root=True)
+        self.candidate()
+        for case in ("restart-failed", "no-listener"):
+            result = self.install(root=True, case=case, upgrade=True, success=False)
+            self.assertIn("已还原", result.stderr)
+            self.assertFalse((self.home / "not-ready").exists())
+            self.assertEqual(self.bin.read_bytes(), b"fixture")
+            self.assertEqual(list(self.bin.parent.iterdir()), [self.bin])
+        self.assertEqual(self.actions.read_text().count("systemctl restart " + UNIT), 4)
+        self.install(root=True, upgrade=True)
+        self.assertEqual(self.bin.read_bytes(), CANDIDATE)
+
+    def test_local_build_streams_to_one_simulated_ssh_session(self):
+        self.install()
+        body, env = self.fixture()
+        checkout = self.home / "checkout"
+        for path in ("src/remote", "scripts", "target/release"):
+            (checkout / path).mkdir(parents=True)
+        (checkout / "src/remote/setup.sh").write_text(body)
+        binary = checkout / "target/release/pulse_pad"
+        binary.write_bytes(CANDIDATE)
+        binary.chmod(0o700)
+        helper = "scripts/update_vps_agent.sh"
+        shutil.copy(helper, checkout / helper)
+        for target in ["-example", "bad name", "fixture; false", "fixture"]:
+            result = subprocess.run(["bash", helper], input=target + "\n", cwd=checkout, env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode == 0, target == "fixture", result.stderr)
+        self.assertEqual(self.actions.read_text().count("ssh -T "), 1)
+        self.assertEqual(self.actions.read_text().count("curl "), 2)
+        self.assertEqual(self.bin.read_bytes(), CANDIDATE)
+        self.assertNotIn(self.key.read_text().strip(), result.stdout + result.stderr)
+        self.assertFalse(list(self.home.glob("tmp.*")))
 
     def test_new_user_service_and_repeat(self):
         self.install()

@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { WeekList } from "traffic_breakdown.slint";
-import { Theme, Action, HostEvent, Budget, ServerRow, WeekUsage } from "../theme.slint";
+import { Theme, Action, Chip, HostEvent, Budget, ServerRow, WeekUsage, AgentTraffic, TrafficView } from "../theme.slint";
 
 component Label inherits Text {
     font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center;
@@ -92,19 +92,69 @@ component BudgetEdit inherits Rectangle {
         background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.15); triggered => { root.apply(); } }
 }
 
+component UpgradeHelp inherits Rectangle {
+    in property <string> copied;
+    in property <bool> missing-totals;
+    // The published v1.5.0 agent predates traffic accounting. A checkout
+    // between releases can already contain the compatible Linux binary.
+    in property <bool> checkout;
+    private property <bool> using-build;
+    private property <bool> requested;
+    callback action(string);
+    init => { root.using-build = root.checkout; }
+    Tool { x: 6px; y: 4px; width: 58px; label: "‹ 返回"; triggered => { root.action("totals"); } }
+    Label { x: 70px; y: 4px; width: 160px; height: 25px; text: "更新 VPS 采集端"; color: Theme.text; horizontal-alignment: center; }
+    Label { x: 12px; y: 31px; width: 276px; height: 20px;
+        text: root.missing-totals ? "VPS 上的程序未上报运行时间和流量。" : "VPS 上的程序未上报每日流量。"; }
+    for item[i] in ["正式版", "本地构建"]: Chip {
+        x: 12px + i * 141px; y: 57px; width: 135px; height: 25px; label: item;
+        active: root.using-build == (i == 1);
+        triggered => { root.using-build = i == 1; root.requested = false; }
+    }
+    Label { x: 12px; y: 89px; width: 276px; height: 20px; color: Theme.text;
+        text: root.using-build ? "在 Ubuntu 电脑的源码目录粘贴命令" : "用原安装账号登录 VPS，粘贴命令"; }
+    Label { x: 12px; y: 110px; width: 276px; height: 20px;
+        text: root.using-build ? "输入原账号和 SSH 地址，上传本地构建。" : "从 GitHub 下载，保留原配置与令牌。"; }
+    Label { x: 12px; y: 131px; width: 276px; height: 20px; font-size: 11px;
+        text: root.using-build ? "需已编译 Linux x86_64 版 · 保留原令牌" :
+            root.checkout ? "v1.5.0 尚不支持流量，请等新版或用本地构建。" : "适用于接入指南安装的 Ubuntu x86_64 服务";
+        color: !root.using-build && root.checkout ? Theme.amber : Theme.muted; }
+    Chip { x: 12px; y: 158px; width: 276px; height: 29px; active: true;
+        label: root.requested && root.copied != "" ? root.copied : root.using-build ? "复制本机命令" : "复制 VPS 更新命令";
+        triggered => { root.requested = true; root.action(root.using-build ? "copy-local-upgrade" : "copy-upgrade"); } }
+}
+
 export component HostTraffic inherits Rectangle {
     in property <ServerRow> server;
-    in property <int> mode;
+    in property <TrafficView> mode;
+    in property <bool> masked;
+    in property <string> copied;
+    in property <string> version;
     in property <WeekUsage> week;
     callback action(string);
     callback save(string,string,int) -> string;
     property <Budget> budget: root.server.budget;
     property <color> accent: root.budget.level == 2 ? Theme.red : root.budget.level == 1 ? Theme.amber : Theme.cpu;
     border-radius: 10px; background: Theme.card;
-    if root.mode == 0: Rectangle {
+    private property <bool> needs-help: !root.masked &&
+        (root.server.traffic == AgentTraffic.missing || root.server.traffic == AgentTraffic.totals);
+    private property <bool> from-week;
+    function open-help() {
+        root.from-week = root.mode == TrafficView.week;
+        root.action("upgrade");
+    }
+    private property <string> empty: root.server.traffic == AgentTraffic.waiting ? "正在等待首次采样…" :
+        root.server.traffic == AgentTraffic.unavailable ? "暂未连接，恢复后自动刷新" :
+        root.server.traffic == AgentTraffic.missing ? "采集端未上报流量" :
+        root.server.traffic == AgentTraffic.totals ? "采集端仅提供今日和本月流量" : "暂无可统计的网卡";
+    if root.mode == TrafficView.totals: Rectangle {
         if root.server.today == "": Label {
-            x: 12px; height: 47px; width: 276px; font-size: 12px;
-            text: root.server.uptime == "" ? "需更新 VPS 采集端" : "暂无可统计的网卡";
+            x: 12px; y: 0px; height: 47px; width: root.needs-help ? 175px : 276px; font-size: 12px;
+            text: root.empty;
+        }
+        if root.needs-help && root.server.today == "": Chip {
+            x: 200px; y: 10px; width: 88px; height: 26px; label: "如何更新";
+            triggered => { root.open-help(); }
         }
         if root.server.today != "": Rectangle {
             for value[i] in [root.server.today,root.server.month]: Rectangle {
@@ -127,17 +177,27 @@ export component HostTraffic inherits Rectangle {
             Label { x: 0px; y: 34px; width: parent.width; height: 22px; text: root.budget.note; font-size: 11px; }
         }
         Tool { x: 5px; y: root.height - 29px; width: 67px; label: "近 7 天"; triggered => { root.action("week"); } }
+        if root.needs-help && root.server.today != "": Tool {
+            x: 98px; y: root.height - 29px; width: 94px; label: "如何更新"; triggered => { root.open-help(); }
+        }
         Tool { x: 203px; y: root.height - 29px; width: 90px; label: root.budget.gb > 0 ? "修改额度" : "设置月额度"; triggered => { root.action("budget"); } }
     }
-    if root.mode == 1: Rectangle {
+    if root.mode == TrafficView.week: Rectangle {
         Tool { x: 6px; y: 5px; width: 58px; label: "‹ 返回"; triggered => { root.action("totals"); } }
         Label { x: 80px; y: 5px; width: 208px; height: 25px; text: "近 7 天  ·  主机本地时间"; horizontal-alignment: right; }
         if root.week.days.length > 0: WeekList { x: 10px; y: 31px; width: 280px; week: root.week; }
-        if root.week.days.length == 0: Label { x: 12px; y: 50px; width: 276px; height: 110px;
-            text: "更新 VPS 采集端后可查看每日统计"; horizontal-alignment: center; }
+        if root.week.days.length == 0: Label { x: 12px; y: root.needs-help ? 78px : 98px; width: 276px; height: 28px;
+            text: root.empty; horizontal-alignment: center; }
+        if root.week.days.length == 0 && root.needs-help: Chip {
+            x: 96px; y: 116px; width: 108px; height: 28px; label: "如何更新"; triggered => { root.open-help(); }
+        }
     }
-    if root.mode == 2: BudgetEdit {
+    if root.mode == TrafficView.budget: BudgetEdit {
         budget: root.budget; cancel => { root.action("totals"); }
         save(g,d,m) => { return root.save(g,d,m); }
+    }
+    if root.mode == TrafficView.upgrade && !root.masked: UpgradeHelp {
+        copied: root.copied; checkout: root.version == "v1.5.0"; missing-totals: root.server.today == "";
+        action(k) => { root.action(k == "totals" && root.from-week ? "week" : k); }
     }
 }

@@ -241,7 +241,7 @@ impl Quota {
         } else {
             card.label = format!("每月 {} GB", self.gb).into();
             card.note = if legacy && self.reset_day != 1 {
-                "更新 VPS 采集端后可按重置日统计"
+                "自选重置日需要每日流量数据"
             } else {
                 "等待可用流量数据"
             }

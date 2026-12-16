@@ -59,7 +59,8 @@ export component Tasks inherits Rectangle {
                     background: self.linked ? Theme.memory.with-alpha(0.13) : root.focus-task == i ? Theme.cpu.with-alpha(0.15) : task.starred && !task.done ? Theme.cpu.with-alpha(0.045) : transparent;
                     Rectangle { x: 27px; y: 32px; width: parent.width - 30px; height: 1px; background: Theme.divider; }
                     Rectangle {
-                        x: 5px; y: 9px; width: 15px; height: 15px; border-radius: 8px; border-width: 1px;
+                        // The software renderer truncates subpixel borders at 85% scale.
+                        x: 5px; y: 9px; width: 15px; height: 15px; border-radius: 8px; border-width: max(1.25px, 1.05phx);
                         border-color: task.done ? Theme.storage : check.has-hover ? Theme.text : Theme.label;
                         background: task.done ? Theme.storage : transparent;
                         if task.done: Text { text: "✓"; color: Theme.glass-bottom; font-size: 10px;
@@ -101,13 +102,14 @@ export component Tasks inherits Rectangle {
                         x: parent.width - 54px - self.width; y: 3px; height: 27px; width: parent.clock-width;
                         label: !parent.linked ? task.due : !root.clock.finished ? root.remaining : root.clock.rest ? "休息结束" : "本轮完成";
                         type-size: 11px; family: parent.linked && root.clock.finished ? Theme.label-font(self.label) : Theme.numbers;
-                        ink: parent.linked ? (root.clock.rest ? Theme.storage : Theme.memory) : Theme.cpu;
+                        ink: parent.linked ? (root.clock.rest ? Theme.storage : Theme.memory) : #a6d5ff;
+                        background: self.ink.with-alpha(self.pressed ? 0.30 : self.hovered ? 0.21 : 0.09);
                         description: task.due == "" ? "提醒与专注" : "提醒与专注 " + task.due;
                         if task.due == "" && !parent.linked: Rectangle {
-                            x: 7px; y: 7px; width: 13px; height: 13px; border-radius: 7px;
-                            border-color: Theme.muted; border-width: 1px;
-                            Rectangle { x: 6px; y: 3px; width: 1px; height: 4px; background: Theme.label; }
-                            Rectangle { x: 6px; y: 6px; width: 3px; height: 1px; background: Theme.label; }
+                            x: 6px; y: 6px; width: 15px; height: 15px; border-radius: 8px;
+                            border-color: parent.foreground; border-width: max(1.5px, 1phx);
+                            Rectangle { x: 6.75px; y: 3.5px; width: parent.border-width; height: 5px; background: parent.border-color; }
+                            Rectangle { x: 6.75px; y: 7px; width: 4.5px; height: parent.border-width; background: parent.border-color; }
                         }
                         triggered => {
                             root.editing-key = -1;
