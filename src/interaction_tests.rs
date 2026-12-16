@@ -1587,6 +1587,10 @@ fn live_app_drawer_has_five_aligned_rows_and_opens_both_totals_in_place() {
     );
     d.ui.set_app_traffic(traffic);
     d.draw();
+    // A low-space warning can animate the window border while the user
+    // inspects an app. Exercise that overlap even on an idle test machine.
+    d.session.remind(&d.ui, "test", false);
+    d.advance(1);
     let frame = || {
         let mut pixels = vec![slint::Rgb8Pixel::default(); 320 * 560];
         d.ui.window().request_redraw();
@@ -1607,9 +1611,24 @@ fn live_app_drawer_has_five_aligned_rows_and_opens_both_totals_in_place() {
     for top in [505, 523] {
         assert!((top..top + 14).any(|y| (30..200).any(|x| details[320 * y + x].g > 130)));
     }
-    assert_ne!(&list[505 * 320..540 * 320], &details[505 * 320..540 * 320]);
+    // Compare the two lines inside the drawer, independently of the pulse.
+    let same_footer = |pixels: &[slint::Rgb8Pixel]| {
+        (505..541).all(|y| {
+            let row = y * 320 + 21..y * 320 + 299;
+            pixels[row.clone()] == list[row]
+        })
+    };
+    assert!(
+        !same_footer(&details),
+        "app totals did not replace the hint"
+    );
     d.click(71., 490.);
-    assert_eq!(&frame()[505 * 320..540 * 320], &list[505 * 320..540 * 320]);
+    let closed = frame();
+    assert_ne!(list[505 * 320], closed[505 * 320], "expected a live pulse");
+    assert!(
+        same_footer(&closed),
+        "hint did not return after closing totals"
+    );
 }
 
 #[test]

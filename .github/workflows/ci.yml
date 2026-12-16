@@ -42,12 +42,16 @@ jobs:
       - name: Test offline and build Release (Ubuntu)
         if: runner.os == 'Linux'
         run: |
+          # Annotate only the failing test name. Keep assertions and fixture data
+          # out of the public check summary, and propagate the original exit code.
+          set -o pipefail
           sudo systemd-run --wait --pipe --collect --uid="$(id -un)" \
             -p MemoryMax=9G -p MemorySwapMax=0 --working-directory="$PWD" \
             --setenv=CARGO_BUILD_JOBS=2 --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
             --setenv="RUSTFLAGS=$RUSTFLAGS" --setenv="PULSE_PAD_CONFIG_DIR=$RUNNER_TEMP/pad-test" \
             --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
-            /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && cargo build --release --locked --offline'
+            /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && cargo build --release --locked --offline' 2>&1 |
+            sed -unE 'p; s/^test ([[:alnum:]_:]+) \.\.\. FAILED$/::error title=Offline test failed::\1/p'
       - name: Test offline (Apple Silicon)
         if: runner.os == 'macOS'
         run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" cargo test --locked --offline -- --test-threads=1
