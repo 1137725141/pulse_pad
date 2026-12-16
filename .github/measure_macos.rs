@@ -294,7 +294,7 @@ pub(super) fn start(ui: &App) -> Measurement {
         let frames = softbuffer::metrics::take();
         // A stalled surface cannot pass as an efficient renderer. Count actual
         // Slint damage bounds separately from the full CGImage presented to CA.
-        let painting = frames.presented > 0 && frames.reused > frames.copies;
+        let painting = frames.partial > 0 && frames.reused > frames.copies;
         let ok = painting && lifetime_peak < FOOTPRINT_LIMIT && sized
             && (view == "live" || stats.min_rows > 0)
             && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;

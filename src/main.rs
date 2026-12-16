@@ -23,7 +23,7 @@ mod window_geometry;
 use collectors::{Detail, Workers};
 use config::{Config, CARDS};
 use memo::Memo;
-use monitor::Monitor;
+use monitor::{CardRows, Monitor};
 use slint::winit_030::{winit, WinitWindowAccessor, WinitWindowEventResult as EventResult};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
@@ -78,9 +78,9 @@ struct Session {
     memo: RefCell<Memo>,
     monitor: RefCell<Monitor>,
     cards: Rc<VecModel<CardSlot>>,
-    readings: Rc<VecModel<CardData>>,
-    values: Rc<VecModel<CardValues>>,
-    charts: Rc<VecModel<slint::Image>>,
+    readings: Rc<CardRows<CardData>>,
+    values: Rc<CardRows<CardValues>>,
+    charts: Rc<CardRows<slint::Image>>,
     detail_labels: Rc<VecModel<slint::SharedString>>,
     detail_values: Rc<VecModel<slint::SharedString>>,
     detail_pids: Rc<VecModel<i32>>,
@@ -114,6 +114,19 @@ fn update_row<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, val
         None => model.push(value),
         Some(old) if old != value => model.set_row_data(i, value),
         _ => {}
+    }
+}
+
+fn update_rows_in_place<T: Clone + PartialEq + 'static>(
+    model: &VecModel<T>,
+    rows: impl ExactSizeIterator<Item = T>,
+) {
+    let len = rows.len();
+    for (i, row) in rows.enumerate() {
+        update_row(model, i, row);
+    }
+    while model.row_count() > len {
+        model.remove(model.row_count() - 1);
     }
 }
 
@@ -233,8 +246,8 @@ impl Session {
             if cfg.privacy_mask && CARDS[i] == "network" {
                 reading.badge = Default::default();
             }
-            update_row(&self.readings, i, reading);
-            update_row(&self.values, i, monitor.values[i].clone());
+            self.readings.set_row_data(i, reading);
+            self.values.set_row_data(i, monitor.values[i].clone());
             let chart = &monitor.charts[i];
             // Slint 1.12 compares two empty images as unequal.
             if chart.size().width != 0
@@ -243,7 +256,7 @@ impl Session {
                     .row_data(i)
                     .is_none_or(|old| old.size().width != 0)
             {
-                update_row(&self.charts, i, chart.clone());
+                self.charts.set_row_data(i, chart.clone());
             }
         }
         let mut count = 0;

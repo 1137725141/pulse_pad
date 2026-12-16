@@ -97,10 +97,13 @@ export component MetricCard inherits Rectangle {
     }
     if root.is-network: HorizontalLayout {
         x: 95px; y: 24px; height: 30px; width: parent.width - 104px; spacing: 4px;
-        for rate[i] in [root.values.primary, root.values.secondary]: Text {
+        // A new array of rate strings destroys both delegates on every tick.
+        // Slint 1.12 invalidates the whole window when a delegate is removed.
+        for upload in [true, false]: Text {
             horizontal-stretch: 1; min-width: 0px;
-            text: rate; font-family: Theme.numbers; font-size: rate.character-count > 11 ? 12px : 14px; overflow: elide;
-            color: i == 0 ? Theme.upload : Theme.download; vertical-alignment: center;
+            text: upload ? root.values.primary : root.values.secondary;
+            font-family: Theme.numbers; font-size: self.text.character-count > 11 ? 12px : 14px; overflow: elide;
+            color: upload ? Theme.upload : Theme.download; vertical-alignment: center;
         }
     }
     Image {

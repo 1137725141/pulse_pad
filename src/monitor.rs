@@ -4,15 +4,61 @@ use crate::collectors::{
     summary::{self, Summary},
     Detail,
 };
-use crate::config::Config;
+use crate::config::{Config, CARDS};
 use crate::renderer::{
     gauge, raster_scale,
     sparkline::{History, Plot},
 };
 use crate::{App, CardData, CardValues, DetailRow, InterfaceRow, Theme};
-use slint::{Color, ComponentHandle};
+use slint::{Color, ComponentHandle, Model, ModelNotify, ModelPeer, ModelTracker};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+/// Slint 1.12's VecModel uses one dirty flag for every indexed binding. A
+/// network sample would invalidate CPU, memory and disk even with stable
+/// geometry. These four indices are permanent, independent of display order.
+#[derive(Default)]
+pub struct CardRows<T> {
+    rows: [RefCell<T>; CARDS.len()],
+    indexed: [ModelNotify; CARDS.len()],
+    peers: ModelNotify,
+}
+
+impl<T> ModelTracker for CardRows<T> {
+    fn attach_peer(&self, peer: ModelPeer) {
+        self.peers.attach_peer(peer);
+    }
+    fn track_row_count_changes(&self) {} // Fixed length.
+    fn track_row_data_changes(&self, row: usize) {
+        if let Some(index) = self.indexed.get(row) {
+            index.track_row_data_changes(row);
+        }
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Model for CardRows<T> {
+    type Data = T;
+    fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+    fn row_data(&self, row: usize) -> Option<T> {
+        self.rows.get(row).map(|value| value.borrow().clone())
+    }
+    fn set_row_data(&self, row: usize, value: T) {
+        let Some(current) = self.rows.get(row) else {
+            return;
+        };
+        if *current.borrow() != value {
+            current.replace(value);
+            self.indexed[row].row_changed(row);
+            self.peers.row_changed(row);
+        }
+    }
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        self
+    }
+}
 
 pub struct Monitor {
     last: Option<Instant>,

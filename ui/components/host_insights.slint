@@ -157,12 +157,12 @@ export component HostTraffic inherits Rectangle {
             triggered => { root.open-help(); }
         }
         if root.server.today != "": Rectangle {
-            for value[i] in [root.server.today,root.server.month]: Rectangle {
+            for today[i] in [true, false]: Rectangle {
                 x: 12px; y: 4px + 20px * i; width: 276px; height: 20px;
                 Label { x: 0px; width: 94px; height: parent.height; font-size: 11px;
-                    text: (i == 0 ? "今日" : "本月") + (root.server.saved ? "" : " · 临时"); }
+                    text: (today ? "今日" : "本月") + (root.server.saved ? "" : " · 临时"); }
                 Label { x: 86px; width: 190px; height: parent.height; horizontal-alignment: right;
-                    text: value; font-family: Theme.numbers; font-size: 12px; color: Theme.text; }
+                    text: today ? root.server.today : root.server.month; font-family: Theme.numbers; font-size: 12px; color: Theme.text; }
             }
         }
         Rectangle { x: 11px; y: 47px; width: parent.width - 22px; height: 1px; background: Theme.divider; }
