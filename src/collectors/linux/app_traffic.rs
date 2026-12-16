@@ -464,6 +464,24 @@ mod tests {
         assert!(wanted.is_empty());
     }
 
+    fn complete_snapshot(include_local: bool) -> Vec<Socket> {
+        // A cold or interrupted SOCK_DIAG dump can miss the worker's 150 ms
+        // budget. Discard partial rows just like the next sampling cycle.
+        let uid = unsafe { libc::geteuid() };
+        for attempt in 0..4 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let mut rows = Vec::new();
+            if snapshot(&mut rows, uid, include_local).is_some() {
+                return rows;
+            }
+        }
+        panic!(
+            "no complete SOCK_DIAG snapshot after four attempts (include_local={include_local})"
+        );
+    }
+
     #[test]
     fn native_loopback_has_directional_counters_and_is_excluded_in_production() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -473,22 +491,18 @@ mod tests {
         server.read_exact(&mut [0; 4096]).unwrap();
         server.write_all(&[1; 3072]).unwrap();
         client.read_exact(&mut [0; 3072]).unwrap();
-        let inode = fs::metadata(format!("/proc/self/fd/{}", client.as_raw_fd()))
-            .unwrap()
-            .ino() as u32;
-        let uid = unsafe { libc::geteuid() };
-        let mut samples = vec![];
-        snapshot(&mut samples, uid, true).unwrap();
-        let client_row = samples.iter().find(|s| s.inode == inode).unwrap();
-        assert_eq!(
-            client_row.bytes,
-            Bytes {
-                up: 4096,
-                down: 3072
-            }
-        );
-        samples.clear();
-        snapshot(&mut samples, uid, false).unwrap();
-        assert!(!samples.iter().any(|s| s.inode == inode));
+        let all = complete_snapshot(true);
+        let filtered = complete_snapshot(false);
+        for (stream, up, down) in [(&client, 4096, 3072), (&server, 3072, 4096)] {
+            let inode = fs::metadata(format!("/proc/self/fd/{}", stream.as_raw_fd()))
+                .unwrap()
+                .ino() as u32;
+            let row = all
+                .iter()
+                .find(|s| s.inode == inode)
+                .expect("established loopback socket missing from complete dump");
+            assert_eq!(row.bytes, Bytes { up, down });
+            assert!(!filtered.iter().any(|s| s.inode == inode));
+        }
     }
 }
