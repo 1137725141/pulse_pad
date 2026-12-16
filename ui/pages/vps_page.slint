@@ -1,6 +1,6 @@
 import { History, HostTraffic } from "../components/host_insights.slint";
 import { LinkHistory } from "../components/link_history.slint";
-import { Theme, LinkChart, ServerRow, HostEvent, WeekUsage, LinkState, LinkTiming, LinkReading, Action, Dot } from "../theme.slint";
+import { Theme, LinkChart, ServerRow, HostEvent, WeekUsage, LinkState, LinkTiming, LinkReading, Action, Dot, AgentTraffic, TrafficView } from "../theme.slint";
 
 component Caption inherits Text {
     font-family: Theme.captions;
@@ -142,6 +142,9 @@ component ServerCard inherits Rectangle {
 }
 export component ServerHeader inherits Rectangle {
     in property <ServerRow> server;
+    in property <bool> masked;
+    in property <string> copy-status;
+    in property <string> version;
     callback back();
     callback action(string);
     in property <bool> expanded;
@@ -149,7 +152,7 @@ export component ServerHeader inherits Rectangle {
     in property <[HostEvent]> events;
     in property <bool> history-saved;
     in property <bool> traffic;
-    in property <int> traffic-mode;
+    in property <TrafficView> traffic-mode;
     in property <WeekUsage> week;
     callback save-budget(string,string,int) -> string;
     in property <bool> public-link;
@@ -169,14 +172,17 @@ export component ServerHeader inherits Rectangle {
         text: self.api-error ? root.server.problem : "离线 " + root.server.age; }
     TouchArea { x: 181px; y: 1px; width: 115px; height: 27px; mouse-cursor: pointer; clicked => { root.action("trend"); } }
     Caption { x: 6px; y: 32px; height: 21px; width: 136px; font-size: 11px; color: Theme.muted;
-        text: root.server.uptime != "" ? "已运行 " + root.server.uptime :
-            root.server.age == "" ? "等待采样…" : "更新采集端可查看运行时间"; }
+        font-family: Theme.label-font(self.text);
+        text: root.server.traffic == AgentTraffic.unavailable ? "等待重新连接" :
+            root.server.traffic == AgentTraffic.waiting ? "等待采样…" :
+            root.server.uptime != "" ? "已运行 " + root.server.uptime : "采样于 " + root.server.age + "前"; }
     Button { x: 143px; y: 31px; width: 62px; height: 23px; label: root.show-events ? "事件" : "事件  ›"; selected: root.show-events;
         ink: Theme.cpu; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("events"); } }
     Button { x: 209px; y: 31px; width: 87px; height: 23px; label: root.traffic ? "收起流量" : "流量统计  ›";
         ink: Theme.cpu; type-size: 11px; triggered => { root.action("traffic"); } }
     if root.traffic: HostTraffic {
         x: 0px; y: 57px; width: parent.width; height: root.height - 66px;
+        masked: root.masked; copied: root.copy-status; version: root.version;
         server: root.server; mode: root.traffic-mode; week: root.week; action(k) => { root.action(k); }
         save(g,d,m) => { return root.save-budget(g,d,m); }
     }

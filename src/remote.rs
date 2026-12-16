@@ -14,11 +14,11 @@ use crate::{
         Detail,
     },
     monitor::{self, Monitor},
-    probes, update_row, App, LinkReading, LinkState, ServerRow, Session,
+    probes, update_row, AgentTraffic, App, LinkReading, LinkState, ServerRow, Session, TrafficView,
 };
 use configure::endpoint;
 pub(super) use configure::LIMIT;
-pub(crate) use configure::SETUP;
+pub(crate) use configure::{LOCAL_UPGRADE, SETUP, UPGRADE};
 pub(crate) use history::Journal;
 use quota::Quota;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -283,6 +283,23 @@ impl Host {
         let q = cfg.quota?;
         Some((q, q.usage(self.traffic, &self.daily, self.sampled)?))
     }
+    fn traffic_state(&self, cfg: &HostConfig) -> AgentTraffic {
+        // age can be the time since a failed attempt, even with no summary.
+        // Do not suggest a program update to fix a connection or login error.
+        if cfg.paused || !cfg.metrics() || self.failed.is_some() || !self.problem.is_empty() {
+            AgentTraffic::Unavailable
+        } else if self.usage.is_none() {
+            AgentTraffic::Waiting
+        } else if !self.daily.is_empty() {
+            AgentTraffic::Daily
+        } else if self.traffic.is_some() {
+            AgentTraffic::Totals
+        } else if self.uptime.is_some() {
+            AgentTraffic::NoAdapter
+        } else {
+            AgentTraffic::Missing
+        }
+    }
     fn row(&self, cfg: &HostConfig, t: Instant) -> ServerRow {
         let budget = cfg
             .quota
@@ -361,6 +378,7 @@ impl Host {
         };
         ServerRow {
             budget,
+            traffic: self.traffic_state(cfg),
             name: cfg.name.as_str().into(),
             url: cfg.url.as_str().into(),
             metrics: cfg.metrics(),
@@ -505,6 +523,13 @@ impl Session {
         }
     }
 
+    fn can_show_upgrade(&self, ui: &App, index: usize) -> bool {
+        !ui.get_masked()
+            && self.host_rows.row_data(index).is_some_and(|row| {
+                matches!(row.traffic, AgentTraffic::Missing | AgentTraffic::Totals)
+            })
+    }
+
     fn publish_insights(&self, ui: &App, hosts: &[Host]) {
         if let Some(host) = (ui.get_event_host() as usize)
             .checked_sub(1)
@@ -514,13 +539,21 @@ impl Session {
                 .borrow_mut()
                 .publish(ui, &host.key, crate::memo::now() / 1000);
         }
-        if ui.get_show_traffic() && ui.get_traffic_mode() == 1 {
-            if let Some(h) = self
-                .selected
-                .get()
-                .checked_sub(1)
-                .and_then(|i| hosts.get(i))
-            {
+        let Some(i) = self
+            .selected
+            .get()
+            .checked_sub(1)
+            .filter(|_| ui.get_show_traffic())
+        else {
+            return;
+        };
+        if ui.get_traffic_mode() == TrafficView::Upgrade && !self.can_show_upgrade(ui, i) {
+            // The next successful summary can already come from the upgraded
+            // agent. Switch back to the data instead of leaving stale advice.
+            ui.set_traffic_mode(TrafficView::Totals);
+        }
+        if ui.get_traffic_mode() == TrafficView::Week {
+            if let Some(h) = hosts.get(i) {
                 let old = ui.get_host_week();
                 let week = crate::traffic_view::week(&h.daily, &old);
                 if week != old {
@@ -560,7 +593,7 @@ impl Session {
         ui.set_event_host(0);
         ui.set_host_events(Default::default());
         ui.set_show_traffic(false);
-        ui.set_traffic_mode(0);
+        ui.set_traffic_mode(TrafficView::Totals);
         ui.set_host_week(Default::default());
         ui.set_trend_host(0);
         ui.set_trend_public(false);
@@ -621,16 +654,6 @@ impl Session {
             }
             return;
         }
-        if selected != 0 && ui.get_show_traffic() && matches!(action, "week" | "budget" | "totals")
-        {
-            ui.set_traffic_mode(match action {
-                "week" => 1,
-                "budget" => 2,
-                _ => 0,
-            });
-            self.publish_insights(ui, &self.hosts.borrow());
-            return;
-        }
         if matches!(action, "trend" | "comparison") {
             let public = action == "comparison" && !cfg.public_input().is_empty();
             if ui.get_trend_host() == index && ui.get_trend_public() == public {
@@ -646,7 +669,31 @@ impl Session {
             }
             return;
         }
-        if self.selected.get() != 0 {
+        if selected != 0 {
+            if !ui.get_show_traffic() {
+                return;
+            }
+            let view = match action {
+                "week" => TrafficView::Week,
+                "budget" => TrafficView::Budget,
+                "totals" => TrafficView::Totals,
+                "upgrade" if self.can_show_upgrade(ui, i) => TrafficView::Upgrade,
+                "copy-upgrade" | "copy-local-upgrade" => {
+                    if ui.get_traffic_mode() == TrafficView::Upgrade && self.can_show_upgrade(ui, i)
+                    {
+                        let command = if action == "copy-upgrade" {
+                            UPGRADE
+                        } else {
+                            LOCAL_UPGRADE
+                        };
+                        self.copy_note(ui, command);
+                    }
+                    return;
+                }
+                _ => return,
+            };
+            ui.set_traffic_mode(view);
+            self.publish_insights(ui, &self.hosts.borrow());
             return;
         }
         match action {
@@ -911,6 +958,47 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn traffic_help_only_describes_missing_data_on_a_successful_summary() {
+        use crate::collectors::traffic::{Daily, Totals};
+        let cfg: HostConfig =
+            toml::from_str("name = 'test'\nurl = '127.0.0.1'\ntoken_file = 'fixture'").unwrap();
+        let t = now();
+        let mut host = Host::new(&cfg);
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::Waiting);
+        host.record(t, None);
+        assert!(!host.row(&cfg, t).age.is_empty());
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::Unavailable);
+        let mut summary = Summary {
+            sampled_at: crate::memo::now() / 1000,
+            cpu: Some(1.),
+            ..Default::default()
+        };
+        host.record(t, Some(&summary));
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::Missing);
+        host.problem = CHECK_TOKEN;
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::Unavailable);
+        host.problem = "";
+        summary.uptime_secs = Some(0);
+        host.record(t, Some(&summary));
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::NoAdapter);
+        summary.traffic = Some(Totals::default());
+        host.record(t, Some(&summary));
+        assert_eq!(host.row(&cfg, t).traffic, AgentTraffic::Totals);
+        summary.daily = vec![Daily {
+            date: 20250102,
+            bytes: None,
+        }];
+        host.record(t, Some(&summary));
+        let current = host.row(&cfg, t);
+        assert_eq!(current.traffic, AgentTraffic::Daily);
+        host.record(t, None);
+        let stale = host.row(&cfg, t);
+        assert_eq!(stale.traffic, AgentTraffic::Unavailable);
+        assert_eq!(stale.today, current.today);
+        assert!(!stale.today.is_empty());
+    }
 
     #[test]
     fn background_checks_only_visit_enabled_resource_hosts_and_respect_slower_intervals() {

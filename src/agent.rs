@@ -45,7 +45,14 @@ fn installed_data_dir(key: &Path) -> Option<&Path> {
 }
 
 pub fn run() -> io::Result<()> {
-    let mut args = std::env::args_os().skip(2);
+    let mut args = std::env::args_os().skip(2).peekable();
+    // An updater can check the verified candidate before replacing a running
+    // agent, even if the desktop and the released agent share a version string.
+    // This command does not read credentials, sample the host or open a socket.
+    if args.len() == 1 && args.peek().is_some_and(|arg| arg == "--capabilities") {
+        println!("uptime traffic daily");
+        return Ok(());
+    }
     let mut listen = SocketAddr::from(([127, 0, 0, 1], 19190));
     let mut file = None;
     while let Some(arg) = args.next() {

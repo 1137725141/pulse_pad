@@ -28,6 +28,8 @@ impl Session {
             || ui.get_privacy_minutes() > 0
             || ui.get_vps_setup()
             || text.trim() == crate::remote::SETUP.trim()
+            || text.trim() == crate::remote::UPGRADE.trim()
+            || text.trim() == crate::remote::LOCAL_UPGRADE
             || self
                 .cfg
                 .borrow()

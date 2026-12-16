@@ -1,4 +1,4 @@
-import { Theme, SearchButton, AppTraffic, TrafficPeriod, HealthRow, Dot, CardSlot, CardData, CardValues, Action } from "../theme.slint";
+import { Theme, SearchButton, AppTraffic, TrafficPeriod, HealthRow, Dot, CardSlot, CardData, CardValues, Action, Chip } from "../theme.slint";
 import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 
@@ -124,16 +124,16 @@ export component MetricCard inherits Rectangle {
                 root.slot.key == "network" ? "网络详情" : root.grouped ? "应用  /  TOP 10" : "进程  /  TOP 10";
             font-size: 11px; font-family: root.ranked ? Theme.captions : Theme.ui-font; color: Theme.label; }
         if root.show-periods: Rectangle {
-            x: 0px; y: 2px; height: 20px; width: 130px;
-            for tab[i] in ["实时网速", "近 7 天"]: Action {
-                x: i * 66px; y: 0px; width: 63px; height: 20px; label: tab;
-                family: Theme.label-font(tab); type-size: 11px; ink: Theme.label;
-                selected: i == 0 ? root.app-traffic.period == TrafficPeriod.live-down || root.app-traffic.period == TrafficPeriod.live-up : root.app-traffic.period == TrafficPeriod.week;
-                triggered => { root.traffic-period(self.selected ? root.app-traffic.period : i == 0 ? TrafficPeriod.live-down : TrafficPeriod.week); }
+            x: 0px; y: 3px; height: 20px; width: 139px;
+            for tab[i] in ["实时网速", "近 7 天"]: Chip {
+                x: i * 76px; y: 0px; width: i == 0 ? 70px : 63px; height: parent.height; label: tab;
+                active: i == 0 ? root.app-traffic.period == TrafficPeriod.live-down || root.app-traffic.period == TrafficPeriod.live-up : root.app-traffic.period == TrafficPeriod.week;
+                description: (self.active ? "收起" : "查看") + tab;
+                triggered => { root.traffic-period(self.active ? root.app-traffic.period : i == 0 ? TrafficPeriod.live-down : TrafficPeriod.week); }
             }
         }
         if root.is-network && !root.remote && root.uptime != "": Text {
-            x: 130px; y: 2px; width: 145px; height: 19px; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+            x: 145px; y: 3px; width: 130px; height: 20px; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
             font-size: 11px; font-family: Theme.captions; color: Theme.muted; text: "已运行 " + root.uptime;
         }
         if root.ranked && !root.searching: Text {
