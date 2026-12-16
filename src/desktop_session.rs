@@ -8,8 +8,14 @@ use std::{
 impl Session {
     pub(super) fn start_desktop(self: &Rc<Self>, ui: &App) {
         *self.desktop.borrow_mut() = Some(crate::desktop::Desktop::new(ui.as_weak()));
+        if ui.get_masked() {
+            if let Some(d) = self.desktop.borrow().as_ref() {
+                d.set_clipboard_paused(true);
+            }
+        }
         let weak = Rc::downgrade(self);
         let mut poll = 0u8;
+        let mut last_minute = 0;
         self.sync_privacy(ui, crate::memo::now());
         self.check_due(ui, crate::memo::now());
         self.desktop_clock
@@ -24,8 +30,14 @@ impl Session {
                 if poll % 4 == 0 {
                     let now = crate::memo::now();
                     s.check_due(&ui, now);
+                    if last_minute != now / 60_000 {
+                        last_minute = now / 60_000;
+                        if ui.get_task_clock().today > 0 {
+                            s.publish_task_clock(&ui, &s.memo.borrow());
+                        }
+                    }
                     s.sync_privacy(&ui, now);
-                    if ui.get_privacy_minutes() == 0 {
+                    if !ui.get_masked() && ui.get_privacy_minutes() == 0 {
                         let text = s.desktop.borrow().as_ref().and_then(|d| d.clipboard());
                         if let Some(text) = text {
                             s.record_clipboard(&ui, &text);
@@ -131,18 +143,21 @@ impl Session {
         ui.set_confirm_pid(0);
     }
     pub(super) fn publish_pids(&self, ui: &App) {
-        ui.set_detail_pids(model(if self.selected.get() != 0 || ui.get_grouped() {
-            Vec::new()
-        } else {
-            self.identities
-                .borrow()
-                .iter()
-                .map(|id| if id.allowed() { id.pid } else { 0 })
-                .collect()
-        }));
+        ui.set_detail_pids(model(
+            if self.selected.get() != 0 || ui.get_grouped() || ui.get_masked() {
+                Vec::new()
+            } else {
+                self.identities
+                    .borrow()
+                    .iter()
+                    .map(|id| if id.allowed() { id.pid } else { 0 })
+                    .collect()
+            },
+        ));
     }
     pub(super) fn terminate(self: &Rc<Self>, ui: &App, row: i32) {
         if self.selected.get() != 0
+            || ui.get_masked()
             || ui.get_grouped()
             || !matches!(ui.get_drawer_key().as_str(), "cpu" | "memory")
         {
@@ -210,7 +225,11 @@ impl Session {
     pub(super) fn remind(&self, ui: &App, text: &str, always_notify: bool) {
         if always_notify || ui.get_mini() || !Self::visible(ui) {
             if let Some(d) = self.desktop.borrow().as_ref() {
-                d.notify(text);
+                d.notify(if ui.get_masked() {
+                    "有新的提醒，内容已遮罩"
+                } else {
+                    text
+                });
             }
         }
         if Self::visible(ui) {

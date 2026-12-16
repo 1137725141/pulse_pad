@@ -4,7 +4,7 @@ use super::{
     native,
     network::Rate,
     storage::{self, Capacity},
-    traffic::{Totals, Tracker},
+    traffic::{Daily, Totals, Tracker},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -139,6 +139,8 @@ pub struct Summary {
     pub uptime_secs: Option<u64>,
     #[serde(default)]
     pub traffic: Option<Totals>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub daily: Vec<Daily>,
     pub cpu: Option<f64>,
     pub peak: Option<f64>,
     pub temperature: Option<f64>,
@@ -231,6 +233,7 @@ impl Sampler {
             sampled_at,
             uptime_secs: uptime(),
             traffic,
+            daily: Vec::new(),
             cpu,
             peak,
             temperature,

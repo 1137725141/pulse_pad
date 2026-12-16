@@ -201,7 +201,22 @@ impl Service {
                 std::thread::sleep(Duration::from_millis(200));
                 t = now();
             }
-            self.latest = Some((t, self.sampler.read(t, 60, true, true)));
+            let mut sample = self.sampler.read(t, 60, true, true);
+            if let Some(ledger) = self
+                .sampler
+                .traffic
+                .as_ref()
+                .filter(|_| sample.traffic.is_some())
+            {
+                sample.daily = ledger.daily(31);
+                // Keep a complete week of dated rows even on a new machine.
+                while sample.daily.len() > 7
+                    && sample.daily.last().is_some_and(|d| d.bytes.is_none())
+                {
+                    sample.daily.pop();
+                }
+            }
+            self.latest = Some((t, sample));
         }
         &self.latest.as_ref().unwrap().1
     }

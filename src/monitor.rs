@@ -380,7 +380,7 @@ impl Monitor {
         rows
     }
 
-    pub fn network_rows(&self, remote: bool) -> Vec<DetailRow> {
+    pub fn network_rows(&self, remote: bool, masked: bool) -> Vec<DetailRow> {
         let mut rows = Vec::new();
         for (label, addr) in [
             ("LAN", self.latest.addresses.lan_ip),
@@ -389,7 +389,11 @@ impl Monitor {
             if let Some(ip) = addr {
                 rows.push(DetailRow {
                     label: label.into(),
-                    value: ip.to_string().into(),
+                    value: if masked {
+                        "•••".into()
+                    } else {
+                        ip.to_string().into()
+                    },
                 });
             }
         }
@@ -424,7 +428,14 @@ impl Monitor {
         };
         rows.extend(
             [
-                ("接口", rate.name.clone()),
+                (
+                    "接口",
+                    if masked {
+                        "•••".into()
+                    } else {
+                        rate.name.clone()
+                    },
+                ),
                 ("累计上传", volume(rate.sent)),
                 ("累计下载", volume(rate.received)),
             ]

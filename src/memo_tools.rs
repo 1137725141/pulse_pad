@@ -9,7 +9,7 @@ impl Session {
         let minutes = until.map_or(0, |end| {
             end.saturating_sub(now).div_ceil(60_000).min(10) as i32
         });
-        if (minutes > 0) != (ui.get_privacy_minutes() > 0) {
+        if !ui.get_masked() && (minutes > 0) != (ui.get_privacy_minutes() > 0) {
             if let Some(d) = self.desktop.borrow().as_ref() {
                 d.set_clipboard_paused(minutes > 0);
             }
@@ -24,7 +24,8 @@ impl Session {
     }
 
     pub(super) fn record_clipboard(&self, ui: &App, text: &str) {
-        if ui.get_privacy_minutes() > 0
+        if ui.get_masked()
+            || ui.get_privacy_minutes() > 0
             || ui.get_vps_setup()
             || text.trim() == crate::remote::SETUP.trim()
             || self
@@ -275,6 +276,9 @@ impl Session {
         ui.set_focus_task(-1);
     }
     pub(super) fn open_search(self: &Rc<Self>, ui: &App) {
+        if ui.get_masked() {
+            return;
+        }
         if ui.get_mini() {
             self.desktop_action(ui, "mini");
         }

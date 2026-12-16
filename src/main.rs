@@ -16,6 +16,7 @@ mod remote;
 mod renderer;
 mod repository;
 mod singleton;
+mod traffic_view;
 mod update;
 mod window_geometry;
 
@@ -52,6 +53,7 @@ struct Session {
     sampler: RefCell<collectors::summary::Sampler>,
     selected: Cell<usize>,
     hosts: RefCell<Vec<remote::Host>>,
+    journal: RefCell<remote::Journal>,
     host_rows: Rc<VecModel<ServerRow>>,
     probes: RefCell<probes::Checks>,
     focus: RefCell<focus::Focus>,
@@ -136,6 +138,7 @@ impl Session {
             sampler: RefCell::new(sampler),
             selected: Cell::new(0),
             host_rows: Default::default(),
+            journal: RefCell::new(remote::Journal::open(&dir, &cfg.remote_hosts)),
             hosts: RefCell::new(
                 cfg.remote_hosts
                     .iter()
@@ -224,7 +227,11 @@ impl Session {
         // Slot geometry depends only on card identity/order. Image updates can
         // invalidate the small plot without invalidating the card layout.
         for (i, reading) in monitor.cards.iter().enumerate() {
-            update_row(&self.readings, i, reading.clone());
+            let mut reading = reading.clone();
+            if cfg.privacy_mask && CARDS[i] == "network" {
+                reading.badge = Default::default();
+            }
+            update_row(&self.readings, i, reading);
             update_row(&self.values, i, monitor.values[i].clone());
             let chart = &monitor.charts[i];
             // Slint 1.12 compares two empty images as unequal.
@@ -258,14 +265,18 @@ impl Session {
             self.cards.remove(self.cards.row_count() - 1);
         }
         if ui.get_settings() {
-            let interfaces = monitor.interfaces(&cfg);
+            let interfaces = if cfg.privacy_mask {
+                Vec::new()
+            } else {
+                monitor.interfaces(&cfg)
+            };
             if !ui.get_interfaces().iter().eq(interfaces.iter().cloned()) {
                 ui.set_interfaces(model(interfaces));
             }
         }
         if ui.get_drawer_key().as_str() == "network" {
             let remote = self.selected.get() != 0;
-            let rows = monitor.network_rows(remote);
+            let rows = monitor.network_rows(remote, cfg.privacy_mask);
             if !remote {
                 self.render_traffic(ui, monitor, ui.get_app_traffic().period);
             }
@@ -278,62 +289,9 @@ impl Session {
         }
     }
 
-    fn render_traffic(&self, ui: &App, monitor: &Monitor, period: TrafficPeriod) {
-        use collectors::traffic::amount;
-        let sampler = self.sampler.borrow();
-        let Some(tracker) = &sampler.traffic else {
-            ui.set_app_traffic(Default::default());
-            return;
-        };
-        let current = ui.get_app_traffic();
-        // An unrecognized NIC can still have attributable application
-        // traffic. Keep both lookups available without claiming a zero total.
-        let total = |n: Option<u64>| n.map(amount).unwrap_or_else(|| "—".into()).into();
-        let totals = monitor.latest.traffic;
-        let mut info = AppTraffic {
-            period,
-            saved: tracker.persistent(),
-            today_up: total(totals.map(|t| t.today.up)),
-            today_down: total(totals.map(|t| t.today.down)),
-            month_up: total(totals.map(|t| t.month.up)),
-            month_down: total(totals.map(|t| t.month.down)),
-            ..Default::default()
-        };
-        if period != TrafficPeriod::Closed {
-            let ranks = tracker.rankings(period == TrafficPeriod::Month);
-            let rows = |entries: Vec<(String, u64)>, old: &ModelRc<DetailRow>| {
-                let next: Vec<_> = entries
-                    .into_iter()
-                    .map(|(name, bytes)| DetailRow {
-                        label: name.into(),
-                        value: if bytes < 1000 {
-                            format!("{bytes} B")
-                        } else {
-                            amount(bytes)
-                        }
-                        .into(),
-                    })
-                    .collect();
-                // Preserve Slint delegates for unchanged rankings, even if
-                // the opposite direction or the interface counters changed.
-                if old.iter().eq(next.iter().cloned()) {
-                    old.clone()
-                } else {
-                    model(next)
-                }
-            };
-            info.uploads = rows(ranks.up, &current.uploads);
-            info.downloads = rows(ranks.down, &current.downloads);
-            info.caption = ranks.caption.into();
-        }
-        if info != current {
-            ui.set_app_traffic(info);
-        }
-    }
-
-    fn allow_socket_lookup(&self, visible: bool) {
-        if let Some(tracker) = &self.sampler.borrow().traffic {
-            tracker.expand_apps(visible);
+    fn app_traffic_view(&self, period: TrafficPeriod) {
+        if let Some(tracker) = &mut self.sampler.borrow_mut().traffic {
+            tracker.expand_apps(period.applications(), period.live());
         }
     }
 
@@ -353,6 +311,7 @@ impl Session {
 
     fn render_tasks(&self, ui: &App) {
         let memo = self.memo.borrow();
+        self.publish_task_clock(ui, &memo);
         let rows = memo
             .display_order()
             .into_iter()
@@ -361,6 +320,7 @@ impl Session {
                 TaskRow {
                     index_key: i as i32,
                     title: t.text.clone().into(),
+                    minutes: t.focused_minutes.min(i32::MAX as u32) as i32,
                     starred: t.starred,
                     due: t
                         .remind_at
@@ -389,7 +349,7 @@ impl Session {
     }
 
     fn reset_drawer(&self, ui: &App) {
-        self.allow_socket_lookup(false);
+        self.app_traffic_view(TrafficPeriod::Closed);
         ui.set_app_traffic(Default::default());
         self.reset_confirmation(ui);
         self.identities.borrow_mut().clear();
@@ -405,7 +365,7 @@ impl Session {
     }
 
     fn pause_view(&self, ui: &App) {
-        self.allow_socket_lookup(false);
+        self.app_traffic_view(TrafficPeriod::Closed);
         if !self.view_paused.replace(true) {
             self.cancel(ui);
             if let Some(i) = self.selected.get().checked_sub(1) {
@@ -557,7 +517,11 @@ impl Session {
         }
         let local = dashboard && !ui.get_vps();
         let network = local && ui.get_drawer_key() == "network";
-        self.allow_socket_lookup(network && ui.get_app_traffic().period != TrafficPeriod::Closed);
+        self.app_traffic_view(if network {
+            ui.get_app_traffic().period
+        } else {
+            TrafficPeriod::Closed
+        });
         let sampled = self.sample_local(ui, cause, now, hidden, network);
         self.poll_hosts(ui, resumed, false);
         if hidden {
@@ -751,6 +715,46 @@ impl Session {
         self.refresh(ui, Refresh::View);
     }
 
+    fn toggle_mask(&self, ui: &App) {
+        let masked = !ui.get_masked();
+        self.cfg.borrow_mut().privacy_mask = masked;
+        ui.set_masked(masked);
+        if let Some(d) = self.desktop.borrow().as_ref() {
+            d.set_clipboard_paused(masked || ui.get_privacy_minutes() > 0);
+        }
+        ui.set_host_menu(0);
+        self.clear_trend(ui);
+        self.close_search(ui);
+        self.reset_confirmation(ui);
+        self.publish_pids(ui);
+        if masked && !ui.get_process_query().is_empty() {
+            ui.set_process_query("".into());
+            self.cancel(ui);
+            self.cpu_cache.take();
+            self.update_rows(Vec::new());
+        }
+        ui.set_selected_interface(if masked {
+            Default::default()
+        } else {
+            self.cfg
+                .borrow()
+                .network
+                .selected
+                .as_deref()
+                .unwrap_or("")
+                .into()
+        });
+        self.publish_task_clock(ui, &self.memo.borrow());
+        self.publish_hosts();
+        self.render_cards(ui);
+        if ui.get_drawer_key() == "network" && !ui.get_vps() {
+            self.probes
+                .borrow_mut()
+                .poll(ui, &self.cfg.borrow().probes, false);
+        }
+        self.save_config(ui);
+    }
+
     fn apply_pin(ui: &App) {
         let level = if ui.get_pinned() {
             winit::window::WindowLevel::AlwaysOnTop
@@ -799,6 +803,7 @@ impl Session {
         match action {
             "done" => {
                 task.done = !task.done;
+                task.linked = false;
                 task.remind_at = None;
             }
             "star" => task.starred = !task.starred,
@@ -981,6 +986,9 @@ impl Session {
             s.save_config(&w);
         });
         ui.on_focus_ring(renderer::gauge::countdown);
+        bind!(on_link_task, |s, w, index, minutes, replace| {
+            s.link_task(&w, index, minutes, replace);
+        });
         bind!(on_focus_action, |s, w, action| {
             s.focus_action(&w, action.as_str());
         });
@@ -1011,8 +1019,10 @@ impl Session {
             w.set_alerts_enabled(enabled);
             s.cfg.borrow_mut().alerts_enabled = enabled;
             s.alerts.replace(Default::default());
-            s.pause_host_alerts();
             s.save_config(&w);
+        });
+        bind!(on_toggle_mask, |s, w| {
+            s.toggle_mask(&w);
         });
         bind!(on_open_search, |s, w| {
             s.open_search(&w);
@@ -1124,6 +1134,19 @@ impl Session {
             s.copy_note(&w, remote::SETUP);
         });
         let session = Rc::downgrade(self);
+        ui.on_save_budget(move |gb, day, direction| {
+            let Some(s) = session.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            let Some(w) = s.ui.upgrade() else {
+                return "窗口已关闭".into();
+            };
+            s.save_budget(&w, &gb, &day, direction)
+                .err()
+                .unwrap_or_default()
+                .into()
+        });
+        let session = Rc::downgrade(self);
         ui.on_configure_host(
             move |index, name, address, metrics, secret_input, public_address, delete| {
                 let Some(s) = session.upgrade() else {
@@ -1168,7 +1191,7 @@ impl Session {
                 } else {
                     period
                 };
-                s.allow_socket_lookup(next != TrafficPeriod::Closed);
+                s.app_traffic_view(next);
                 s.render_traffic(&w, &s.monitor.borrow(), next);
             }
         });
@@ -1290,6 +1313,7 @@ impl Session {
         });
         let weak = Rc::downgrade(self);
         let mut ctrl = false;
+        let mut shift = false;
         let mut meta = false;
         let mut pointer = None;
         let mut native_drag = false;
@@ -1381,10 +1405,12 @@ impl Session {
                 }
                 WindowEvent::ModifiersChanged(m) => {
                     ctrl = m.state().control_key();
+                    shift = m.state().shift_key();
                     meta = cfg!(target_os = "macos") && m.state().super_key();
                 }
                 WindowEvent::Focused(false) => {
                     ctrl = false;
+                    shift = false;
                     meta = false;
                 }
                 WindowEvent::KeyboardInput { event, .. }
@@ -1393,6 +1419,12 @@ impl Session {
                     if let Key::Character(ch) = &event.logical_key {
                         if let Some(s) = weak.upgrade() {
                             if let Some(w) = s.ui.upgrade() {
+                                if shift && matches!(ch.as_str(), "p" | "P") {
+                                    if !event.repeat {
+                                        w.invoke_toggle_mask();
+                                    }
+                                    return EventResult::PreventDefault;
+                                }
                                 let action = match ch.as_str() {
                                     "f" | "F" => Some(4),
                                     _ if !ctrl => return EventResult::Propagate,
@@ -1463,6 +1495,7 @@ fn initialize(
     ui.set_ui_scale_percent(cfg.ui_scale_percent);
     ui.set_close_to_tray(cfg.close_to_tray);
     ui.set_alerts_enabled(cfg.alerts_enabled);
+    ui.set_masked(cfg.privacy_mask);
     ui.set_vps_background(cfg.vps_background);
     ui.set_mini_layout(cfg.mini_layout());
     ui.set_pinned(cfg.always_on_top);
@@ -1480,7 +1513,9 @@ fn initialize(
         }
     });
     ui.set_interval(cfg.refresh_seconds as i32);
-    ui.set_selected_interface(cfg.network.selected.as_deref().unwrap_or("").into());
+    if !cfg.privacy_mask {
+        ui.set_selected_interface(cfg.network.selected.as_deref().unwrap_or("").into());
+    }
     ui.set_frameless(cfg.frameless);
     ui.set_grouped(cfg.group_processes_by_app);
     ui.set_github_repo(cfg.github_repo.as_str().into());

@@ -2,6 +2,7 @@ import { Theme, AppTraffic, TrafficPeriod, HealthRow, CardSlot, CardData, CardVa
 import { MetricCard } from "../components/metric_card.slint";
 
 export component MonitorPage inherits VerticalLayout {
+    in property <bool> masked;
     in property <length> network-height;
     in property <[HealthRow]> health;
     in property <string> memory-line;
@@ -32,6 +33,7 @@ export component MonitorPage inherits VerticalLayout {
     callback refresh();
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
+        masked: root.masked;
         peak-label: root.peak-label; uptime: root.uptime;
         app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
         process-query: root.process-query; filter-process(text) => { root.filter-process(text); }

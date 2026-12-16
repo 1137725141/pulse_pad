@@ -451,6 +451,15 @@ fn local_network_period_rows_switch_independent_top_fives_and_collapse() {
     assert_eq!(d.ui.get_detail_pids().row_count(), 0);
     d.session.render_cards(&d.ui);
     assert!(d.ui.get_app_traffic() == daily);
+    d.ui.invoke_toggle_mask();
+    let masked = d.ui.get_app_traffic();
+    assert_eq!(masked.uploads.row_data(0).unwrap().label, "App 01");
+    assert!(masked.downloads.iter().all(|r| !r.label.contains("Editor")));
+    d.ui.invoke_toggle_mask();
+    assert_eq!(
+        d.ui.get_app_traffic().uploads.row_data(0).unwrap().label,
+        "Editor 7"
+    );
     d.click(284., 356.);
     let monthly = d.ui.get_app_traffic();
     assert_eq!(monthly.period, TrafficPeriod::Month);
@@ -1023,7 +1032,7 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_frame_height(), 516.);
     d.ui.invoke_host_action(1, "traffic".into());
     assert!(d.ui.get_show_traffic() && d.ui.get_trend_host() == 0);
-    assert_eq!(d.ui.get_frame_height(), 423.);
+    assert_eq!(d.ui.get_frame_height(), 456.);
     d.ui.invoke_activate("memory".into());
     assert!(!d.ui.get_show_traffic());
     d.ui.invoke_grouping(true);
@@ -1521,4 +1530,296 @@ fn search_from_another_page_locates_all_three_types_without_writing_history() {
     assert!(!std::fs::read_to_string(d.dir.join("memos.json"))
         .unwrap()
         .contains("example command"));
+}
+
+#[test]
+fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
+    let d = Desktop::new();
+    d.click(120., 270.);
+    d.draw();
+    let base = d.ui.get_frame_height();
+    d.click(53., 312.);
+    d.draw();
+    assert_eq!(d.ui.get_frame_height(), 560.);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::LiveDown);
+    d.click(174., 381.);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::LiveUp);
+    d.click(270., 381.);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::LiveDown);
+    d.click(114., 312.);
+    d.draw();
+    let info = d.ui.get_app_traffic();
+    assert_eq!(info.period, TrafficPeriod::Week);
+    assert_eq!(info.week.days.row_count(), 7);
+    assert_eq!(info.week.days.row_data(0).unwrap().label, "今日");
+    assert!(info.speeds.row_count() == 0 && info.uploads.row_count() == 0);
+    assert_eq!(d.ui.get_frame_height(), 570.);
+    d.click(114., 312.);
+    assert_eq!(d.ui.get_frame_height(), base);
+    d.session.monitor.borrow_mut().latest.addresses.lan_ip =
+        Some(std::net::Ipv4Addr::LOCALHOST.into());
+    d.session.render_cards(&d.ui);
+    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "127.0.0.1");
+    d.ui.invoke_toggle_mask();
+    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "•••");
+    assert!(d.ui.get_readings().row_data(3).unwrap().badge.is_empty());
+    d.ui.invoke_toggle_mask();
+    assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "127.0.0.1");
+}
+
+#[test]
+fn live_app_drawer_has_five_aligned_rows_and_opens_both_totals_in_place() {
+    let d = Desktop::new();
+    d.click(120., 270.);
+    d.ui.invoke_traffic_period(TrafficPeriod::LiveDown);
+    let mut traffic = d.ui.get_app_traffic();
+    traffic.speeds = model(
+        (1..=5)
+            .map(|i| SpeedRow {
+                label: format!("Example {i} with a long name").into(),
+                up: "123.4 KB/s".into(),
+                down: "567.8 MB/s".into(),
+                fraction: (6 - i) as f32 / 5.,
+                today: "↑ 12.4 MB   ↓ 26.9 MB".into(),
+                month: "↑ 48.5 GB   ↓ 95.1 GB".into(),
+            })
+            .collect(),
+    );
+    d.ui.set_app_traffic(traffic);
+    d.draw();
+    let frame = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 320 * 560];
+        d.ui.window().request_redraw();
+        d.window.draw_if_needed(|r| {
+            r.render(&mut pixels, 320);
+        });
+        pixels
+    };
+    let list = frame();
+    for y in (394..=482).step_by(22) {
+        for (left, right) in [(25, 125), (150, 218), (225, 294)] {
+            assert!((y..y + 18).any(|row| (left..right).any(|x| list[row * 320 + x].g > 120)));
+        }
+    }
+    d.click(71., 490.);
+    assert_eq!(d.ui.get_frame_height(), 560.);
+    let details = frame();
+    for top in [505, 523] {
+        assert!((top..top + 14).any(|y| (30..200).any(|x| details[320 * y + x].g > 130)));
+    }
+    assert_ne!(&list[505 * 320..540 * 320], &details[505 * 320..540 * 320]);
+    d.click(71., 490.);
+    assert_eq!(&frame()[505 * 320..540 * 320], &list[505 * 320..540 * 320]);
+}
+
+#[test]
+fn task_focus_uses_one_clock_across_sort_pause_completion_and_rest() {
+    let d = Desktop::new();
+    d.ui.invoke_change_mini("speed".into());
+    d.ui.invoke_page(true);
+    d.ui.invoke_add("Draft".into());
+    d.ui.invoke_add("Draft".into());
+    d.click(223., 145.);
+    d.click(159., 101.);
+    d.click(60., 126. + 65.);
+    d.click(145., 328.);
+    d.draw();
+    assert!(d.ui.get_mini() && d.ui.get_focusing());
+    assert_eq!(d.ui.get_focus_label(), "15:00");
+    assert_eq!(d.ui.get_task_clock().task, 1);
+    assert_ne!(d.ui.get_focus_minutes() as u64, d.config().focus_minutes);
+    assert!(!d.ui.invoke_drag_at(240., 18.));
+    d.click(240., 18.);
+    assert!(d.ui.get_focus_paused() && !d.session.focus_clock.running());
+    d.click(240., 18.);
+    d.ui.invoke_desktop_action("mini".into());
+    d.ui.invoke_rename_task(0, "Changed".into());
+    d.ui.invoke_task_action(1, "star".into());
+    d.ui.invoke_link_task(1, 45, false);
+    assert_eq!(d.ui.get_task_clock().title, "Changed");
+    let at = collectors::summary::now() + Duration::from_secs(1000);
+    d.session.focus_action_at(&d.ui, "tick", at);
+    d.session
+        .focus_action_at(&d.ui, "tick", at + Duration::from_secs(2));
+    assert!(d.ui.get_task_clock().finished && d.ui.get_alert_pulse());
+    assert_eq!(d.ui.get_task_clock().today, 15);
+    assert_eq!(d.ui.get_completed(), 0);
+    assert!(!d.session.focus_clock.running());
+    d.ui.invoke_desktop_action("mini".into());
+    d.draw();
+    d.click(245., 18.);
+    assert_eq!(d.ui.get_focus_label(), "05:00");
+    assert!(d.ui.get_task_clock().rest);
+    d.session.focus_action_at(&d.ui, "tick", at);
+    assert_eq!(d.ui.get_task_clock().today, 15);
+    d.click(194., 18.);
+    assert_eq!(d.ui.get_focus_label(), "15:00");
+    d.session.focus_action_at(&d.ui, "tick", at);
+    d.click(146., 18.);
+    assert_eq!(d.ui.get_completed(), 1);
+    assert_eq!(d.ui.get_task_clock().task, 0);
+    assert_eq!(d.ui.get_focus_label(), "25:00");
+    assert!(!d.ui.get_mini_layout().timer);
+    d.advance(500);
+    let saved = load(&d.dir).unwrap().1;
+    assert!(saved.tasks[0].done && !saved.tasks[1].done && !saved.tasks[0].linked);
+    assert_eq!(saved.tasks[0].focused_minutes, 30);
+    assert_eq!(saved.today_focus.unwrap().1, 30);
+}
+
+#[test]
+fn linked_task_survives_index_changes_but_deletion_and_stop_detach() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    for s in ["old", "duplicate", "duplicate"] {
+        d.ui.invoke_add(s.into());
+    }
+    d.ui.invoke_link_task(2, 25, false);
+    d.ui.invoke_desktop_action("mini".into());
+    d.ui.invoke_task_action(0, "done".into());
+    d.ui.invoke_clear_done();
+    assert_eq!(d.ui.get_task_clock().task, 2);
+    d.ui.invoke_task_action(0, "delete".into());
+    assert_eq!(d.ui.get_task_clock().task, 1);
+    d.ui.invoke_task_action(0, "delete".into());
+    assert_eq!(d.ui.get_task_clock().task, 0);
+    assert!(!d.session.focus_clock.running());
+    d.ui.invoke_add("New".into());
+    d.ui.invoke_focus_action("toggle".into());
+    d.ui.invoke_link_task(0, 15, false);
+    assert!(!d.ui.get_mini() && d.ui.get_task_clock().task == 0);
+    d.ui.invoke_link_task(0, 15, true);
+    assert!(d.ui.get_mini() && d.ui.get_task_clock().task == 1);
+    d.ui.invoke_toggle_mask();
+    assert!(!d.ui.get_task_clock().title.contains("New"));
+    d.ui.invoke_toggle_mask();
+    assert_eq!(d.ui.get_task_clock().title, "New");
+    d.click(300., 18.);
+    assert!(!d.ui.get_focusing() && d.ui.get_task_clock().task == 0);
+    assert_eq!(d.ui.get_completed(), 0);
+}
+
+#[test]
+fn screen_mask_keeps_edits_and_blocks_clipboard_search_and_remote_identity() {
+    let d = Desktop::new();
+    d.ui.invoke_open_settings();
+    d.click(245., 54.);
+    assert!(d.ui.get_masked() && d.config().privacy_mask);
+    d.ui.invoke_page(true);
+    d.ui.invoke_open_search();
+    assert!(!d.ui.get_search_open());
+    d.session.record_clipboard(&d.ui, "not recorded");
+    assert_eq!(d.ui.get_clips().row_count(), 0);
+    d.click(159., 262.);
+    assert!(!d.ui.get_masked());
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    d.ui.set_note_body("My draft".into());
+    d.ui.invoke_changed_text("My draft".into());
+    d.ui.invoke_toggle_mask();
+    d.draw();
+    assert!(d.ui.get_masked());
+    d.ui.invoke_toggle_mask();
+    d.draw();
+    assert!(d.ui.get_editing_note());
+    assert_eq!(d.ui.get_note_body(), "My draft");
+    d.ui.invoke_open_vps();
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "My draft");
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "Example".into(),
+            "127.0.0.1:1".into(),
+            false,
+            "".into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    d.ui.invoke_toggle_mask();
+    let row = d.ui.get_hosts().row_data(0).unwrap();
+    assert_eq!(row.name, "VPS 01");
+    assert!(row.url.is_empty() && !row.public_address.contains("127.0.0.1"));
+    assert_ne!(
+        d.ui.invoke_configure_host(1, "".into(), "".into(), false, "".into(), "".into(), true),
+        ""
+    );
+    d.ui.invoke_host_action(1, "copy-public".into());
+    assert!(d.ui.get_copy_status().is_empty());
+    d.ui.invoke_toggle_mask();
+    assert_eq!(d.ui.get_hosts().row_data(0).unwrap().name, "Example");
+    assert!(!d.config().privacy_mask);
+}
+
+#[test]
+fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    let key = format!("fixture-{}", std::process::id());
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "Example".into(),
+            "127.0.0.1:1".into(),
+            true,
+            key.clone().into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    d.click(282., 93.);
+    d.click(270., 174.);
+    assert_eq!(d.ui.get_event_host(), 1);
+    d.ui.invoke_host_action(1, "trend".into());
+    assert_eq!(d.ui.get_event_host(), 0);
+    d.ui.invoke_select_host(1);
+    d.click(184., 84.);
+    assert_eq!(d.ui.get_frame_height(), 516.);
+    assert_eq!(d.ui.get_event_host(), 1);
+    d.click(252., 84.);
+    assert!(d.ui.get_show_traffic() && d.ui.get_event_host() == 0);
+    d.click(52., 163.);
+    assert_eq!(d.ui.get_traffic_mode(), 1);
+    d.click(42., 116.);
+    d.click(262., 163.);
+    d.draw();
+    assert_eq!(d.ui.get_traffic_mode(), 2);
+    assert_ne!(d.ui.invoke_save_budget("50".into(), "32".into(), 0), "");
+    assert_eq!(d.ui.invoke_save_budget("50".into(), "18".into(), 1), "");
+    assert_eq!(d.ui.get_frame_height(), 520.);
+    let saved = d.config().remote_hosts.remove(0);
+    assert_eq!(saved.inline_key.as_deref(), Some(key.as_str()));
+    let budget = d.ui.get_hosts().row_data(0).unwrap().budget;
+    assert_eq!((budget.gb, budget.reset, budget.direction), (50, 18, 1));
+    d.ui.invoke_activate("cpu".into());
+    assert!(!d.ui.get_show_traffic() && d.ui.get_event_host() == 0);
+    d.ui.invoke_select_host(0);
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            1,
+            "Other".into(),
+            "127.0.0.1:1".into(),
+            true,
+            "".into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    assert_eq!(saved.quota, d.config().remote_hosts[0].quota);
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            1,
+            "Other".into(),
+            "127.0.0.1:2".into(),
+            true,
+            key.into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    assert!(d.config().remote_hosts[0].quota.is_none());
 }

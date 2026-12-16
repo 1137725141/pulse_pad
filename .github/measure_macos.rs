@@ -65,12 +65,13 @@ pub(super) fn isolate() -> io::Result<tempfile::TempDir> {
     Ok(dir)
 }
 
-const CASES: [(&str, bool); 5] = [
+const CASES: [(&str, bool); 6] = [
     ("cpu", true),
     ("cpu", false),
     ("memory", true),
     ("memory", false),
-    ("network", true),
+    ("monthly", true),
+    ("live", true),
 ];
 const WARMUP: Duration = Duration::from_secs(10);
 const WINDOW: Duration = Duration::from_secs(61);
@@ -198,11 +199,19 @@ pub(super) fn start(ui: &App) -> Measurement {
     let timer = Timer::default();
     println!("AppKit bench PID={} units=bytes footprint_peak_limit_exclusive={FOOTPRINT_LIMIT} footprint_delta_limit={GROWTH_LIMIT} single_core_limit_exclusive=3%", std::process::id());
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
-        let Some(&(drawer, grouped)) = CASES.get(case) else { return };
+        let Some(&(view, grouped)) = CASES.get(case) else { return };
         let ui = ui.unwrap();
-        let traffic = drawer == "network";
-        if ui.get_drawer_key() != drawer || (!traffic && ui.get_grouped() != grouped) {
-            println!("begin drawer={drawer} grouped={grouped}");
+        let period = match view {
+            "monthly" => Some(TrafficPeriod::Month),
+            "live" => Some(TrafficPeriod::LiveDown),
+            _ => None,
+        };
+        let traffic = period.is_some();
+        let drawer = if traffic { "network" } else { view };
+        if ui.get_drawer_key() != drawer
+            || (!traffic && ui.get_grouped() != grouped)
+            || period.is_some_and(|p| ui.get_app_traffic().period != p) {
+            println!("begin view={view} grouped={grouped}");
             checkpoint("before drawer change");
             if !traffic {
                 ui.invoke_grouping(grouped);
@@ -210,8 +219,8 @@ pub(super) fn start(ui: &App) -> Measurement {
             if ui.get_drawer_key() != drawer {
                 ui.invoke_activate(drawer.into());
             }
-            if traffic {
-                ui.invoke_traffic_period(TrafficPeriod::Month);
+            if let Some(p) = period {
+                ui.invoke_traffic_period(p);
             }
             checkpoint("drawer requested");
             since = Instant::now();
@@ -224,7 +233,14 @@ pub(super) fn start(ui: &App) -> Measurement {
             warmup_peak = warmup_peak.max(footprint);
             return;
         }
-        let rows = if traffic {
+        let rows = if view == "live" {
+            let info = ui.get_app_traffic();
+            assert_eq!(info.period, TrafficPeriod::LiveDown);
+            assert_eq!(ui.get_frame_height(), 560.);
+            assert!(!info.caption.is_empty() && info.speeds.row_count() <= 5);
+            // The runner may have no active attributable internet connections.
+            info.speeds.row_count()
+        } else if traffic {
             let info = ui.get_app_traffic();
             assert_eq!(info.period, TrafficPeriod::Month);
             assert_eq!((info.uploads.row_count(), info.downloads.row_count()), (5, 5));
@@ -264,9 +280,12 @@ pub(super) fn start(ui: &App) -> Measurement {
         if drawer == "memory" {
             assert!(ui.get_memory_line().starts_with("Swap "), "missing swap summary");
         }
-        let ok = lifetime_peak < FOOTPRINT_LIMIT && sized && stats.min_rows > 0 && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
-        println!("{drawer} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} lifetime_peak={lifetime_peak} CPU={cpu:.2}% passed={ok}",
+        let ok = lifetime_peak < FOOTPRINT_LIMIT && sized && (view == "live" || stats.min_rows > 0) && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
+        println!("{view} grouped={grouped} elapsed={seconds:.1}s scale={scale} window_width={pixel_width} chart_width={graph_width} samples={} min_rows={} phys_footprint[{}] rss[{}] warmup_footprint_peak={warmup_peak} lifetime_peak={lifetime_peak} CPU={cpu:.2}% passed={ok}",
             stats.samples, stats.min_rows, stats.footprint, stats.rss);
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            println!("::notice title=PulsePad resources::{view} grouped={grouped} scale={scale} cpu_percent={cpu:.2} phys_footprint[{}] warmup_peak={warmup_peak} lifetime_peak={lifetime_peak} min_rows={} passed={ok}", stats.footprint, stats.min_rows);
+        }
         count.set(count.get() + usize::from(ok));
         case += 1;
         if case == CASES.len() {

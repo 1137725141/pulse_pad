@@ -24,6 +24,8 @@ component InterfaceChoice inherits Rectangle {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <bool> masked;
+    callback toggle-mask();
     in property <MiniLayout> mini-layout;
     callback change-mini(string);
     in property <bool> vps-background;
@@ -57,7 +59,12 @@ export component SettingsPage inherits Rectangle {
         x: 118px + i * 48px; y: 0px; width: 46px; height: 24px; label: percent + "%";
         selected: root.ui-scale-percent == percent; triggered => { root.change-scale(percent); }
     }
-    Action { x: parent.width - 50px; y: 0px; width: 48px; height: 24px; label: "返回"; triggered => { root.back(); } }
+    Action { x: 215px; y: 0px; width: 44px; height: 24px; label: "遮罩"; selected: root.masked;
+        family: Theme.label-font(self.label); type-size: 12px; ink: Theme.label;
+        description: "隐私遮罩 · Ctrl 或 Command + Shift + P";
+        background: self.selected ? Theme.memory.with-alpha(0.18) : self.hovered ? Theme.hover : Theme.card;
+        triggered => { root.toggle-mask(); } }
+    Action { x: 260px; y: 0px; width: 40px; height: 24px; label: "返回"; triggered => { root.back(); } }
     Rectangle {
       x: 0px; y: 32px; width: parent.width; height: parent.height - 32px; clip: true;
       outer := ScrollView {
@@ -104,7 +111,13 @@ export component SettingsPage inherits Rectangle {
             Group {
                 x: 0px; y: 279px; width: parent.width; height: 112px;
                 Caption { x: 12px; y: 4px; height: 22px; text: "网络监测接口"; }
+                if root.masked: Caption {
+                    x: 12px; y: 29px; width: parent.width - 24px; height: 64px;
+                    text: "隐私遮罩  ·  Ctrl / Cmd + Shift + P";
+                    font-family: Theme.label-font(self.text); horizontal-alignment: center;
+                }
                 list := ScrollView {
+                    visible: !root.masked;
                     x: 8px; y: 28px; width: parent.width - 16px; height: 77px; viewport-width: self.visible-width;
                     VerticalLayout {
                         width: list.visible-width; alignment: start;
@@ -167,8 +180,10 @@ export component SettingsPage inherits Rectangle {
                 Rectangle {
                     x: 12px; y: 56px; width: parent.width - 24px; height: 25px; border-radius: 6px;
                     background: Theme.field; border-width: 1px; border-color: editor.has-focus ? Theme.cpu : Theme.divider;
-                    if editor.text == "": Text { x: 7px; text: "GitHub · owner/repo"; color: Theme.muted; vertical-alignment: center; }
+                    if !root.masked && editor.text == "": Text { x: 7px; text: "GitHub · owner/repo"; color: Theme.muted; vertical-alignment: center; }
+                    if root.masked: Caption { x: 7px; height: parent.height; text: "GitHub  ·  已遮罩"; font-family: Theme.label-font(self.text); }
                     editor := TextInput { x: 7px; width: parent.width - 14px; height: parent.height; single-line: true;
+                        visible: !root.masked;
                         accessible-label: "GitHub owner/repo"; color: Theme.text; text: root.github-repo;
                         edited => {root.repo-change(self.text);} accepted => {root.check-updates();} }
                 }

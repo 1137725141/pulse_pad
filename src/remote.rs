@@ -2,6 +2,8 @@
 //! carries its drawer generation, and returns only plain Rust data.
 mod alerts;
 mod configure;
+mod history;
+mod quota;
 mod routes;
 mod transport;
 mod trend;
@@ -17,6 +19,8 @@ use crate::{
 use configure::endpoint;
 pub(super) use configure::LIMIT;
 pub(crate) use configure::SETUP;
+pub(crate) use history::Journal;
+use quota::Quota;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use slint::{ComponentHandle, Model};
 use std::{
@@ -38,6 +42,8 @@ pub struct HostConfig {
     pub poll_interval_secs: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<Quota>,
 }
 fn default_interval() -> u64 {
     5
@@ -197,7 +203,8 @@ impl Reply {
         let response = client.get::<Summary>("/v1/summary");
         self.ping = client.handshake.get().copied();
         let s = response?.ok_or("等待采样")?;
-        if s.network.len() > 256
+        if !quota::valid_days(&s.daily)
+            || s.network.len() > 256
             || s.network
                 .iter()
                 .any(|r| r.name.len() > 128 || r.up < 0. || r.down < 0.)
@@ -225,6 +232,10 @@ pub struct Host {
     watch: alerts::Watch,
     uptime: Option<u64>,
     traffic: Option<crate::collectors::traffic::Totals>,
+    sampled: u64,
+    daily: Vec<crate::collectors::traffic::Daily>,
+    key: String,
+    route_event: Option<history::Event>,
     request_interval: Duration,
     timed_out: bool,
     route: Option<routes::Route>,
@@ -244,6 +255,7 @@ impl Host {
     pub(super) fn new(cfg: &HostConfig) -> Self {
         Self {
             public: Self::public_probe(cfg),
+            key: Journal::key(cfg),
             ..Default::default()
         }
     }
@@ -260,14 +272,27 @@ impl Host {
         t: Instant,
         interval: Duration,
     ) {
-        self.primary.push(t, interval, ping, route.as_ref());
+        self.route_event = self.primary.push(t, interval, ping, route.as_ref());
         if ping.is_none() || self.route != route || !self.problem.is_empty() {
             self.latency = probes::Median::default();
         }
         self.route = route;
         self.ping = ping.map(|sample| self.latency.push(sample, t, interval));
     }
+    fn budget(&self, cfg: &HostConfig) -> Option<(Quota, quota::Usage)> {
+        let q = cfg.quota?;
+        Some((q, q.usage(self.traffic, &self.daily, self.sampled)?))
+    }
     fn row(&self, cfg: &HostConfig, t: Instant) -> ServerRow {
+        let budget = cfg
+            .quota
+            .map(|q| {
+                q.card(
+                    self.budget(cfg).map(|(_, v)| v),
+                    self.daily.is_empty() && self.traffic.is_some(),
+                )
+            })
+            .unwrap_or_default();
         let age = |start: Instant| {
             let s = t.saturating_duration_since(start).as_secs();
             if s < 60 {
@@ -286,7 +311,9 @@ impl Host {
         } else {
             // The client knows about sustained CPU load, which cannot be
             // inferred from a single summary or by an older agent.
-            self.severity.max(i32::from(self.watch.resource_alert()))
+            self.severity
+                .max(i32::from(self.watch.resource_alert()))
+                .max(budget.level)
         };
         let age = self
             .last_seen
@@ -333,6 +360,7 @@ impl Host {
                 .into()
         };
         ServerRow {
+            budget,
             name: cfg.name.as_str().into(),
             url: cfg.url.as_str().into(),
             metrics: cfg.metrics(),
@@ -373,6 +401,8 @@ impl Host {
             self.severity = m.severity();
             self.uptime = m.uptime_secs;
             self.traffic = m.traffic;
+            self.sampled = m.sampled_at;
+            self.daily.clone_from(&m.daily);
             let percent = |v: Option<f64>| v.map_or(-1., |n| n.clamp(0., 100.) as f32);
             self.usage = Some([
                 percent(m.cpu),
@@ -449,15 +479,54 @@ impl Host {
 }
 
 impl Session {
-    fn publish_hosts(&self) {
+    pub(super) fn publish_hosts(&self) {
         let cfg = self.cfg.borrow();
         let t = now();
         let hosts = self.hosts.borrow();
         for (i, (host, conf)) in hosts.iter().zip(&cfg.remote_hosts).enumerate() {
-            update_row(&self.host_rows, i, host.row(conf, t));
+            let mut row = host.row(conf, t);
+            if cfg.privacy_mask {
+                row.name = format!("VPS {:02}", i + 1).into();
+                row.url = Default::default();
+                if !row.public_address.is_empty() {
+                    row.public_address = "•••".into();
+                }
+                if row.route != "direct" && !row.route.is_empty() {
+                    row.route = "relay".into();
+                }
+            }
+            update_row(&self.host_rows, i, row);
         }
         while self.host_rows.row_count() > hosts.len() {
             self.host_rows.remove(self.host_rows.row_count() - 1);
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            self.publish_insights(&ui, &hosts);
+        }
+    }
+
+    fn publish_insights(&self, ui: &App, hosts: &[Host]) {
+        if let Some(host) = (ui.get_event_host() as usize)
+            .checked_sub(1)
+            .and_then(|i| hosts.get(i))
+        {
+            self.journal
+                .borrow_mut()
+                .publish(ui, &host.key, crate::memo::now() / 1000);
+        }
+        if ui.get_show_traffic() && ui.get_traffic_mode() == 1 {
+            if let Some(h) = self
+                .selected
+                .get()
+                .checked_sub(1)
+                .and_then(|i| hosts.get(i))
+            {
+                let old = ui.get_host_week();
+                let week = crate::traffic_view::week(&h.daily, &old);
+                if week != old {
+                    ui.set_host_week(week);
+                }
+            }
         }
     }
     pub(super) fn select_host(&self, ui: &App, index: i32) {
@@ -488,6 +557,11 @@ impl Session {
         self.refresh(ui, crate::Refresh::View);
     }
     pub(super) fn clear_trend(&self, ui: &App) {
+        ui.set_event_host(0);
+        ui.set_host_events(Default::default());
+        ui.set_show_traffic(false);
+        ui.set_traffic_mode(0);
+        ui.set_host_week(Default::default());
         ui.set_trend_host(0);
         ui.set_trend_public(false);
         ui.set_link_chart(Default::default());
@@ -513,6 +587,9 @@ impl Session {
         if !ui.get_vps() || ui.get_settings() {
             return;
         }
+        if ui.get_masked() && matches!(action, "copy-public" | "copy-private" | "pause") {
+            return;
+        }
         let Some(i) = (index as usize).checked_sub(1) else {
             return;
         };
@@ -524,12 +601,34 @@ impl Session {
         if selected != 0 && index as usize != selected {
             return;
         }
-        if action == "traffic" && selected != 0 {
+        if action == "events" || (action == "traffic" && selected != 0) {
+            let close = if action == "events" {
+                ui.get_event_host() == index
+            } else {
+                ui.get_show_traffic()
+            };
             self.clear_trend(ui);
             if !ui.get_drawer_key().is_empty() {
                 self.reset_drawer(ui);
             }
-            ui.set_show_traffic(!ui.get_show_traffic());
+            if !close {
+                if action == "events" {
+                    ui.set_event_host(index);
+                    self.publish_insights(ui, &self.hosts.borrow());
+                } else {
+                    ui.set_show_traffic(true);
+                }
+            }
+            return;
+        }
+        if selected != 0 && ui.get_show_traffic() && matches!(action, "week" | "budget" | "totals")
+        {
+            ui.set_traffic_mode(match action {
+                "week" => 1,
+                "budget" => 2,
+                _ => 0,
+            });
+            self.publish_insights(ui, &self.hosts.borrow());
             return;
         }
         if matches!(action, "trend" | "comparison") {
@@ -537,10 +636,10 @@ impl Session {
             if ui.get_trend_host() == index && ui.get_trend_public() == public {
                 self.clear_trend(ui);
             } else {
+                self.clear_trend(ui);
                 if !ui.get_drawer_key().is_empty() {
                     self.reset_drawer(ui);
                 }
-                ui.set_show_traffic(false);
                 ui.set_trend_host(index);
                 ui.set_trend_public(public);
                 self.render_trend(ui, true);
@@ -606,26 +705,27 @@ impl Session {
         success: bool,
         summary: Option<&Summary>,
     ) {
+        let mut events = host
+            .watch
+            .sample(t, host.request_interval, success, summary);
+        events.extend(host.route_event.take());
+        let budget = summary.and_then(|_| host.budget(conf));
+        self.journal.borrow_mut().observe(
+            &host.key,
+            crate::memo::now() / 1000,
+            &mut events,
+            budget,
+        );
         if self.cfg.borrow().alerts_enabled {
-            for event in host
-                .watch
-                .sample(t, host.request_interval, success, summary)
-            {
-                self.remind(ui, &format!("{} · {event}", conf.name), true);
+            for text in events.into_iter().filter_map(history::Event::notice) {
+                self.remind(ui, &format!("{} · {text}", conf.name), true);
             }
         }
     }
 
     pub(super) fn pause_host_alerts(&self) {
-        let enabled = self.cfg.borrow().alerts_enabled;
         for host in self.hosts.borrow_mut().iter_mut() {
-            if enabled {
-                host.watch.pause();
-            } else {
-                // The master switch stops evaluation, so no latched CPU
-                // warning should outlive a deliberate opt-out.
-                host.watch = Default::default();
-            }
+            host.watch.pause();
         }
     }
 
@@ -633,6 +733,7 @@ impl Session {
         if self.hosts.borrow().is_empty() {
             return;
         }
+        self.journal.borrow_mut().expire(crate::memo::now() / 1000);
         let foreground = ui.get_vps() && !self.view_paused.get() && !ui.get_vps_setup();
         let selected = self.selected.get();
         let cfg = self.cfg.borrow();
@@ -844,6 +945,7 @@ mod tests {
             token_file: None,
             inline_key: Some(format!("{key}-other")),
             paused: false,
+            quota: None,
             poll_interval_secs: 5,
         };
         assert!(Client::new(&cfg)
@@ -881,6 +983,7 @@ mod tests {
             token_file: None,
             inline_key: None,
             paused: false,
+            quota: None,
             poll_interval_secs: 5,
         };
         let worker = std::thread::spawn(move || {
@@ -915,6 +1018,7 @@ mod tests {
             token_file: None,
             inline_key: Some(std::process::id().to_string()),
             paused: false,
+            quota: None,
             poll_interval_secs: 5,
         };
         for dual in [false, true] {
@@ -951,6 +1055,7 @@ mod tests {
             inline_key: Some(std::process::id().to_string()),
             token_file: None,
             paused: false,
+            quota: None,
             poll_interval_secs: 5,
         };
         let mut a = Host::new(&cfg);

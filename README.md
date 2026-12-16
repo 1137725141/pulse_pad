@@ -125,13 +125,13 @@ sudo apt install xvfb xauth xdotool x11-apps x11-utils jwm xcompmgr
 xvfb-run -a -s "-screen 0 800x800x24 -dpi 96" python3 .github/check_desktop.py
 ```
 
-单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU / Memory Top 10 的应用、进程四种视图以及 Network 的应用流量双榜下以 1 秒刷新各测量 60 秒。验收上限为单核 CPU 3%、VmRSS 和 VmHWM 各 50,000,000 字节。
+单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU / Memory Top 10 的应用、进程四种视图以及 Network 的应用流量双榜、实时应用网速榜下以 1 秒刷新各测量 60 秒。验收上限为单核 CPU 3%、VmRSS 和 VmHWM 各 50,000,000 字节。
 
 v1.0 单进程视图在 Ubuntu 22.04.5 的 QEMU/Xvfb 对照测试中，运行 JWM 与 xcompmgr，显示全部四张卡片并保持 233 个可见进程。相同条件下，优化前后 PulsePad 单核 CPU 从 20.98% 降至 2.73%，实测重绘从 19.13 降至 1.00 帧/秒。优化后展开态 VmRSS 为 15.21 MB。
 
 Top 10 在 Ubuntu 22.04.5 的 QEMU/Xvfb 环境实测，启用 X11 共享内存，保留 233 个可见进程、全部四张卡片与 1 秒采样。每种视图连续测量 60 秒。CPU 抽屉按应用和按进程时分别占单核 2.93% 和 2.56%，内存抽屉分别为 2.10% 和 2.38%，展开态 VmRSS 为 16.62–16.84 MB。相同虚拟机缺少 `/dev/shm` 时，软件后端回退到整窗传输，实测最高单核占用为 3.35%。
 
-Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each Top 10 view warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Both processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
+Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Both processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
 
 ```sh
 SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources -- --appearance
@@ -168,9 +168,25 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 - **迷你模式**　双击顶栏空白进入 Mini Pill。默认显示 CPU、已用内存（GiB）和倒计时。设置 → Mini 胶囊可选「专注」或「网速」预设，或单独切换 CPU、内存、上下行网速和计时，至少保留一项。双击读数或空白区返回完整面板。温度留在完整面板，高温预警仍按设置运行。
 - **专注倒计时**　点播放图标或时间开始、暂停或继续。点最右侧上下箭头，在原位置选 15、25、45 分钟或输入 1–99 分钟。按 Enter 或点确定会保存时长并回到待命。计时中打开设置会继续走时，点「重设」才按新时长重新待命。点「复位」恢复原时长，点 × 或 Esc 放弃修改。到点后边框高亮并尝试发送原生通知。也可在配置顶层填写 `focus_minutes = 45`。
 
+### 从待办开始专注
+
+点待办右边的时钟，切到「专注」，选 15、25 或 45 分钟。开始后 Mini 会临时显示任务标题和剩余时间，点时间暂停或继续，点方块停止。双击任务名回到完整面板，待办行显示剩余时间，点时间可回到计时。已有计时时，换一轮需要再次确认。专注与原有到期提醒相互独立。
+
+一轮结束可点「完成」勾选待办、点「再来」重复相同时长、点「休息」计时 5 分钟，或点 × 保留待办并退出计时。只累计完整的专注轮次。当天总时长和该项累计分钟数随备忘保存，休息、提前停止与退出中的计时不计入。完成或删除正在计时的待办会结束本轮。普通 Mini 的布局与时长不变。
+
+### 共享屏幕时的隐私遮罩
+
+在「设置」顶部点「遮罩」，或在 PulsePad 获得焦点时按 **Ctrl + Shift + P**，Mac 也可用 **Command + Shift + P**。再按一次解除。状态保存在 `privacy_mask`，默认关闭。
+
+遮罩保留资源数值，隐藏备忘、搜索、专注标题、地址、主机名、接口与探针名称、榜单名称及更新仓库输入框。通知改为通用提示，禁用地址复制和结束进程。剪贴板停止读取，恢复时跳过遮罩期间的复制内容，原来的 10 分钟暂停独立生效。这是屏幕展示保护，不会加密本地文件、删除已有历史或撤回已发出的系统通知。
+
 ## 网络抽屉与可选探针
 
 展开 Network 查看系统运行时间和今日、本月的上传与下载量。统计独立于当前选中的接口。VPS 详情点「流量统计」可查看整机汇总。
+
+**实时网速 Top 5**　点 Network →「实时网速」，默认按下载排序。点「↑ 上传」或「↓ 下载」切换，点应用查看今日和本月的双向累计。数值为最近 5 秒的平均字节速率，初次打开需等待有效样本。连接延迟识别后补记的历史字节只进入累计榜。
+
+**近 7 天**　点「近 7 天」查看含今天在内的七个本地自然日，分别列出上传、下载与累计。浅色条的长度按每日双向总量比较。缺失显示「—」，不补成零。VPS 的「流量统计」按远端主机日历显示整机数据。
 
 **本机应用流量 Top 5**　点击「今日」或「本月」整行，在原位同时查看上传和下载两份榜单。青绿色表示上传，蓝色表示下载。点另一行切换周期，再点选中行返回接口和探针详情。两个方向分别按累计字节降序排列，只列有流量的应用，最多各五项。
 
@@ -206,7 +222,14 @@ address = "<service_host>:443"
 
 点击卡片上的延迟数字，就地展开迷你折线。初次采样时横轴从 15 秒逐步扩展到 5 分钟，左下角标出实际跨度。公网和内网分别记录原始样本，切换线路不会额外发请求。均值取有效样本，波动取相邻有效读数差的绝对值均值，跳过断档和线路切换。红点标记测量失败，未采样区间留白。切换 TCP 与首字节计时后重建该线路的统计。仅保存在内存中。
 
-内网线路出现可确认的 Tailscale 直连或中继切换时，黄线和下方时间对应首次观测到新路径的样本。点切换记录可翻看其他事件。系统未提供可靠路径时不猜测。主机详情的线路趋势、流量统计和排行榜一次只展开一项。
+内网线路出现可确认的 Tailscale 直连或中继切换时，黄线和下方时间对应首次观测到新路径的样本。点切换记录可翻看其他事件。系统未提供可靠路径时不猜测。主机详情的线路趋势、事件、流量统计和排行榜一次只展开一项。
+
+### 最近事件和流量额度
+
+- **最近事件**　点主机右上角「··· → 事件」，或进入详情后点「事件」。最近 24 小时按新到旧排列，每台最多 256 条。连续三次连接失败记为中断，恢复时显示中断时长。还会记录 CPU、磁盘告警与恢复、确认的直连和中继切换、额度提醒。只记录客户端实际观察到的变化。暂停、单次失败、公网对照失败不会被记成主机离线。
+- **流量额度**　进入资源主机的「流量统计 → 设置月额度」，填整数 GB（1 GB = 10⁹ 字节），选择每月 1–31 日重置和双向合计、仅上传或仅下载。短月份取当月最后一天。默认没有额度，点「修改额度 → 关闭额度」可移除。每个账期达到 80% 和 95% 各提醒一次，一次跨过两档只提示较高档。提醒遵循异常预警总开关。改名保留额度，更换采集地址需重新设置。
+- **采集端兼容**　能上报本月总量的旧版支持月初重置。要看七日明细或自选重置日，请按下方说明升级采集端。自选账期若缺少历史，界面标记部分记录并只累计已知流量。网卡统计可能与服务商计费有差异，请以服务商账单为准。
+- **本地存储**　私有文件 `vps-history.json` 保存主机标识摘要、事件、发生时间和跨重启的额度提醒进度。移除主机时清理对应记录。客户端不为日志或额度增加请求。每日流量随各机原账本滚动保留最多 31 天。
 
 ### 在同一张卡片比较两条线路
 
@@ -299,6 +322,12 @@ url = "http://<tailscale_address>:19190"
 public_address = "<public_host>:22" # 可选，使用已有服务的实际端口
 token_file = "<absolute_path_to_private_file>"
 poll_interval_secs = 5
+
+# 可选。优先在「流量统计」中设置
+[remote_hosts.quota]
+gb = 1000
+reset_day = 1
+direction = "both" # both、upload 或 download
 ```
 
 原有配置直接在 VPS 页显示。若超过三台，仅监测前面三台，保留其余配置。圆点显示正常、告警或离线，离线时保留上次读数并标记时长。概览和选中的远端默认每 5 秒采样，进入详情后其他主机至少间隔 30 秒且只读取摘要。切页、隐藏或进入迷你模式后，默认每隔至少 30 秒只读取资源主机摘要。设置中可关闭「VPS 后台守护」或单独暂停某台主机。仅延迟和公网对照只在概览可见时运行。仅当前远端展开的抽屉请求排行，远端不提供结束进程操作。
@@ -307,7 +336,7 @@ poll_interval_secs = 5
 
 | HTTP/1.1 GET 路径 | 内容 |
 | --- | --- |
-| `/v1/summary` | 采样 Unix 秒、运行时间、资源使用量、内存压力、交换空间、网卡、今日及本月流量和告警标记 |
+| `/v1/summary` | 采样 Unix 秒、运行时间、资源使用量、内存压力、交换空间、网卡、今日及本月流量、可选的整机每日流量 `daily` 和告警标记 |
 | `/v1/top/cpu?grouped=true`、`/v1/top/memory?grouped=false` | 前十项名称与数值，CPU 单位为单核百分比，内存为字节 |
 | `/v1/top/storage` | 根目录前五项及字节数。扫描期间返回 202，结果缓存 5 分钟，追加 `?refresh=true` 可刷新 |
 

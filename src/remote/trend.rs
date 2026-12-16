@@ -1,6 +1,6 @@
 //! Five minutes of raw connection measurements, independent of the median
 //! shown on the card. All plotting is lazy and confined to the open drawer.
-use super::routes::Route;
+use super::{history::Event, routes::Route};
 use crate::{
     model,
     probes::Sample,
@@ -62,7 +62,7 @@ impl Trend {
         interval: Duration,
         sample: Option<Sample>,
         route: Option<&Route>,
-    ) {
+    ) -> Option<Event> {
         self.prune(t);
         if let Some(new) = sample {
             // TCP connect and first-byte times have different units of work.
@@ -80,8 +80,15 @@ impl Trend {
                 last.ms.is_none()
                     || t.duration_since(last.at) > interval + interval / 2 + Duration::from_secs(2)
             });
-        let change = match (self.route.as_ref(), route) {
-            (Some(before), Some(after)) if before != after && !gap && ms.is_some() => {
+        let mut event = None;
+        let change = match (
+            self.route.as_ref(),
+            route,
+            self.points.back().and_then(|p| p.ms),
+            ms,
+        ) {
+            (Some(before), Some(after), Some(prev), Some(current)) if before != after && !gap => {
+                event = Some(Event::route(before, after, prev, current));
                 let stamp = crate::memo::timestamp(crate::memo::now(), false);
                 Some(format!(
                     "{stamp}   {} → {}",
@@ -102,6 +109,7 @@ impl Trend {
             self.points.pop_front();
         }
         self.drawn = None;
+        event
     }
 
     fn stats(&self) -> (String, u64) {
@@ -182,6 +190,7 @@ impl Trend {
             .points
             .iter()
             .rev()
+            .filter(|_| !ui.get_masked())
             .filter_map(|p| p.change.as_deref().map(Into::into))
             .collect();
         let caption = match self.mode {
@@ -209,6 +218,42 @@ impl Trend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn journal_only_sees_confirmed_contiguous_route_switches() {
+        let mut trend = Trend::default();
+        let start = Instant::now();
+        let direct = Route::Direct;
+        let relay = Route::Relay("relay".into());
+        let mut observe = |s, ms, route| {
+            trend.push(
+                start + Duration::from_secs(s),
+                Duration::from_secs(5),
+                Some(Sample::tcp(ms, None)),
+                route,
+            )
+        };
+        assert!(observe(0, 30, Some(&direct)).is_none());
+        assert_eq!(
+            observe(5, 155, Some(&relay)),
+            Some(Event::Route {
+                direct: Some(false),
+                before: 30,
+                after: 155
+            })
+        );
+        assert_eq!(
+            observe(10, 41, Some(&direct)),
+            Some(Event::Route {
+                direct: Some(true),
+                before: 155,
+                after: 41
+            })
+        );
+        assert!(observe(30, 154, Some(&relay)).is_none());
+        assert!(observe(35, 155, None).is_none());
+        assert!(observe(40, 31, Some(&direct)).is_none());
+    }
 
     #[test]
     fn rolling_window_expires_old_failures_and_path_changes_per_link() {

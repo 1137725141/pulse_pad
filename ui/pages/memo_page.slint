@@ -1,9 +1,13 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, NoteRow, TaskRow, ReminderDraft, SearchButton, Action } from "../theme.slint";
+import { Theme, NoteRow, TaskRow, TaskClock, ReminderDraft, SearchButton, Action } from "../theme.slint";
 import { Tasks } from "tasks.slint";
 import { NoteEditor } from "note_editor.slint";
 
 export component MemoPage inherits Rectangle {
+    in property <TaskClock> clock;
+    in property <string> remaining;
+    in property <bool> timer-busy;
+    callback link-task(int,int,bool);
     in property <[TaskRow]> tasks;
     in property <int> completed;
     in property <int> saved-count;
@@ -39,6 +43,8 @@ export component MemoPage inherits Rectangle {
         }
     }
     if !root.clipboard-tab && !root.notes-tab: Tasks {
+        clock: root.clock; timer-busy: root.timer-busy; remaining: root.remaining;
+        link-task(i,m,r) => { root.link-task(i,m,r); }
         y: 38px; width: parent.width; height: parent.height - self.y;
         focus-task: root.focus-task; open-search => { root.open-search(); }
         reminder-draft(i,d) => { return root.reminder-draft(i,d); }

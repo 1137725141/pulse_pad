@@ -77,6 +77,7 @@ pub struct Config {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<crate::probes::Probe>,
     pub close_to_tray: bool,
+    pub privacy_mask: bool,
     pub clipboard_pause_until: Option<u64>,
     pub alerts_enabled: bool,
     pub vps_background: bool,
@@ -103,6 +104,7 @@ impl Default for Config {
             remote_hosts: Vec::new(),
             probes: Vec::new(),
             close_to_tray: false,
+            privacy_mask: false,
             clipboard_pause_until: None,
             alerts_enabled: true,
             vps_background: true,
