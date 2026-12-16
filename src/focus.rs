@@ -1,4 +1,4 @@
-use crate::{collectors::summary::now, App, Session};
+use crate::{collectors::summary::now, memo, App, Session, TaskClock};
 use slint::TimerMode;
 use std::{
     rc::Rc,
@@ -9,6 +9,14 @@ pub struct Focus {
     minutes: u64,
     remaining: Duration,
     deadline: Option<Instant>,
+    link: Option<Link>,
+}
+
+#[derive(Clone, Copy)]
+struct Link {
+    work: u64,
+    rest: bool,
+    finished: bool,
 }
 impl Focus {
     pub fn new(minutes: u64) -> Self {
@@ -16,20 +24,38 @@ impl Focus {
             minutes,
             remaining: Duration::from_secs(minutes * 60),
             deadline: None,
+            link: None,
         }
+    }
+    fn start_task(work: u64, rest: bool, t: Instant) -> Self {
+        let mut f = Self::new(if rest { 5 } else { work });
+        f.link = Some(Link {
+            work,
+            rest,
+            finished: false,
+        });
+        f.deadline = Some(t + f.remaining);
+        f
     }
     fn tick(&mut self, t: Instant) -> bool {
         if let Some(end) = self.deadline {
             self.remaining = end.saturating_duration_since(t);
             if self.remaining.is_zero() {
-                *self = Self::new(self.minutes);
+                if let Some(link) = &mut self.link {
+                    link.finished = true;
+                    self.deadline = None;
+                } else {
+                    *self = Self::new(self.minutes);
+                }
                 return true;
             }
         }
         false
     }
     fn paused(&self) -> bool {
-        self.deadline.is_none() && self.remaining < Duration::from_secs(self.minutes * 60)
+        self.deadline.is_none()
+            && !self.remaining.is_zero()
+            && self.remaining < Duration::from_secs(self.minutes * 60)
     }
     fn fraction(&self) -> f32 {
         self.remaining.as_secs_f32() / (self.minutes * 60) as f32
@@ -41,6 +67,15 @@ impl Focus {
     fn action(&mut self, action: &str, t: Instant) -> bool {
         if self.tick(t) {
             return true;
+        }
+        if let Some(link) = self.link {
+            if link.finished && matches!(action, "again" | "rest") {
+                *self = Self::start_task(link.work, action == "rest", t);
+                return false;
+            }
+            if link.finished || action != "toggle" {
+                return false;
+            }
         }
         match action {
             "reset" => *self = Self::new(self.minutes),
@@ -54,19 +89,122 @@ impl Focus {
         }
         false
     }
+
+    fn publish(&self, ui: &App) {
+        ui.set_focus_minutes(self.minutes as i32);
+        ui.set_focus_label(self.label().into());
+        ui.set_focusing(self.deadline.is_some());
+        ui.set_focus_paused(self.paused());
+        ui.set_focus_remaining(self.fraction());
+    }
+}
+
+fn today() -> u32 {
+    crate::collectors::traffic::date(memo::now() / 1000).unwrap_or_default()
 }
 
 impl Session {
-    pub(super) fn focus_action(self: &Rc<Self>, ui: &App, action: &str) {
+    pub(super) fn publish_task_clock(&self, ui: &App, memo: &memo::Memo) {
         let mut f = self.focus.borrow_mut();
+        let mut clock = TaskClock {
+            today: memo
+                .today_focus
+                .filter(|(d, _)| *d == today())
+                .map_or(0, |(_, n)| n.min(i32::MAX as u32) as i32),
+            ..Default::default()
+        };
+        if let Some(link) = f.link {
+            if let Some((i, task)) = memo
+                .tasks
+                .iter()
+                .enumerate()
+                .find(|(_, t)| t.linked && !t.done)
+            {
+                clock.task = (i + 1) as i32;
+                clock.title = if ui.get_masked() {
+                    "专注中"
+                } else {
+                    &task.text
+                }
+                .into();
+                clock.work = link.work as i32;
+                clock.rest = link.rest;
+                clock.finished = link.finished;
+            } else {
+                self.focus_clock.stop();
+                *f = Focus::new(self.cfg.borrow().focus_minutes);
+                f.publish(ui);
+            }
+        }
+        if clock != ui.get_task_clock() {
+            ui.set_task_clock(clock);
+        }
+    }
+
+    pub(super) fn link_task(self: &Rc<Self>, ui: &App, index: i32, minutes: i32, replace: bool) {
+        if !ui.get_pad() || ui.get_settings() || ui.get_masked() || !(1..=99).contains(&minutes) {
+            return;
+        }
+        {
+            let mut memo = self.memo.borrow_mut();
+            let Some(task) = memo.tasks.get(index as usize).filter(|t| !t.done) else {
+                return;
+            };
+            let mut f = self.focus.borrow_mut();
+            let resume = task.linked && f.link.is_some() && !replace;
+            if !resume {
+                if !replace && (f.deadline.is_some() || f.paused() || f.link.is_some()) {
+                    return;
+                }
+                for (i, task) in memo.tasks.iter_mut().enumerate() {
+                    task.linked = i == index as usize;
+                }
+                *f = Focus::start_task(minutes as u64, false, now());
+                self.focus_clock.stop();
+            }
+        }
+        self.focus_action(ui, "link");
+        if !ui.get_mini() {
+            self.desktop_action(ui, "mini");
+        }
+    }
+
+    pub(super) fn focus_action(self: &Rc<Self>, ui: &App, action: &str) {
+        self.focus_action_at(ui, action, now());
+    }
+
+    pub(super) fn focus_action_at(self: &Rc<Self>, ui: &App, action: &str, t: Instant) {
+        let mut f = self.focus.borrow_mut();
+        let linked = f.link.is_some();
+        if action == "complete" {
+            if !f.link.is_some_and(|l| l.finished) || ui.get_masked() {
+                return;
+            }
+            drop(f);
+            let index = self
+                .memo
+                .borrow()
+                .tasks
+                .iter()
+                .position(|t| t.linked && !t.done);
+            if let Some(idx) = index {
+                self.task_action(ui, idx as i32, "done");
+            }
+            return;
+        }
         let before = f.minutes;
-        let done = f.action(action, now());
-        ui.set_focus_minutes(f.minutes as i32);
-        ui.set_focus_label(f.label().into());
-        ui.set_focusing(f.deadline.is_some());
-        ui.set_focus_paused(f.paused());
-        ui.set_focus_remaining(f.fraction());
-        if before != f.minutes {
+        let done = if linked && action == "reset" {
+            *f = Focus::new(self.cfg.borrow().focus_minutes);
+            for task in &mut self.memo.borrow_mut().tasks {
+                task.linked = false;
+            }
+            false
+        } else {
+            f.action(action, t)
+        };
+        let link = f.link;
+        f.publish(ui);
+        if !linked && before != f.minutes {
             self.cfg.borrow_mut().focus_minutes = f.minutes;
             self.save_config(ui);
         }
@@ -83,8 +221,36 @@ impl Session {
                     }
                 });
         }
+        drop(f);
         if done {
-            self.remind(ui, "专注时间到，休息一下", true);
+            if let Some(link) = link.filter(|l| !l.rest) {
+                let mut memo = self.memo.borrow_mut();
+                if let Some(t) = memo.tasks.iter_mut().find(|t| t.linked && !t.done) {
+                    let minutes = link.work as u32;
+                    t.focused_minutes = t.focused_minutes.saturating_add(minutes);
+                    let date = today();
+                    let prev = memo
+                        .today_focus
+                        .filter(|(d, _)| *d == date)
+                        .map_or(0, |(_, n)| n);
+                    memo.today_focus = Some((date, prev.saturating_add(minutes)));
+                    drop(memo);
+                    self.render_tasks(ui);
+                    self.schedule_save(ui);
+                }
+            }
+            self.remind(
+                ui,
+                if link.is_some_and(|l| l.rest) {
+                    "休息结束，可以继续专注"
+                } else {
+                    "专注时间到，休息一下"
+                },
+                true,
+            );
+        }
+        if (linked || link.is_some()) && (done || action != "tick") {
+            self.publish_task_clock(ui, &self.memo.borrow());
         }
     }
 }

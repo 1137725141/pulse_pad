@@ -43,11 +43,16 @@ export struct LinkReading { status: LinkState, timing: LinkTiming, ms: int }
 export struct LinkChart {
     plot: image, top: string, stats: string, changes: [string], count: int, span: int, caption: string,
 }
+export struct HostEvent { stamp: string, title: string, detail: string, level: int }
+export struct Budget {
+    gb: int, reset: int, direction: int, label: string, percent: string, note: string, fraction: float, level: int,
+}
 export struct ServerRow {
     name: string, url: string, level: int, age: string, metrics: bool, route: string,
     ping: LinkReading, public-address: string, public-ping: LinkReading,
     paused: bool, uptime: string, today: string, month: string, saved: bool,
     problem: string, cpu: float, memory: float, disk: float,
+    budget: Budget,
 }
 export struct HealthRow { name: string, level: int, text: string }
 export component Dot inherits Rectangle {
@@ -63,15 +68,22 @@ export struct CardData {
 }
 export struct CardValues { primary: string, secondary: string }
 export struct DetailRow { label: string, value: string }
-export enum TrafficPeriod { closed, today, month }
+export enum TrafficPeriod { closed, today, month, live-down, live-up, week }
+export struct SpeedRow {
+    label: string, up: string, down: string, fraction: float, today: string, month: string,
+}
+export struct DayRow { label: string, up: string, down: string, fraction: float }
+export struct WeekUsage { days: [DayRow], coverage: int, up: string, down: string }
 export struct AppTraffic {
     period: TrafficPeriod, saved: bool, today-up: string, today-down: string,
     month-up: string, month-down: string, caption: string,
     uploads: [DetailRow], downloads: [DetailRow],
+    speeds: [SpeedRow], week: WeekUsage,
 }
 export struct InterfaceRow { name: string, label: string, shown: bool }
 export struct NoteRow { index-key: int, title: string, preview: string, stamp: string, pinned: bool }
-export struct TaskRow { index-key: int, title: string, done: bool, starred: bool, due: string }
+export struct TaskRow { index-key: int, title: string, done: bool, starred: bool, due: string, minutes: int }
+export struct TaskClock { task: int, title: string, work: int, rest: bool, finished: bool, today: int }
 export struct ReminderDraft { date: string, time: string }
 export enum HitType { task, note, clip }
 export struct SearchHit { kind: HitType, key: int, preview: string }

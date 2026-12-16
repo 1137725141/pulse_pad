@@ -3,6 +3,8 @@ import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 
 export component MetricCard inherits Rectangle {
+    in property <bool> masked;
+    changed masked => { root.searching = false; }
     in property <[HealthRow]> health;
     in property <string> memory-line;
     in property <string> peak-label;
@@ -16,7 +18,7 @@ export component MetricCard inherits Rectangle {
     in property <bool> remote;
     property <length> summary-height: root.slot.key == "memory" ? 18px :
         root.show-periods ? Theme.traffic-height : 0px;
-    property <bool> can-end: root.ranked && !root.grouped && !root.remote;
+    property <bool> can-end: root.ranked && !root.grouped && !root.remote && !root.masked;
     in property <CardSlot> slot;
     in property <CardData> data;
     in property <CardValues> values;
@@ -118,18 +120,27 @@ export component MetricCard inherits Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: max(0px, root.drawer-height - 1px);
         clip: root.ranked && root.drawer-height < 30px + root.summary-height + max(1, root.detail-labels.length) * root.row-pitch;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
-        if !root.searching: Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
+        if !root.searching && !root.show-periods: Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
                 root.slot.key == "network" ? "网络详情" : root.grouped ? "应用  /  TOP 10" : "进程  /  TOP 10";
             font-size: 11px; font-family: root.ranked ? Theme.captions : Theme.ui-font; color: Theme.label; }
+        if root.show-periods: Rectangle {
+            x: 0px; y: 2px; height: 20px; width: 130px;
+            for tab[i] in ["实时网速", "近 7 天"]: Action {
+                x: i * 66px; y: 0px; width: 63px; height: 20px; label: tab;
+                family: Theme.label-font(tab); type-size: 11px; ink: Theme.label;
+                selected: i == 0 ? root.app-traffic.period == TrafficPeriod.live-down || root.app-traffic.period == TrafficPeriod.live-up : root.app-traffic.period == TrafficPeriod.week;
+                triggered => { root.traffic-period(self.selected ? root.app-traffic.period : i == 0 ? TrafficPeriod.live-down : TrafficPeriod.week); }
+            }
+        }
         if root.is-network && !root.remote && root.uptime != "": Text {
-            x: 90px; y: 2px; width: 185px; height: 19px; horizontal-alignment: right; vertical-alignment: center;
+            x: 130px; y: 2px; width: 145px; height: 19px; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
             font-size: 11px; font-family: Theme.captions; color: Theme.muted; text: "已运行 " + root.uptime;
         }
         if root.ranked && !root.searching: Text {
             x: 85px; y: 2px; width: 76px; height: 19px; vertical-alignment: center;
             text: root.peak-label; color: Theme.muted; font-family: Theme.numbers; font-size: 11px;
         }
-        if root.ranked && !root.remote: Rectangle {
+        if root.ranked && !root.remote && !root.masked: Rectangle {
             x: 0px; y: 2px; width: 186px; height: 20px; border-radius: 7px;
             background: root.searching ? Theme.field : transparent;
             if root.searching && root.process-query == "": Text {
@@ -201,8 +212,8 @@ export component MetricCard inherits Rectangle {
             }
             for label[i] in root.detail-labels: Text {
                 x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 115px : 80px)) : parent.width - (root.is-network ? 185px : 76px);
-                height: 18px; text: label;
-                vertical-alignment: center; font-family: Theme.label-font(label); color: Theme.text; font-size: root.ranked ? 12px : 11px; overflow: elide;
+                height: 18px; text: !root.masked || root.is-network ? label : (root.disk ? "目录 " : root.grouped ? "应用 " : "进程 ") + (i + 1);
+                vertical-alignment: center; font-family: Theme.label-font(self.text); color: Theme.text; font-size: root.ranked ? 12px : 11px; overflow: elide;
             }
             if root.can-end: Rectangle {
                 for pid[i] in root.detail-pids: Action {

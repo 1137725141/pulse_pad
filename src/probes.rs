@@ -373,7 +373,11 @@ impl Checks {
                 _ => (2, "离线".into()),
             };
             rows.push(HealthRow {
-                name: item.name.as_str().into(),
+                name: if ui.get_masked() {
+                    format!("TCP {:02}", rows.len() + 1).into()
+                } else {
+                    item.name.as_str().into()
+                },
                 level,
                 text: text.into(),
             });

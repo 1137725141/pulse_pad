@@ -1,8 +1,10 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
-import { AppTraffic, TrafficPeriod } from "theme.slint";
-export { AppTraffic, TrafficPeriod }
+import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage } from "theme.slint";
+export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
+import { Budget, HostEvent, TaskClock, Action } from "theme.slint";
+export { Budget, HostEvent, TaskClock }
 import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
@@ -30,11 +32,17 @@ export component App inherits Window {
     in property <bool> trend-public;
     in-out property <int> host-menu;
     in-out property <bool> show-traffic;
+    in property <int> traffic-mode;
+    in property <WeekUsage> host-week;
+    in property <int> event-host;
+    in property <[HostEvent]> host-events;
+    in property <bool> history-saved;
+    callback save-budget(string,string,int) -> string;
     in property <bool> vps-background;
     callback toggle-background();
     callback host-action(int,string);
     changed vps-overview => { root.vps-setup = false; root.host-menu = 0; root.show-traffic = false; }
-    property <length> vps-height: root.vps-setup || root.hosts.length == 0 ? 346px : max(root.host-menu > 0 ? 246px : 0px, 73px + 91px * root.hosts.length + (root.trend-host > 0 ? 146px : 0px));
+    property <length> vps-height: root.vps-setup || root.hosts.length == 0 ? 346px : max(root.host-menu > 0 ? 246px : 0px, 73px + 91px * root.hosts.length + (root.trend-host > 0 || root.event-host > 0 ? 146px : 0px));
     callback open-vps();
     callback configure-host(int,string,string,bool,string,string,bool) -> string;
     callback copy-setup();
@@ -43,6 +51,11 @@ export component App inherits Window {
     in property <[HealthRow]> health;
     in property <string> memory-line;
     in property <string> focus-label;
+    in property <TaskClock> task-clock;
+    in property <bool> masked;
+    callback toggle-mask();
+    changed masked => { if root.masked { keys.focus(); } }
+    callback link-task(int,int,bool);
     in property <int> focus-minutes;
     in property <bool> focusing;
     in property <bool> focus-paused;
@@ -156,11 +169,16 @@ export component App inherits Window {
     animate animated-cpu, animated-memory { duration: 130ms; easing: ease-out; }
     property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
     property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
-    property <length> host-height: root.vps && root.active-host > 0 ? 60px + (root.show-traffic ? 53px : 0px) + (root.trend-host > 0 ? 146px : 0px) : 0px;
+    property <length> host-height: root.vps && root.active-host > 0 ? 60px +
+        (root.show-traffic ? root.traffic-mode == 1 ? 222px : root.traffic-mode == 2 ? 202px :
+            root.hosts[root.active-host - 1].budget.gb > 0 ? 150px : 86px
+            : root.trend-host > 0 || root.event-host > 0 ? 146px : 0px) : 0px;
     property <length> network-height: max(Theme.drawer-height, 32px
         + (root.vps || root.app-traffic.today-up == "" ? 0px : Theme.traffic-height)
         + (!root.vps && root.app-traffic.period != TrafficPeriod.closed
-            ? Theme.flow-height(root.app-traffic.uploads.length) + Theme.flow-height(root.app-traffic.downloads.length)
+            ? root.app-traffic.period == TrafficPeriod.week ? 180px
+                : root.app-traffic.period == TrafficPeriod.live-up || root.app-traffic.period == TrafficPeriod.live-down ? 170px
+                : Theme.flow-height(root.app-traffic.uploads.length) + Theme.flow-height(root.app-traffic.downloads.length)
             : 18px * (max(1, root.detail-labels.length) + root.health.length)));
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : root.vps && root.active-host == 0 ? root.vps-height : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
@@ -182,6 +200,7 @@ export component App inherits Window {
     keys := FocusScope {
         width: parent.width; height: parent.height;
         key-pressed(e) => {
+            if e.modifiers.control && e.modifiers.shift && (e.text == "p" || e.text == "P") { root.toggle-mask(); return accept; }
             if e.modifiers.control && (e.text == "f" || e.text == "F") { root.open-search(); return accept; }
             if e.modifiers.control && e.text == "1" { root.page(false); return accept; }
             if e.modifiers.control && e.text == "2" { root.page(true); return accept; }
@@ -210,6 +229,7 @@ export component App inherits Window {
             }
         }
         pill := MiniPill {
+            clock: root.task-clock; masked: root.masked;
             visible: root.mini; x: 0px; y: 0px; width: parent.width;
             options: root.mini-layout; up: root.mini-up; down: root.mini-down;
             cpu: root.mini-cpu; memory: root.mini-memory;
@@ -225,11 +245,17 @@ export component App inherits Window {
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
         }
+        if root.masked && !root.mini && root.feedback == "" && !root.config-error && root.status != "保存失败": Text {
+            x: 156px; y: 8px; width: 70px; height: 22px; text: "已遮罩"; color: Theme.memory;
+            vertical-alignment: center; horizontal-alignment: center; font-family: Theme.label-font(self.text); font-size: 11px;
+        }
         if !root.mini && (root.config-error || root.status == "保存失败"): Text {
             x: 156px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
             vertical-alignment: center;
         }
         if root.vps-overview: VpsPage {
+            masked: root.masked; visible: !root.masked || !root.vps-setup;
+            event-host: root.event-host; events: root.host-events; history-saved: root.history-saved;
             expanded(b) => { root.vps-setup = b; }
             x: 10px; y: 42px; width: 300px; height: root.content-height;
             chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
@@ -240,6 +266,9 @@ export component App inherits Window {
             configure-host(i,n,u,m,k,p,d) => { return root.configure-host(i,n,u,m,k,p,d); }
         }
         if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
+            show-events: root.event-host == root.active-host; events: root.host-events; history-saved: root.history-saved;
+            traffic-mode: root.traffic-mode; week: root.host-week;
+            save-budget(g,d,m) => { return root.save-budget(g,d,m); }
             x: 10px; y: 42px; width: 300px; height: root.host-height;
             server: root.hosts[root.active-host - 1];
             chart: root.link-chart; expanded: root.trend-host == root.active-host;
@@ -247,6 +276,7 @@ export component App inherits Window {
             back => { root.select-host(0); }
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
+            masked: root.masked;
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
             peak-label: root.peak-label; uptime: root.uptime;
             app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
@@ -260,7 +290,7 @@ export component App inherits Window {
             activate(k) => { root.activate(k); }
             refresh => { root.refresh(); }
         }
-        if !root.mini && root.pad && !root.settings && root.search-open: MemoSearch {
+        if !root.mini && !root.masked && root.pad && !root.settings && root.search-open: MemoSearch {
             x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
             query <=> root.search-query; results: root.search-results;
             search(text) => { root.search(text); }
@@ -268,6 +298,10 @@ export component App inherits Window {
             select-result(i) => { root.select-result(i); }
         }
         if !root.mini && root.pad && !root.settings && !root.search-open: MemoPage {
+            visible: !root.masked;
+            clock: root.task-clock; timer-busy: root.focusing || root.focus-paused || root.task-clock.task > 0;
+            remaining: root.focus-label;
+            link-task(i,m,r) => { root.link-task(i,m,r); }
             saved-count: root.saved-count; privacy-minutes: root.privacy-minutes;
             can-undo: root.can-undo; undo-note => { root.undo-note(); }
             focus-task: root.focus-task; open-search => { root.open-search(); }
@@ -284,7 +318,23 @@ export component App inherits Window {
             rename-task(i,s) => { root.rename-task(i,s); }
             clear-done => { root.clear-done(); } changed-text(s) => { root.changed-text(s); }
         }
+        if !root.mini && !root.settings && root.masked && (root.pad || root.vps-setup): Rectangle {
+            x: 10px; y: 42px; width: 300px; height: root.content-height;
+            background: Theme.card; border-radius: 12px;
+            Rectangle { x: 140px; y: 86px; width: 20px; height: 24px; border-width: 2px; border-radius: 10px; border-color: Theme.memory; }
+            Rectangle { x: 134px; y: 98px; width: 32px; height: 23px; border-radius: 6px; background: Theme.memory;
+                Rectangle { x: 14px; y: 8px; width: 4px; height: 7px; border-radius: 2px; background: Theme.glass-top; } }
+            for line[i] in ["隐私遮罩已开启","内容已隐藏，剪贴板记录已暂停"]: Text {
+                y: 136px + 27px*i; width: parent.width; height: 24px; horizontal-alignment: center; vertical-alignment: center;
+                text: line; font-family: Theme.label-font(line); font-size: i == 0 ? 15px : 12px;
+                color: i == 0 ? Theme.text : Theme.label;
+            }
+            Action { x: 91px; y: 206px; height: 31px; width: 118px;
+                label: "关闭遮罩"; family: Theme.label-font(self.label); ink: Theme.cpu;
+                background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.11); triggered => { root.toggle-mask(); } }
+        }
         if !root.mini && root.settings: SettingsPage {
+            masked: root.masked; toggle-mask => { root.toggle-mask(); }
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
             ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
             mini-layout: root.mini-layout; change-mini(k) => { root.change-mini(k); }

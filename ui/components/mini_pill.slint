@@ -1,4 +1,4 @@
-import { Theme, Action, MiniLayout } from "../theme.slint";
+import { Theme, Action, MiniLayout, TaskClock } from "../theme.slint";
 
 component Reading inherits Rectangle {
     in property <string> title;
@@ -24,6 +24,10 @@ component Reading inherits Rectangle {
 }
 
 export component MiniPill inherits Rectangle {
+    in property <TaskClock> clock;
+    in property <bool> masked;
+    private property <bool> linked: root.clock.task > 0;
+    changed linked => { root.editing = false; }
     in property <MiniLayout> options;
     in property <string> up;
     in property <string> down;
@@ -39,9 +43,9 @@ export component MiniPill inherits Rectangle {
     callback action(string);
     height: 36px;
 
-    private property <bool> classic: root.options.timer && root.options.cpu && root.options.memory && !root.options.network;
-    private property <bool> timer-only: root.options.timer && !root.options.cpu && !root.options.memory && !root.options.network;
-    private property <length> drag-width: root.options.timer ? timer.x : root.width;
+    private property <bool> classic: !root.linked && root.options.timer && root.options.cpu && root.options.memory && !root.options.network;
+    private property <bool> timer-only: !root.linked && root.options.timer && !root.options.cpu && !root.options.memory && !root.options.network;
+    private property <length> drag-width: root.linked && root.clock.finished ? 116px : root.linked || root.options.timer ? timer.x : root.width;
     public pure function drag-at(px: length, py: length) -> bool {
         return !root.editing && px >= 0px && (px < root.drag-width || (root.timer-only && px >= timer.x + timer.width && px < root.width)) && py >= 0px && py < root.height;
     }
@@ -50,7 +54,31 @@ export component MiniPill inherits Rectangle {
     if !root.editing && root.classic: Rectangle { x: 99px; y: 11px; width: 1px; height: 14px; background: Theme.edge; }
     if !root.editing && root.classic: Reading { x: 113px; width: 96px; height: parent.height;
         title: "MEM"; accent: Theme.memory; value: root.memory; unit: "GiB"; }
-    if !root.editing && !root.classic: HorizontalLayout {
+    if root.linked: Rectangle {
+        x: 0px; y: 0px; width: root.drag-width; height: parent.height;
+        Rectangle {
+            x: 12px; y: 11px; width: 14px; height: 14px; border-radius: 7px; border-width: 1px;
+            border-color: root.clock.rest ? Theme.storage : Theme.memory;
+            Rectangle { x: 4px; y: 4px; width: 6px; height: 6px; border-radius: 3px; background: parent.border-color; }
+        }
+        Text { x: 33px; width: parent.width - 39px; height: parent.height; font-family: Theme.label-font(self.text);
+            text: root.clock.finished ? (root.clock.rest ? "休息结束" : "本轮完成") :
+                root.clock.rest ? "休息 5 分钟" : root.masked ? "专注计时" : root.clock.title;
+            color: Theme.text; vertical-alignment: center; overflow: elide; font-size: 13px;
+        }
+    }
+    if root.linked && root.clock.finished: Rectangle {
+        x: 116px; y: 4px; height: 28px; width: parent.width - self.x;
+        for option[i] in ["完成", "再来", "休息", "×"]: Action {
+            x: i * 55px; width: i == 3 ? 33px : 52px; height: 28px;
+            available: i != 0 || !root.masked; family: Theme.label-font(option); type-size: 12px;
+            label: option; description: ["完成待办", "再专注一轮", "休息 5 分钟", "结束计时"][i];
+            ink: i == 0 ? Theme.storage : i == 1 ? Theme.memory : Theme.label;
+            background: self.hovered ? Theme.hover : i == 1 ? Theme.memory.with-alpha(0.15) : transparent;
+            triggered => { root.action(["complete","again","rest","reset"][i]); }
+        }
+    }
+    if !root.editing && !root.classic && !root.linked: HorizontalLayout {
         x: 6px; y: 0px; width: root.drag-width - 12px; height: parent.height;
         spacing: 2px;
         if root.options.cpu: Text {
@@ -77,9 +105,9 @@ export component MiniPill inherits Rectangle {
     if !root.editing: TouchArea { x: 0px; y: 0px; width: root.drag-width; height: parent.height; mouse-cursor: grab; }
 
     timer := Rectangle {
-        visible: !root.editing && root.options.timer;
+        visible: !root.editing && (root.linked ? !root.clock.finished : root.options.timer);
         x: root.timer-only ? (parent.width - self.width)/2 : parent.width - self.width - 6px; y: 5px; width: 100px; height: 26px;
-        property <color> accent: root.paused ? Theme.amber : #6fe1cc;
+        property <color> accent: root.paused ? Theme.amber : root.linked && !root.clock.rest ? Theme.memory : #6fe1cc;
         border-radius: 13px;
         background: self.accent.with-alpha(root.running ? 0.14 : 0.08);
         border-width: 1px; border-color: self.accent.with-alpha(0.17);
@@ -115,9 +143,10 @@ export component MiniPill inherits Rectangle {
             border-radius: 13px;
             background: aux.pressed ? Theme.edge : aux.has-hover ? Theme.divider : transparent;
             accessible-role: button;
-            accessible-label: "设置专注时长";
+            accessible-label: root.linked ? "停止计时" : "设置专注时长";
             accessible-action-default => { root.edit(); }
-            Image {
+            if root.linked: Rectangle { x: 8px; y: 9px; width: 8px; height: 8px; border-radius: 2px; background: Theme.label; }
+            if !root.linked: Image {
                 width: 11px; height: self.width;
                 x: (parent.width - self.width) / 2 - 1px; y: (parent.height - self.height) / 2;
                 source: @image-url("../assets/presets.png");
@@ -128,6 +157,7 @@ export component MiniPill inherits Rectangle {
     }
 
     function edit() {
+        if root.linked { root.action("reset"); return; }
         root.editing = true;
         duration.text = "" + root.minutes;
         duration.focus();

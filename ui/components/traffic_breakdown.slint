@@ -1,4 +1,95 @@
-import { Theme, DetailRow, AppTraffic, TrafficPeriod } from "../theme.slint";
+import { Theme, Action, DetailRow, AppTraffic, TrafficPeriod, WeekUsage } from "../theme.slint";
+
+export component WeekList inherits Rectangle {
+    in property <WeekUsage> week;
+    height: 180px;
+    for day[i] in root.week.days: Rectangle {
+        x: 0px; y: 25px + i * 22px; width: parent.width; height: 21px;
+        Rectangle {
+            x: 0px; y: 0px; width: parent.width * day.fraction; height: parent.height;
+            background: #68afff14; border-radius: 4px;
+        }
+        Text {
+            x: 5px; height: parent.height; text: day.label; color: i == 0 ? Theme.text : Theme.label;
+            font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
+        }
+        for value[j] in [day.up,day.down]: Text {
+            x: parent.width - 190px + j * 94px; width: 90px; height: parent.height;
+            text: value; horizontal-alignment: right; vertical-alignment: center;
+            font-family: Theme.numbers; color: j == 0 ? Theme.upload : Theme.download; font-size: 11px;
+        }
+    }
+    Text {
+        x: 4px; y: 0px; height: 23px; text: root.week.coverage == 7 ? "七日合计" : "已记录 " + root.week.coverage + " 天";
+        font-size: 11px; font-family: Theme.label-font(self.text); color: Theme.text; vertical-alignment: center;
+    }
+    for value[i] in [root.week.up,root.week.down]: Text {
+        x: parent.width - 190px + i * 94px; y: 0px; width: 90px; height: 23px;
+        text: (i == 0 ? "↑ " : "↓ ") + (root.week.coverage == 0 ? "—" : value);
+        horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        font-family: Theme.numbers; color: i == 0 ? Theme.upload : Theme.download; font-size: 11px;
+    }
+}
+
+component LiveList inherits Rectangle {
+    in property <AppTraffic> info;
+    callback order(TrafficPeriod);
+    private property <string> selected;
+    property <bool> upload: root.info.period == TrafficPeriod.live-up;
+    Text {
+        x: 4px; y: 0px; height: 24px; text: "应用网速  /  TOP 5";
+        font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.text; vertical-alignment: center;
+    }
+    for label[i] in ["↑ 上传", "↓ 下载"]: Action {
+        x: parent.width - 158px + i * 79px; y: 0px; width: 78px; height: 21px;
+        selected: (i == 0) == root.upload; family: Theme.label-font(self.label); type-size: 11px;
+        ink: i == 0 ? Theme.upload : Theme.download;
+        label: label; triggered => { if !self.selected { root.order(i == 0 ? TrafficPeriod.live-up : TrafficPeriod.live-down); } }
+    }
+    if root.info.speeds.length == 0: Text {
+        x: 0px; y: 24px; width: parent.width; height: 106px;
+        text: root.info.caption == "采样不可用" ? "当前系统无法读取应用网速" : "暂无可识别的活跃应用";
+        font-family: Theme.label-font(self.text); font-size: 12px; color: Theme.label;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    Rectangle { x: 3px; y: 133px; width: parent.width - 6px; height: 1px; background: Theme.divider; }
+    Text {
+        x: 4px; y: 137px; width: parent.width - 8px; height: 28px;
+        text: root.info.caption + " · 近 5 秒均速" + (root.info.speeds.length == 0 || root.info.speeds[0].today == "" ? "" : " · 点应用看累计");
+        font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.label; vertical-alignment: center;
+    }
+    for row[i] in root.info.speeds: Rectangle {
+        x: 0px; y: 24px + i * 22px; height: 20px; width: parent.width;
+        background: hit.has-hover || root.selected == row.label ? Theme.hover : transparent; border-radius: 5px;
+        Rectangle {
+            x: 0px; y: 0px; height: parent.height; width: parent.width * row.fraction; border-radius: 4px;
+            background: root.upload ? #2dd4bf17 : #38bdf817;
+        }
+        Text {
+            x: 4px; width: parent.width - 166px; height: parent.height; text: row.label; color: Theme.text;
+            font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center; overflow: elide;
+        }
+        for value[j] in [row.up,row.down]: Text {
+            x: parent.width - 159px + j * 79px; width: 76px; height: parent.height;
+            text: value; font-size: 11px; font-family: Theme.numbers; color: j == 0 ? Theme.upload : Theme.download;
+            horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        }
+        hit := TouchArea {
+            enabled: row.today != ""; mouse-cursor: pointer; accessible-role: button;
+            accessible-label: row.label + " 累计流量";
+            accessible-action-default => { root.selected = root.selected == row.label ? "" : row.label; }
+            clicked => { root.selected = root.selected == row.label ? "" : row.label; }
+        }
+        if root.selected == row.label && row.today != "": Rectangle {
+            x: 0px; y: 111px - i * 22px; width: parent.width; height: 36px;
+            border-radius: 5px; background: #232b37;
+            for item[k] in [row.today, row.month]: Text {
+                x: 5px; y: k * 18px; width: parent.width - 10px; height: 18px; text: (k == 0 ? "今日    " : "本月    ") + item;
+                color: Theme.label; font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
+            }
+        }
+    }
+}
 
 component FlowList inherits Rectangle {
     in property <bool> upload;
@@ -78,7 +169,14 @@ export component TrafficBreakdown inherits Rectangle {
         }
     }
     Rectangle { x: 3px; y: 2 * Theme.period-pitch + 1px; width: parent.width - 6px; height: 1px; background: Theme.divider; }
-    if root.info.period != TrafficPeriod.closed: Rectangle {
+    if root.info.period == TrafficPeriod.week: WeekList {
+        x: 0px; y: Theme.traffic-height; width: parent.width; week: root.info.week;
+    }
+    if root.info.period == TrafficPeriod.live-up || root.info.period == TrafficPeriod.live-down: LiveList {
+        x: 0px; y: Theme.traffic-height; width: parent.width; height: 170px;
+        info: root.info; order(p) => { root.select-period(p); }
+    }
+    if root.info.period == TrafficPeriod.month || root.info.period == TrafficPeriod.today: Rectangle {
         x: 0px; y: Theme.traffic-height; width: parent.width; height: parent.height - self.y;
         up := FlowList { x: 0px; y: 0px; width: parent.width; upload: true; rows: root.info.uploads; caption: root.info.caption; }
         Rectangle { x: 3px; y: up.height; height: 1px; width: parent.width - 6px; background: Theme.divider; }

@@ -1,0 +1,143 @@
+import { ListView } from "std-widgets.slint";
+import { WeekList } from "traffic_breakdown.slint";
+import { Theme, Action, HostEvent, Budget, ServerRow, WeekUsage } from "../theme.slint";
+
+component Label inherits Text {
+    font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center;
+    color: Theme.label; overflow: elide;
+}
+component Tool inherits Action {
+    family: Theme.label-font(self.label); type-size: 12px; ink: Theme.cpu; height: 25px;
+}
+
+export component History inherits Rectangle {
+    in property <[HostEvent]> events;
+    in property <bool> saved;
+    callback dismiss();
+    height: 141px; border-radius: 10px; background: Theme.card;
+    Label {
+        x: 12px; y: 4px; width: 64px; height: 24px; text: "最近事件"; color: Theme.text;
+    }
+    Label {
+        x: 78px; y: 4px; width: 160px; height: 24px; font-size: 11px; color: Theme.muted;
+        text: "24 小时  ·  " + root.events.length + " 条" + (root.saved ? "" : "  ·  临时");
+    }
+    Tool { x: 244px; y: 3px; width: 46px; label: "收起"; type-size: 11px; triggered => { root.dismiss(); } }
+    if root.events.length == 0: Label {
+        x: 0px; y: 30px; width: root.width; height: 96px; horizontal-alignment: center;
+        text: "过去 24 小时暂无记录"; color: Theme.muted;
+    }
+    list := ListView {
+        x: 7px; y: 28px; height: 108px; width: parent.width - 13px;
+        for event[i] in root.events: Rectangle {
+            width: list.visible-width; height: 36px;
+            Label { x: 4px; y: 0px; width: 56px; height: 19px; text: event.stamp; font-size: 11px; color: Theme.muted; }
+            Rectangle { x: 64px; y: 14px; width: 1px; height: i + 1 < root.events.length ? 28px : 0px; background: Theme.edge; }
+            Rectangle {
+                x: 61px; y: 6px; width: 7px; height: 7px; border-radius: 4px;
+                background: event.level == 0 ? Theme.storage : event.level == 1 ? Theme.amber : event.level == 2 ? Theme.red : Theme.cpu;
+            }
+            Label { x: 79px; y: 0px; width: parent.width - 82px; height: 19px; text: event.title; color: Theme.text; }
+            Label { x: 79px; y: 17px; width: parent.width - 82px; height: 17px; text: event.detail; font-size: 11px; }
+        }
+    }
+}
+
+component NumberField inherits Rectangle {
+    in property <string> title;
+    in-out property <string> value;
+    callback submit();
+    background: Theme.field; height: 34px; border-radius: 7px;
+    border-width: 1px; border-color: edit.has-focus ? Theme.cpu : Theme.divider;
+    Label { x: 8px; width: 60px; height: parent.height; text: root.title; font-size: 11px; }
+    edit := TextInput {
+        x: 62px; height: parent.height; width: parent.width - 72px; color: Theme.text;
+        text <=> root.value; input-type: number; single-line: true; accessible-label: root.title;
+        font-family: Theme.numbers; font-size: 14px; horizontal-alignment: right; vertical-alignment: center;
+        accepted => { root.submit(); }
+    }
+}
+
+component BudgetEdit inherits Rectangle {
+    in property <Budget> budget;
+    private property <int> direction;
+    private property <string> problem;
+    callback cancel();
+    callback save(string,string,int) -> string;
+    function apply() {
+        root.problem = root.save(gb.value, day.value, root.direction);
+    }
+    init => {
+        gb.value = root.budget.gb > 0 ? root.budget.gb : "";
+        day.value = max(1, root.budget.reset);
+        root.direction = root.budget.direction;
+    }
+    Label { x: 13px; y: 6px; width: 176px; height: 24px; text: "每月流量额度"; color: Theme.text; font-size: 13px; }
+    Tool { x: 239px; y: 5px; width: 52px; label: "取消"; ink: Theme.label; triggered => { root.cancel(); } }
+    gb := NumberField { x: 11px; y: 39px; width: 156px; title: "额度 GB"; submit => { root.apply(); } }
+    day := NumberField { x: 174px; y: 39px; width: 115px; title: "重置日"; submit => { root.apply(); } }
+    for option[i] in ["双向合计", "仅上传", "仅下载"]: Tool {
+        x: 11px + 94px * i; y: 83px; width: 90px; height: 29px; selected: i == root.direction;
+        label: option; ink: Theme.label; background: self.selected ? Theme.cpu.with-alpha(0.16) : self.hovered ? Theme.hover : Theme.field;
+        triggered => { root.direction = i; root.problem = ""; }
+    }
+    Label {
+        x: 13px; y: 117px; width: 275px; height: 25px; font-size: 11px;
+        text: root.problem != "" ? root.problem : "80% 和 95% 各提醒一次  ·  短月按月末重置";
+        color: root.problem != "" ? Theme.amber : Theme.label;
+    }
+    if root.budget.gb > 0: Tool { x: 8px; y: 153px; height: 31px; width: 83px; label: "关闭额度"; ink: Theme.red;
+        triggered => { root.problem = root.save("0","1",0); } }
+    Tool { x: 196px; y: 153px; width: 93px; height: 31px; label: "保存额度";
+        background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.15); triggered => { root.apply(); } }
+}
+
+export component HostTraffic inherits Rectangle {
+    in property <ServerRow> server;
+    in property <int> mode;
+    in property <WeekUsage> week;
+    callback action(string);
+    callback save(string,string,int) -> string;
+    property <Budget> budget: root.server.budget;
+    property <color> accent: root.budget.level == 2 ? Theme.red : root.budget.level == 1 ? Theme.amber : Theme.cpu;
+    border-radius: 10px; background: Theme.card;
+    if root.mode == 0: Rectangle {
+        if root.server.today == "": Label {
+            x: 12px; height: 47px; width: 276px; font-size: 12px;
+            text: root.server.uptime == "" ? "需更新 VPS 采集端" : "暂无可统计的网卡";
+        }
+        if root.server.today != "": Rectangle {
+            for value[i] in [root.server.today,root.server.month]: Rectangle {
+                x: 12px; y: 4px + 20px * i; width: 276px; height: 20px;
+                Label { x: 0px; width: 94px; height: parent.height; font-size: 11px;
+                    text: (i == 0 ? "今日" : "本月") + (root.server.saved ? "" : " · 临时"); }
+                Label { x: 86px; width: 190px; height: parent.height; horizontal-alignment: right;
+                    text: value; font-family: Theme.numbers; font-size: 12px; color: Theme.text; }
+            }
+        }
+        Rectangle { x: 11px; y: 47px; width: parent.width - 22px; height: 1px; background: Theme.divider; }
+        if root.budget.gb > 0: Rectangle {
+            x: 12px; y: 51px; width: parent.width - 24px; height: 60px;
+            Label { x: 0px; y: 0px; width: 210px; height: 23px; text: root.budget.label; color: Theme.text; }
+            Label { x: 211px; y: 0px; width: 65px; height: 23px; text: root.budget.percent; color: root.accent; horizontal-alignment: right; }
+            Rectangle {
+                x: 0px; y: 27px; height: 4px; width: parent.width; border-radius: 2px; background: Theme.edge;
+                Rectangle { x: 0px; width: parent.width * root.budget.fraction; height: parent.height; border-radius: 2px; background: root.accent; }
+            }
+            Label { x: 0px; y: 34px; width: parent.width; height: 22px; text: root.budget.note; font-size: 11px; }
+        }
+        Tool { x: 5px; y: root.height - 29px; width: 67px; label: "近 7 天"; triggered => { root.action("week"); } }
+        Tool { x: 203px; y: root.height - 29px; width: 90px; label: root.budget.gb > 0 ? "修改额度" : "设置月额度"; triggered => { root.action("budget"); } }
+    }
+    if root.mode == 1: Rectangle {
+        Tool { x: 6px; y: 5px; width: 58px; label: "‹ 返回"; triggered => { root.action("totals"); } }
+        Label { x: 80px; y: 5px; width: 208px; height: 25px; text: "近 7 天  ·  主机本地时间"; horizontal-alignment: right; }
+        if root.week.days.length > 0: WeekList { x: 10px; y: 31px; width: 280px; week: root.week; }
+        if root.week.days.length == 0: Label { x: 12px; y: 50px; width: 276px; height: 110px;
+            text: "更新 VPS 采集端后可查看每日统计"; horizontal-alignment: center; }
+    }
+    if root.mode == 2: BudgetEdit {
+        budget: root.budget; cancel => { root.action("totals"); }
+        save(g,d,m) => { return root.save(g,d,m); }
+    }
+}

@@ -1,0 +1,414 @@
+//! A small rolling desktop journal. Keep typed state transitions, never
+//! addresses, labels, credentials, raw status replies or application data.
+use super::{
+    endpoint,
+    quota::{Quota, Usage},
+    routes::Route,
+    HostConfig, LIMIT,
+};
+use crate::{
+    collectors::traffic::{amount, date},
+    config, memo, HostEvent,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::{Path, PathBuf},
+};
+
+const WINDOW: u64 = 24 * 3600;
+const MAX_ENTRIES: usize = 256;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) enum Event {
+    Offline,
+    Restored(u64),
+    Cpu,
+    CpuOk,
+    Disk,
+    DiskOk,
+    Route {
+        direct: Option<bool>,
+        before: u64,
+        after: u64,
+    },
+    Budget {
+        tier: u8,
+        used: u64,
+        limit: u32,
+    },
+}
+
+fn duration(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("{seconds} 秒")
+    } else {
+        format!("{} 分 {} 秒", seconds / 60, seconds % 60)
+    }
+}
+
+impl Event {
+    pub(super) fn route(from: &Route, to: &Route, before: u64, after: u64) -> Self {
+        let direct = if matches!(to, Route::Direct) {
+            Some(true)
+        } else if matches!(from, Route::Direct) {
+            Some(false)
+        } else {
+            None
+        };
+        Self::Route {
+            direct,
+            before,
+            after,
+        }
+    }
+
+    pub(super) fn notice(self) -> Option<String> {
+        Some(match self {
+            Self::Offline => "连续 3 次连接失败".into(),
+            Self::Restored(s) => format!("已恢复，中断 {}", duration(s)),
+            Self::Cpu => "CPU 持续 1 分钟超过 90%".into(),
+            Self::Disk => "磁盘使用超过 90%".into(),
+            Self::Budget { tier, used, limit } => {
+                format!("流量已达额度的 {tier}% · {} / {limit} GB", amount(used))
+            }
+            _ => return None,
+        })
+    }
+
+    fn row(self, at: u64, today: Option<u32>) -> HostEvent {
+        let (title, detail, level) = match self {
+            Self::Offline => ("监控连接中断", "连续 3 次连接失败".into(), 2),
+            Self::Restored(s) => ("监控连接已恢复", format!("中断 {}", duration(s)), 0),
+            Self::Cpu => ("CPU 高负载", "连续 1 分钟超过 90%".into(), 1),
+            Self::CpuOk => ("CPU 负载已恢复", "CPU 使用率降至 85% 以下".into(), 0),
+            Self::Disk => ("磁盘空间不足", "根分区使用率超过 90%".into(), 1),
+            Self::DiskOk => ("磁盘空间已恢复", "根分区使用率降至 85% 以下".into(), 0),
+            Self::Route {
+                direct,
+                before,
+                after,
+            } => (
+                match direct {
+                    Some(true) => "中继切换为直连",
+                    Some(false) => "直连切换为中继",
+                    None => "中继线路变更",
+                },
+                format!("内网建连  {before} → {after} ms"),
+                3,
+            ),
+            Self::Budget { tier, used, limit } => (
+                if tier >= 95 {
+                    "流量额度已达 95%"
+                } else {
+                    "流量额度已达 80%"
+                },
+                format!("已用 {} / {limit} GB", amount(used)),
+                if tier >= 95 { 2 } else { 1 },
+            ),
+        };
+        let prefix = if today == date(at) { "" } else { "昨 " };
+        HostEvent {
+            stamp: format!(
+                "{prefix}{}",
+                memo::timestamp(at.saturating_mul(1000), false)
+            )
+            .into(),
+            title: title.into(),
+            detail: detail.into(),
+            level,
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Record {
+    entries: VecDeque<(u64, Event)>,
+    // Thresholds outlive the 24-hour visual history.
+    budget: Option<(Quota, u32, u8)>,
+}
+type Records = BTreeMap<String, Record>;
+
+pub(crate) struct Journal {
+    records: Records,
+    file: Option<PathBuf>,
+    dirty: bool,
+    next_expiry: Option<u64>,
+    displayed: Option<(String, Option<u32>)>,
+}
+
+impl Journal {
+    pub(crate) fn open(dir: &Path, hosts: &[HostConfig]) -> Self {
+        let path = dir.join("vps-history.json");
+        let state = config::read(&path, |s| serde_json::from_str(s).map_err(config::invalid)).ok();
+        let mut journal = Self {
+            file: state.as_ref().map(|_| path),
+            records: state.unwrap_or_default(),
+            dirty: false,
+            next_expiry: None,
+            displayed: None,
+        };
+        journal.reconcile(hosts);
+        journal
+    }
+
+    pub(super) fn key(conf: &HostConfig) -> String {
+        let canonical = endpoint(&conf.url)
+            .map(|(url, _)| url)
+            .unwrap_or_else(|_| conf.url.clone());
+        format!(
+            "{:x}",
+            Sha256::digest(format!("{}:{canonical}", conf.metrics()))
+        )
+    }
+
+    pub(crate) fn reconcile(&mut self, hosts: &[HostConfig]) {
+        let keep: BTreeMap<_, _> = hosts
+            .iter()
+            .take(LIMIT)
+            .map(|c| (Self::key(c), c.quota))
+            .collect();
+        self.records.retain(|key, record| {
+            let Some(quota) = keep.get(key) else {
+                self.dirty = true;
+                return false;
+            };
+            if record.budget.is_some_and(|(q, _, _)| Some(q) != *quota) {
+                record.budget = None;
+                self.dirty = true;
+            }
+            true
+        });
+        self.prune(memo::now() / 1000);
+    }
+
+    // The calendar can advance while all hosts are intentionally paused.
+    pub(super) fn expire(&mut self, now: u64) {
+        if self.next_expiry.is_some_and(|at| now >= at) {
+            self.prune(now);
+        }
+    }
+
+    fn prune(&mut self, now: u64) {
+        self.displayed = None;
+        self.next_expiry = None;
+        for r in self.records.values_mut() {
+            let len = r.entries.len();
+            r.entries.retain(|(at, _)| *at <= now && now - at < WINDOW);
+            r.entries.truncate(MAX_ENTRIES);
+            if let Some((at, _)) = r.entries.back() {
+                let deadline = at.saturating_add(WINDOW);
+                self.next_expiry = Some(self.next_expiry.map_or(deadline, |old| old.min(deadline)));
+            }
+            self.dirty |= len != r.entries.len();
+        }
+        self.save();
+    }
+
+    fn save(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        let Some(file) = self.file.as_ref() else {
+            return;
+        };
+        if serde_json::to_vec(&self.records)
+            .map_err(config::invalid)
+            .and_then(|raw| config::atomic_write(file, &raw))
+            .is_ok()
+        {
+            self.dirty = false;
+        }
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        key: &str,
+        now: u64,
+        events: &mut Vec<Event>,
+        budget: Option<(Quota, Usage)>,
+    ) {
+        if let Some((q, u)) = budget {
+            let record = self.records.entry(key.into()).or_default();
+            let previous = record
+                .budget
+                .filter(|(prior, start, _)| *prior == q && *start == u.start)
+                .map_or(0, |(_, _, tier)| tier);
+            if u.tier > previous {
+                events.push(Event::Budget {
+                    tier: u.tier,
+                    used: u.used,
+                    limit: q.gb(),
+                });
+                record.budget = Some((q, u.start, u.tier));
+            }
+        }
+        if !events.is_empty() {
+            let record = self.records.entry(key.into()).or_default();
+            for e in events.iter() {
+                record.entries.push_front((now, *e));
+            }
+            self.dirty = true;
+            self.prune(now);
+        } else {
+            self.expire(now);
+        }
+    }
+
+    // Age labels change at midnight. Avoid reformatting hundreds of
+    // timestamped rows at the refresh rate of the CPU graph.
+    pub(super) fn publish(&mut self, ui: &crate::App, key: &str, now: u64) {
+        use slint::Model;
+        let day = date(now);
+        ui.set_history_saved(self.persistent());
+        if ui.get_host_events().row_count() > 0
+            && self
+                .displayed
+                .as_ref()
+                .is_some_and(|(k, d)| k == key && *d == day)
+        {
+            return;
+        }
+        let rows = self.rows(key, now);
+        if !rows.is_empty() || ui.get_host_events().row_count() > 0 {
+            self.displayed = Some((key.to_owned(), day));
+            ui.set_host_events(crate::model(rows));
+        }
+    }
+
+    fn rows(&self, key: &str, now: u64) -> Vec<HostEvent> {
+        let today = date(now);
+        self.records
+            .get(key)
+            .into_iter()
+            .flat_map(|r| r.entries.iter())
+            .filter(|(at, _)| *at <= now && now - at < WINDOW)
+            .map(|(at, e)| e.row(*at, today))
+            .collect()
+    }
+
+    pub(super) fn persistent(&self) -> bool {
+        self.file.is_some() && !self.dirty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::traffic::{Bytes, Daily, Totals};
+    use std::os::unix::fs::PermissionsExt;
+
+    fn config() -> HostConfig {
+        let mut cfg: HostConfig = toml::from_str("name = 'Example'\nurl = '127.0.0.1:1'").unwrap();
+        cfg.inline_key = Some(format!("fixture-{}", std::process::id()));
+        cfg.quota = Quota::parse("100", "1", 0).unwrap();
+        cfg
+    }
+
+    fn reading(q: Quota, gb: u64, date: u32) -> Option<(Quota, Usage)> {
+        let bytes = Bytes {
+            up: gb * 1_000_000_000,
+            down: 0,
+        };
+        let totals = Totals {
+            month: bytes,
+            ..Default::default()
+        };
+        q.usage(
+            Some(totals),
+            &[Daily {
+                date,
+                bytes: Some(bytes),
+            }],
+            0,
+        )
+        .map(|u| (q, u))
+    }
+
+    #[test]
+    fn budget_alerts_are_once_per_tier_even_after_restart_and_journal_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        let conf = config();
+        let key = Journal::key(&conf);
+        let q = conf.quota.unwrap();
+        let file = dir.path().join("vps-history.json");
+        let now = memo::now() / 1000;
+        let mut log = Journal::open(dir.path(), std::slice::from_ref(&conf));
+        let mut events = Vec::new();
+        log.observe(
+            &key,
+            now - 2 * WINDOW,
+            &mut events,
+            reading(q, 80, 20260402),
+        );
+        assert!(matches!(
+            events.as_slice(),
+            [Event::Budget { tier: 80, .. }]
+        ));
+        let raw = std::fs::read_to_string(&file).unwrap();
+        for secret in [&conf.name, &conf.url, conf.inline_key.as_ref().unwrap()] {
+            assert!(!raw.contains(secret));
+        }
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o077,
+            0
+        );
+        let mut log = Journal::open(dir.path(), std::slice::from_ref(&conf));
+        assert!(log.rows(&key, now).is_empty());
+        for (date, gb, tier) in [
+            (20260404, 81, 0),
+            (20260404, 95, 95),
+            (20260404, 70, 0),
+            (20260404, 97, 0),
+            (20260502, 101, 95),
+            (20260503, 84, 0),
+        ] {
+            events.clear();
+            log.observe(&key, now, &mut events, reading(q, gb, date));
+            assert_eq!(
+                events
+                    .first()
+                    .map(|e| match e {
+                        Event::Budget { tier, .. } => *tier,
+                        _ => panic!(),
+                    })
+                    .unwrap_or(0),
+                tier
+            );
+        }
+        assert_eq!(log.rows(&key, now).len(), 2);
+        log.reconcile(&[]);
+        assert!(!std::fs::read_to_string(file).unwrap().contains(&key));
+    }
+
+    #[test]
+    fn journal_is_newest_first_bounded_by_host_and_window_and_preserves_corruption() {
+        let dir = tempfile::tempdir().unwrap();
+        let conf = config();
+        let key = Journal::key(&conf);
+        let mut log = Journal::open(dir.path(), std::slice::from_ref(&conf));
+        let now = memo::now() / 1000;
+        log.observe(&key, now - WINDOW, &mut vec![Event::Offline], None);
+        log.observe(&key, now - 5, &mut vec![Event::Restored(80)], None);
+        log.observe(&key, now, &mut vec![Event::Cpu, Event::CpuOk], None);
+        let rows = log.rows(&key, now);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].title.contains("恢复") && rows[2].detail.contains("1 分"));
+        assert!(log.rows("unrelated", now).is_empty());
+        assert!(log.rows(&key, now + WINDOW).is_empty());
+        log.observe(&key, now, &mut vec![Event::Disk; 300], None);
+        assert_eq!(log.rows(&key, now).len(), MAX_ENTRIES);
+        log.expire(now + WINDOW - 1);
+        assert_eq!(log.records[&key].entries.len(), MAX_ENTRIES);
+        log.expire(now + WINDOW);
+        assert!(log.records[&key].entries.is_empty());
+        let file = dir.path().join("vps-history.json");
+        std::fs::write(&file, "invalid").unwrap();
+        let mut log = Journal::open(dir.path(), &[conf]);
+        log.observe(&key, now, &mut vec![Event::DiskOk], None);
+        assert!(!log.persistent());
+        assert_eq!(log.rows(&key, now).len(), 1);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "invalid");
+    }
+}

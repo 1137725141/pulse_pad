@@ -107,10 +107,14 @@ impl HostConfig {
             public_address: Some(public_address.into()),
             inline_key: None,
             token_file: None,
+            quota: None,
             paused: old.is_some_and(|c| c.paused),
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
         };
         if metrics {
+            cfg.quota = old
+                .filter(|c| c.metrics() && endpoint(&c.url).is_ok_and(|(url, _)| url == cfg.url))
+                .and_then(|c| c.quota);
             super::transport::validate_target(&cfg.url, !public_address.trim().is_empty())?;
             if !secret_input.trim().is_empty() {
                 cfg.inline_key = Some(
@@ -132,6 +136,43 @@ impl HostConfig {
 }
 
 impl Session {
+    pub(crate) fn save_budget(
+        &self,
+        ui: &App,
+        gb: &str,
+        day: &str,
+        direction: i32,
+    ) -> Result<(), &'static str> {
+        let i = self.selected.get().checked_sub(1).ok_or("请选择资源主机")?;
+        if !ui.get_vps()
+            || ui.get_settings()
+            || !ui.get_show_traffic()
+            || ui.get_traffic_mode() != 2
+        {
+            return Err("请返回流量设置");
+        }
+        let quota = super::Quota::parse(gb, day, direction)?;
+        let old = {
+            let mut cfg = self.cfg.borrow_mut();
+            let c = cfg
+                .remote_hosts
+                .get_mut(i)
+                .filter(|c| c.metrics() && !c.paused)
+                .ok_or("请选择资源主机")?;
+            std::mem::replace(&mut c.quota, quota)
+        };
+        if !self.save_config(ui) {
+            self.cfg.borrow_mut().remote_hosts[i].quota = old;
+            return Err("保存失败，请检查目录权限");
+        }
+        self.journal
+            .borrow_mut()
+            .reconcile(&self.cfg.borrow().remote_hosts);
+        ui.set_traffic_mode(0);
+        self.publish_hosts();
+        Ok(())
+    }
+
     // 0 creates a server, other indices match the one-based detail selector.
     pub(crate) fn configure_host(
         &self,
@@ -144,6 +185,9 @@ impl Session {
         public_address: &str,
         delete: bool,
     ) -> Result<(), &'static str> {
+        if ui.get_masked() {
+            return Err("请先关闭隐私遮罩");
+        }
         let i = index as usize;
         let mut next = self.cfg.borrow().remote_hosts.clone();
         if !ui.get_vps() || self.selected.get() != 0 || i > next.len().min(LIMIT) {
@@ -178,6 +222,7 @@ impl Session {
         }
         // Changing only the comparison link must not discard agent history.
         let cfg = self.cfg.borrow();
+        self.journal.borrow_mut().reconcile(&cfg.remote_hosts);
         let mut hosts = self.hosts.borrow_mut();
         if delete {
             hosts.remove(i - 1);
@@ -254,6 +299,7 @@ mod tests {
             token_file: Some("fixture".into()),
             inline_key: None,
             paused: false,
+            quota: None,
             poll_interval_secs: 12,
         };
         let edit =

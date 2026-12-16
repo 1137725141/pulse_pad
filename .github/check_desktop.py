@@ -182,6 +182,9 @@ def verify(binary, temp):
         observe(60)
         cpu = (cpu_ticks() - ticks) * 100 / (os.sysconf("SC_CLK_TCK") * (time.monotonic() - start))
         print(f"{drawer}: {cpu:.2f}% of one core, peak VmRSS so far {peak_rss / 1e6:.2f} MB", flush=True)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::notice title=PulsePad resources::{drawer} cpu_percent={cpu:.2f} "
+                  f"peak_rss={peak_rss} peak_hwm={peak_hwm}", flush=True)
         assert cpu < 3.0, f"{drawer} exceeded its single-core budget"
 
     def setting(key, value):
@@ -269,6 +272,10 @@ def verify(binary, temp):
         setting("ui_scale_percent", "100")
         height(428)
         assert int(geometry()["WIDTH"]) == 320
+        click(246, 54)
+        setting("privacy_mask", "true")
+        key("ctrl+shift+p")
+        setting("privacy_mask", "false")
         click(284, 140)
         wait_for(is_above, "settings did not restore native pin")
         setting("always_on_top", "true")
@@ -364,7 +371,16 @@ def verify(binary, temp):
                 assert rankings(), "ranking did not survive idle refreshes"
                 click(38, 356)
                 height(overview)
-                print("Local traffic: Today and Month both showed two application Top 5 lists.", flush=True)
+                click(52, 312)
+                height(560)
+                measure("Network live application Top 5")
+                click(174, 381)
+                height(560)
+                click(115, 312)
+                height(570)
+                click(115, 312)
+                height(overview)
+                print("Local traffic: daily, monthly, live Top 5 and seven-day views passed.", flush=True)
             else:
                 height({72: 530, 138: 548}.get(y, 432))
             observe(2.3)
@@ -423,6 +439,19 @@ def verify(binary, temp):
         entered("11:22")
         click(247, 335)
         wait_for(lambda: read_memo()["tasks"][0].get("remind_at"), "reminder not set")
+        click(222, 144)
+        click(159, 101)
+        click(60, 191)
+        click(145, 328)
+        height(36)
+        click(242, 18)
+        wait_for(paused_ring, "linked Mini task timer did not pause")
+        click(300, 18)
+        wait_for(lambda: not paused_ring(), "linked Mini task timer did not stop")
+        setting("focus_minutes", "25")
+        output("xdotool", "mousemove", "--window", win, 180, 18, "click", "--repeat", 2, "--delay", 150, "1")
+        height(391)
+        assert read_memo()["tasks"][0].get("remind_at"), "task focus replaced the reminder"
         click(285, 142)
         wait_for(lambda: not read_memo()["tasks"], "delete failed")
         click(269, 19)
@@ -619,6 +648,10 @@ def verify_agent(binary, temp):
                 assert checkpoint.is_file()
                 assert "apps" not in json.loads(checkpoint.read_text())
                 assert not summary["traffic"] or set(summary["traffic"]) == {"today", "month", "persistent"}
+                if summary["traffic"]:
+                    assert 7 <= len(summary["daily"]) <= 31
+                    assert summary["daily"][0]["bytes"] == summary["traffic"]["today"]
+                    assert all(set(d) == {"date", "bytes"} for d in summary["daily"])
                 assert checkpoint.stat().st_mode & 0o077 == 0
                 return response.status == 200 and summary["memory"]["total"] > 0
             except ConnectionRefusedError:
@@ -727,7 +760,22 @@ poll_interval_secs = 1
             click(121, 109)
             height(370)
             click(255, 85)
-            height(423)
+            height(456)
+            click(50, 162)
+            height(592)
+            click(40, 116)
+            height(456)
+            click(259, 162)
+            height(572)
+            click(132, 155)
+            output("xdotool", "type", "--clearmodifiers", "100")
+            click(261, 268)
+            height(520)
+            assert "gb = 100" in settings.read_text()
+            click(184, 84)
+            height(516)
+            click(184, 84)
+            height(370)
             # Details share one expansion slot so the window stays compact.
             click(244, 56)
             height(516)
@@ -753,6 +801,15 @@ poll_interval_secs = 1
                 pixel = capture(win)(73, 56)
                 return abs((pixel & 255) - ((pixel >> 16) & 255)) < 40
             wait_for(offline, "offline host was not marked")
+            journal = config / "vps-history.json"
+
+            def recorded(kind):
+                return journal.is_file() and any(
+                    item == kind or (isinstance(item, dict) and kind in item)
+                    for record in json.loads(journal.read_text()).values()
+                    for _, item in record["entries"])
+
+            wait_for(lambda: recorded("Offline"), "three failed polls did not produce a journal event")
             # A saved monthly total must survive a service restart even if
             # the current boot's network counters are smaller. Only change
             # the isolated test ledger, while its owner is stopped.
@@ -766,6 +823,9 @@ poll_interval_secs = 1
             with process(command, env=system_service) as restarted:
                 wait_for(get_summary, "restarted agent did not serve a summary")
                 wait_for(online, "the open VPS drawer did not recover")
+                wait_for(lambda: recorded("Restored"), "missing recovery in the 24-hour journal")
+                assert journal.stat().st_mode & 0o077 == 0
+                assert all(raw not in journal.read_text() for raw in (key, endpoint, "Fixture"))
                 restored = json.loads(checkpoint.read_text())
                 if restored["month"] == ledger["month"]:
                     assert restored["monthly"]["down"] >= ledger["monthly"]["down"]

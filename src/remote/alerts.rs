@@ -1,5 +1,6 @@
 //! Only completed primary requests affect host availability. A failed public
 //! comparison, a cancelled request or an intentional pause is not an outage.
+use super::history::Event;
 use crate::{collectors::summary::Summary, desktop_state::Alarm};
 use std::time::{Duration, Instant};
 
@@ -33,7 +34,7 @@ impl Watch {
         interval: Duration,
         online: bool,
         data: Option<&Summary>,
-    ) -> Vec<String> {
+    ) -> Vec<Event> {
         let mut events = Vec::new();
         if self
             .last
@@ -56,36 +57,37 @@ impl Watch {
             if self.missed < 3 {
                 self.missed += 1;
                 if self.missed == 3 {
-                    events.push("连续 3 次连接失败".into());
+                    events.push(Event::Offline);
                 }
             }
             return events;
         }
         if let Some(start) = self.since.take().filter(|_| self.missed >= 3) {
             let secs = t.saturating_duration_since(start).as_secs();
-            let age = if secs < 60 {
-                format!("{secs} 秒")
-            } else {
-                format!("{} 分 {} 秒", secs / 60, secs % 60)
-            };
-            events.push(format!("已恢复，中断 {age}"));
+            events.push(Event::Restored(secs));
         }
         self.missed = 0;
         if let Some(s) = data {
+            let cpu_alert = self.cpu.active();
             if self.cpu.sample(
                 s.cpu.is_some_and(|v| v > 90.),
                 s.cpu.is_some_and(|v| v < 85.),
                 60,
                 t,
             ) {
-                events.push("CPU 持续 1 分钟超过 90%".into());
+                events.push(Event::Cpu);
+            } else if cpu_alert && !self.cpu.active() {
+                events.push(Event::CpuOk);
             }
             if let Some(disk) = s.storage {
+                let disk_alert = self.disk.active();
                 if self
                     .disk
                     .sample(disk.used_percent > 90., disk.used_percent < 85., 0, t)
                 {
-                    events.push("磁盘使用超过 90%".into());
+                    events.push(Event::Disk);
+                } else if disk_alert && !self.disk.active() {
+                    events.push(Event::DiskOk);
                 }
             }
         }
@@ -96,7 +98,7 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn check(times: &[(u64, bool)]) -> Vec<String> {
+    fn check(times: &[(u64, bool)]) -> Vec<Event> {
         let start = Instant::now();
         let mut watch = Watch::default();
         times
@@ -122,7 +124,7 @@ mod tests {
                 (120, true),
                 (150, true)
             ]),
-            ["连续 3 次连接失败", "已恢复，中断 2 分 0 秒"]
+            [Event::Offline, Event::Restored(120)]
         );
         assert!(check(&[
             (0, false),
@@ -176,12 +178,12 @@ mod tests {
                 online.then_some(&s),
             )
         };
-        assert_eq!(tick(&mut watch, 0, true, 95.), ["磁盘使用超过 90%"]);
+        assert_eq!(tick(&mut watch, 0, true, 95.), [Event::Disk]);
         assert!(watch.resource_alert());
         assert!(tick(&mut watch, 30, true, 95.).is_empty());
         watch.pause();
         assert!(tick(&mut watch, 60, true, 95.).is_empty());
-        assert!(tick(&mut watch, 90, true, 80.).is_empty());
+        assert_eq!(tick(&mut watch, 90, true, 80.), [Event::DiskOk]);
         assert!(!watch.resource_alert());
         watch.pause();
         assert!(tick(&mut watch, 120, true, 95.).is_empty());
@@ -190,7 +192,7 @@ mod tests {
         watch.pause();
         assert!(tick(&mut watch, 210, false, 95.).is_empty());
         assert!(tick(&mut watch, 240, true, 95.).is_empty());
-        assert_eq!(tick(&mut watch, 610, true, 95.), ["磁盘使用超过 90%"]);
+        assert_eq!(tick(&mut watch, 610, true, 95.), [Event::Disk]);
     }
 
     #[test]
@@ -215,7 +217,7 @@ mod tests {
                 Some(&s),
             )
         };
-        assert_eq!(sample(0, Some(90.)), ["磁盘使用超过 90%"]);
+        assert_eq!(sample(0, Some(90.)), [Event::Disk]);
         for (sec, value) in [
             (30, Some(91.)),
             (60, None),
@@ -224,7 +226,7 @@ mod tests {
         ] {
             assert!(sample(sec, value).is_empty());
         }
-        assert_eq!(sample(150, Some(91.)), ["CPU 持续 1 分钟超过 90%"]);
+        assert_eq!(sample(150, Some(91.)), [Event::Cpu]);
         assert!(sample(180, Some(98.)).is_empty());
     }
 }

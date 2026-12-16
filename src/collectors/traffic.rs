@@ -15,7 +15,7 @@ pub struct Bytes {
 }
 
 impl Bytes {
-    pub(super) fn add(&mut self, other: Self) {
+    pub(crate) fn add(&mut self, other: Self) {
         self.up = self.up.saturating_add(other.up);
         self.down = self.down.saturating_add(other.down);
     }
@@ -61,6 +61,26 @@ pub struct Totals {
     pub persistent: bool,
 }
 
+// Calendar dates travel with the totals. A server's midnight may be on
+// a different date than the desktop's, especially near a billing boundary.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Daily {
+    pub date: u32, // YYYYMMDD in the machine's local calendar
+    pub bytes: Option<Bytes>,
+}
+
+pub(crate) fn date(seconds: u64) -> Option<u32> {
+    let t = memo::local_date(seconds.checked_mul(1000)?)?;
+    if !(70..=8099).contains(&t.tm_year) {
+        return None;
+    }
+    ((t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday)
+        .try_into()
+        .ok()
+}
+
+const DAYS: usize = 31;
+
 pub fn uptime_label(seconds: u64) -> String {
     if seconds >= 86400 {
         format!("{}天 {}小时", seconds / 86400, seconds / 3600 % 24)
@@ -86,6 +106,8 @@ struct Ledger {
     today: Bytes,
     monthly: Bytes,
     last: BTreeMap<String, (u64, Bytes)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    history: BTreeMap<u64, Bytes>,
     #[serde(default, skip_serializing_if = "Applications::empty")]
     apps: Applications,
 }
@@ -121,11 +143,60 @@ fn byte_delta(new: u64, old: u64, short_counter: bool) -> u64 {
 }
 
 impl Ledger {
+    fn daily(&self, count: usize) -> Vec<Daily> {
+        let mut start = self.day;
+        let mut out = Vec::new();
+        for i in 0..count.min(DAYS) {
+            let Some(date) = date(start) else { break };
+            let bytes = if i == 0 {
+                (!self.last.is_empty()).then_some(self.today)
+            } else {
+                self.history.get(&start).copied()
+            };
+            out.push(Daily { date, bytes });
+            let Some((prior, _)) = start.checked_sub(1).and_then(periods) else {
+                break;
+            };
+            start = prior;
+        }
+        out
+    }
+
+    // Preserve both halves of a counter change spanning midnight. Use the
+    // same interpolation as today's total, including on 23/25 hour days.
+    fn split_change(&mut self, change: Bytes, since: u64, now: u64) {
+        let mut after = Bytes::default();
+        after.add_since(change, since, self.day, now);
+        self.today.add(after);
+        let mut end = self.day;
+        for _ in 1..DAYS {
+            if end <= since {
+                break;
+            }
+            let Some((start, _)) = periods(end - 1) else {
+                break;
+            };
+            let mut combined = Bytes::default();
+            combined.add_since(change, since, start, now);
+            self.history.entry(start).or_default().add(Bytes {
+                up: combined.up.saturating_sub(after.up),
+                down: combined.down.saturating_sub(after.down),
+            });
+            end = start;
+            after = combined;
+        }
+    }
+
     fn observe(&mut self, now: u64, boot: u64, (day, month): (u64, u64), rates: &[Rate]) {
         if self.day != day || self.month != month {
             self.apps.rollover(self.month != month);
         }
         if self.day != day {
+            if self.day < day && !self.last.is_empty() {
+                self.history.insert(self.day, self.today);
+            }
+            self.history
+                .retain(|&start, _| start < day && day - start <= 31 * 86400);
             self.day = day;
             self.today = Bytes::default();
         }
@@ -155,7 +226,7 @@ impl Ledger {
             // On first observation we only know the current boot's total.
             // Never charge bytes from before the reporting period to it.
             if previous.is_some() || boot >= day {
-                self.today.add_since(change, since, day, now);
+                self.split_change(change, since, now);
             }
             if previous.is_some() || boot >= month {
                 self.monthly.add_since(change, since, month, now);
@@ -165,6 +236,9 @@ impl Ledger {
             } else {
                 self.last.insert(link.name.clone(), (now, current));
             }
+        }
+        while self.history.len() >= DAYS {
+            self.history.pop_first();
         }
     }
 }
@@ -207,14 +281,29 @@ impl Tracker {
         self.desktop.get_or_insert_with(Worker::start);
     }
 
-    pub fn expand_apps(&self, visible: bool) {
-        if let Some(worker) = &self.desktop {
-            worker.expand(visible);
+    pub fn expand_apps(&mut self, visible: bool, live: bool) {
+        if let Some(worker) = &mut self.desktop {
+            worker.expand(visible, live);
         }
     }
 
     pub fn persistent(&self) -> bool {
         self.persistent
+    }
+
+    pub fn daily(&self, count: usize) -> Vec<Daily> {
+        self.ledger.daily(count)
+    }
+
+    pub fn rates(&self, upload: bool) -> Option<Vec<(String, Bytes)>> {
+        self.desktop
+            .as_ref()
+            .filter(|w| w.available())
+            .map(|w| w.rates(upload))
+    }
+
+    pub fn usage(&self, name: &str) -> Option<(Bytes, Bytes)> {
+        self.ledger.apps.usage(name)
     }
 
     pub fn rankings(&self, monthly: bool) -> Rankings {
@@ -421,5 +510,61 @@ mod tests {
                 .persistent
         );
         assert_eq!(std::fs::read_to_string(path).unwrap(), "broken");
+    }
+
+    #[test]
+    fn daily_history_preserves_both_halves_of_midnight_and_unknown_dates() {
+        let midnight = periods(1_800_000_000).unwrap().0;
+        let mut ledger = Ledger::default();
+        let boot = midnight - 120;
+        ledger.observe(
+            midnight - 3,
+            boot,
+            periods(midnight - 3).unwrap(),
+            &[rate("en0", 200)],
+        );
+        ledger.observe(
+            midnight + 2,
+            boot,
+            periods(midnight + 2).unwrap(),
+            &[rate("en0", 301)],
+        );
+        let days = ledger.daily(7);
+        assert_eq!(days.len(), 7);
+        assert_eq!(days[0].bytes, Some(Bytes { up: 40, down: 80 }));
+        assert_eq!(days[1].bytes, Some(Bytes { up: 261, down: 522 }));
+        assert!(days[2..].iter().all(|d| d.bytes.is_none()));
+        assert!(days.windows(2).all(|pair| pair[0].date > pair[1].date));
+        let saved = serde_json::to_vec(&ledger).unwrap();
+        let mut restored: Ledger = serde_json::from_slice(&saved).unwrap();
+        let t = midnight + 600;
+        restored.observe(t, t - 10, periods(t).unwrap(), &[rate("en0", 50)]);
+        assert_eq!(restored.daily(7)[0].bytes.unwrap().up, 90);
+        assert_eq!(restored.daily(7)[1], days[1]);
+    }
+
+    #[test]
+    fn daily_history_is_bounded_and_reconciles_with_interface_totals() {
+        let mut ledger = Ledger::default();
+        let t = 1_800_000_000;
+        let since = periods(t).unwrap().0 + 10 * 3600;
+        for n in 0..50 {
+            let at = since + 86400 * n;
+            ledger.observe(
+                at,
+                since - 1,
+                periods(at).unwrap(),
+                &[rate("eth0", n * 86400), rate("utun0", 100 * n)],
+            );
+        }
+        let days = ledger.daily(90);
+        assert_eq!(days.len(), 31);
+        assert_eq!(ledger.history.len(), 30);
+        assert!(days.iter().all(|d| d.bytes.is_some()));
+        assert_eq!(days[1].bytes.unwrap().up, 86400);
+        let (last, _) = periods(since + 86400 * 49).unwrap();
+        let (first, _) = periods(since + 86400 * 43).unwrap();
+        let measured: u64 = days.iter().take(7).map(|d| d.bytes.unwrap().up).sum();
+        assert_eq!(measured - days[0].bytes.unwrap().up, last - first);
     }
 }
