@@ -1,6 +1,6 @@
 use crate::WinitWindowAccessor;
-use crate::{model, App, Refresh, Session};
-use slint::{ComponentHandle, TimerMode};
+use crate::{update_row, App, Refresh, Session};
+use slint::{ComponentHandle, Model, TimerMode};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -143,17 +143,16 @@ impl Session {
         ui.set_confirm_pid(0);
     }
     pub(super) fn publish_pids(&self, ui: &App) {
-        ui.set_detail_pids(model(
-            if self.selected.get() != 0 || ui.get_grouped() || ui.get_masked() {
-                Vec::new()
-            } else {
-                self.identities
-                    .borrow()
-                    .iter()
-                    .map(|id| if id.allowed() { id.pid } else { 0 })
-                    .collect()
-            },
-        ));
+        // Keep the action delegates and their hover state on unchanged rows.
+        let ids = self.identities.borrow();
+        let visible = self.selected.get() == 0 && !ui.get_grouped() && !ui.get_masked();
+        let len = if visible { ids.len() } else { 0 };
+        for (i, id) in ids[..len].iter().enumerate() {
+            update_row(&self.detail_pids, i, if id.allowed() { id.pid } else { 0 });
+        }
+        while self.detail_pids.row_count() > len {
+            self.detail_pids.remove(self.detail_pids.row_count() - 1);
+        }
     }
     pub(super) fn terminate(self: &Rc<Self>, ui: &App, row: i32) {
         if self.selected.get() != 0

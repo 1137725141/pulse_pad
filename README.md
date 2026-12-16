@@ -131,6 +131,8 @@ v1.0 单进程视图在 Ubuntu 22.04.5 的 QEMU/Xvfb 对照测试中，运行 JW
 
 Top 10 在 Ubuntu 22.04.5 的 QEMU/Xvfb 环境实测，启用 X11 共享内存，保留 233 个可见进程、全部四张卡片与 1 秒采样。每种视图连续测量 60 秒。CPU 抽屉按应用和按进程时分别占单核 2.93% 和 2.56%，内存抽屉分别为 2.10% 和 2.38%，展开态 VmRSS 为 16.62–16.84 MB。相同虚拟机缺少 `/dev/shm` 时，软件后端回退到整窗传输，实测最高单核占用为 3.35%。
 
+macOS 保留同尺寸的软件画布，Slint 仅重画有变化的区域。尺寸变化时重建画布，Quartz 仍在读取上一帧时才复制像素。Mac 基准中的 `draws` 统计取帧次数，`reused` 统计沿用上一帧的次数，`copies` 统计写入时发生的整帧复制。`presented` 是实际提交次数，其中 `partial` 表示 Slint 的重绘范围小于整窗。Linux 沿用上游 softbuffer 0.4.6。首次构建需通过 `cargo fetch --locked` 缓存其固定 Git 提交。
+
 Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Both processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
 
 ```sh

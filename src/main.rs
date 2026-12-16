@@ -83,6 +83,7 @@ struct Session {
     charts: Rc<VecModel<slint::Image>>,
     detail_labels: Rc<VecModel<slint::SharedString>>,
     detail_values: Rc<VecModel<slint::SharedString>>,
+    detail_pids: Rc<VecModel<i32>>,
     workers: Workers,
     cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
     update_tag: RefCell<Option<update::Available>>,
@@ -174,6 +175,7 @@ impl Session {
             charts: Default::default(),
             detail_labels: Default::default(),
             detail_values: Default::default(),
+            detail_pids: Default::default(),
             workers,
             cpu_cache: Default::default(),
             update_tag: Default::default(),
@@ -353,7 +355,7 @@ impl Session {
         ui.set_app_traffic(Default::default());
         self.reset_confirmation(ui);
         self.identities.borrow_mut().clear();
-        ui.set_detail_pids(model(Vec::new()));
+        self.publish_pids(ui);
         self.cancel(ui);
         self.cpu_cache.take();
         ui.set_process_query("".into());
@@ -1541,6 +1543,7 @@ fn initialize(
     ui.set_cards(s.cards.clone().into());
     ui.set_detail_labels(s.detail_labels.clone().into());
     ui.set_detail_values(s.detail_values.clone().into());
+    ui.set_detail_pids(s.detail_pids.clone().into());
     s.render_tasks(ui);
     s.publish_clipboard(ui);
     s.render_cards(ui);
@@ -1649,3 +1652,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod interaction_tests;
+
+// Exercise the CoreGraphics read/write lifetime contract on Linux as well.
+#[cfg(test)]
+#[path = "../crates/softbuffer/src/pixels.rs"]
+mod surface_pixels;

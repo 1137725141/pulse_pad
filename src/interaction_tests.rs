@@ -848,6 +848,75 @@ fn mini_preferences_and_clipboard_actions_are_shared_and_ephemeral() {
 }
 
 #[test]
+fn reused_drawer_frames_match_full_redraw_at_both_display_scales() {
+    use RepaintBufferType::{NewBuffer, ReusedBuffer};
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_animate_drawer(false);
+    d.ui.set_drawer_key("cpu".into());
+    d.ui.set_grouped(false);
+    d.session.identities.replace(
+        (0..10)
+            .map(|i| desktop_state::ProcessIdentity {
+                pid: i32::MAX - i,
+                born: 1,
+            })
+            .collect(),
+    );
+    d.session.publish_pids(&d.ui);
+    let rows = |value: &str| {
+        d.session.update_rows(
+            (0..10)
+                .map(|i| DetailRow {
+                    label: format!("Process {i}").into(),
+                    value: if i == 2 { value } else { "0.2%" }.into(),
+                })
+                .collect(),
+        );
+    };
+    for scale in [1., 2., 1.7, 0.85] {
+        rows("100.0%");
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        let size = window_geometry::frame_pixels(d.ui.get_frame_height(), scale);
+        d.window.set_size(size);
+        let mut pixels = vec![slint::Rgb8Pixel::default(); (size.width * size.height) as usize];
+        let paint = |mode, dst: &mut [slint::Rgb8Pixel]| {
+            let mut dirty = None;
+            d.ui.window().request_redraw();
+            d.window.draw_if_needed(|r| {
+                r.set_repaint_buffer_type(mode);
+                dirty = Some(r.render(dst, size.width as usize).bounding_box_size());
+            });
+            dirty.unwrap()
+        };
+        // The first buffer after a resize has age zero. Slint also rebuilds
+        // its item cache once when switching to the retained buffer.
+        paint(NewBuffer, &mut pixels);
+        paint(ReusedBuffer, &mut pixels);
+        d.session.publish_pids(&d.ui);
+        rows("100.0%");
+        assert_eq!(
+            paint(ReusedBuffer, &mut pixels).width,
+            0,
+            "idle at {scale}x"
+        );
+        rows("3%");
+        let dirty = paint(ReusedBuffer, &mut pixels);
+        assert!(
+            dirty.width > 0 && dirty.height < size.height,
+            "{scale}x: {dirty:?}"
+        );
+        let mut reference = vec![slint::Rgb8Pixel::default(); pixels.len()];
+        paint(NewBuffer, &mut reference);
+        let mismatch = pixels.iter().zip(&reference).position(|(a, b)| a != b);
+        assert_eq!(mismatch, None, "stale pixel at {scale}x");
+    }
+}
+
+#[test]
 fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
     let d = Desktop::new();
     d.ui.invoke_activate("cpu".into());
@@ -859,6 +928,12 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
             born: 1,
         }]);
     d.session.publish_pids(&d.ui);
+    let actions = d.ui.get_detail_pids();
+    assert_eq!(actions.row_data(0), Some(i32::MAX));
+    d.ui.invoke_toggle_mask();
+    assert_eq!(actions.row_count(), 0);
+    d.ui.invoke_toggle_mask();
+    assert_eq!(actions.row_data(0), Some(i32::MAX));
     d.ui.set_detail_status("".into());
     d.session.update_rows(vec![DetailRow {
         label: "synthetic process".into(),

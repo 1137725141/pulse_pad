@@ -40,7 +40,17 @@ pub fn apply_scale(ui: &App, native_scale: f64) -> PhysicalSize {
 pub fn resize(window: &slint::Window, height: f32) -> PhysicalSize {
     let size = frame_pixels(height, window.scale_factor());
     #[cfg(target_os = "macos")]
-    window.with_winit_window(|native| crate::platform::set_content_limits(native, size));
+    if window.with_winit_window(|native| {
+        crate::platform::set_content_limits(native, size);
+        // AppKit can apply the new bounds synchronously. The frame-height
+        // callback can also follow an explicit Mini/scale resize.
+        let actual = native.inner_size();
+        (actual.width, actual.height) == (size.width, size.height)
+    }) == Some(true)
+        && window.size() == size
+    {
+        return size;
+    }
     #[cfg(not(target_os = "macos"))]
     window.with_winit_window(|native| {
         let pixels = crate::winit::dpi::PhysicalSize::new(size.width, size.height);
