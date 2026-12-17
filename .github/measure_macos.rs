@@ -189,10 +189,73 @@ fn appearance(ui: &App) -> Measurement {
     }
 }
 
+// Run each mode in a fresh process so previous drawers cannot inflate
+// the resident baseline. Use the real desktop callbacks, including hide.
+fn resident(ui: &App, mode: &'static str) -> Measurement {
+    match mode {
+        "mini" => ui.invoke_desktop_action("mini".into()),
+        "hidden" => ui.invoke_desktop_action("toggle".into()),
+        "dashboard" => {}
+        _ => unreachable!(),
+    }
+    let ui = ui.as_weak();
+    let timer = Timer::default();
+    let passed = Rc::new(Cell::new(0));
+    let count = passed.clone();
+    let since = Instant::now();
+    let mut warmup_peak = 0;
+    let mut window = None;
+    timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        let ui = ui.unwrap();
+        let (footprint, rss, lifetime) = memory();
+        if since.elapsed() < WARMUP {
+            warmup_peak = warmup_peak.max(footprint);
+            return;
+        }
+        assert_eq!(ui.window().is_visible(), mode != "hidden");
+        assert_eq!(ui.get_mini(), mode == "mini");
+        assert!(ui.get_drawer_key().is_empty());
+        if mode != "hidden" {
+            assert_eq!(ui.window().scale_factor(), 2.);
+            assert_eq!(ui.get_frame_height(), if mode == "mini" { 36. } else { 310. });
+        }
+        let stats = window.get_or_insert_with(|| {
+            softbuffer::metrics::take();
+            Window {
+                start: Instant::now(),
+                cpu_start: cpu_seconds(),
+                footprint: Bytes::new(footprint),
+                rss: Bytes::new(rss),
+                samples: 0,
+                min_rows: 0,
+            }
+        });
+        stats.footprint.observe(footprint);
+        stats.rss.observe(rss);
+        stats.samples += 1;
+        let elapsed = stats.start.elapsed();
+        if elapsed < WINDOW || stats.samples <= WINDOW.as_secs() {
+            return;
+        }
+        let cpu = 100. * (cpu_seconds() - stats.cpu_start) / elapsed.as_secs_f64();
+        let frames = softbuffer::metrics::take();
+        let ok = lifetime < FOOTPRINT_LIMIT && stats.footprint.footprint_ok(warmup_peak) && cpu < 3.;
+        println!("::notice title=PulsePad resident::{mode} elapsed={elapsed:?} cpu_percent={cpu:.3} phys_footprint[{}] rss[{}] lifetime_peak={lifetime} frames={frames:?} passed={ok}", stats.footprint, stats.rss);
+        count.set(usize::from(ok));
+        ui.invoke_desktop_action("quit".into());
+    });
+    Measurement { _timer: timer, passed, expected: 1 }
+}
+
 pub(super) fn start(ui: &App) -> Measurement {
     checkpoint("window shown");
     if std::env::args().any(|arg| arg == "--appearance") {
         return appearance(ui);
+    }
+    for mode in ["dashboard", "mini", "hidden"] {
+        if std::env::args().any(|arg| arg == format!("--{mode}")) {
+            return resident(ui, mode);
+        }
     }
     let mut case = 0;
     let mut since = Instant::now();
