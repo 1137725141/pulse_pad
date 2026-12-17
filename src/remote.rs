@@ -763,8 +763,14 @@ impl Session {
             &mut events,
             budget,
         );
-        if self.cfg.borrow().alerts_enabled {
-            for text in events.into_iter().filter_map(history::Event::notice) {
+        let enabled = self.cfg.borrow().alerts_enabled;
+        let connection = host.watch.connection_notice(t, enabled);
+        if enabled {
+            for text in events
+                .into_iter()
+                .filter_map(history::Event::notice)
+                .chain(connection)
+            {
                 self.remind(ui, &format!("{} · {text}", conf.name), true);
             }
         }

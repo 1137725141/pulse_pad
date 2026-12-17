@@ -163,9 +163,9 @@ export component SettingsPage inherits Rectangle {
             Group {
                 y: root.desktop-status == "" ? 529px : 549px; width: parent.width; height: 120px;
                 Toggle { x: 12px; y: 5px; width: parent.width - 24px; height: 31px; label: "关闭时缩进托盘";
-                    checked: root.close-to-tray; triggered => {root.toggle-tray();} }
+                    family: Theme.captions; checked: root.close-to-tray; triggered => {root.toggle-tray();} }
                 Toggle { x: 12px; y: 39px; width: parent.width - 24px; height: 31px; label: "异常预警";
-                    checked: root.alerts-enabled; triggered => {root.toggle-alerts();} }
+                    family: Theme.captions; checked: root.alerts-enabled; triggered => {root.toggle-alerts();} }
                 Rectangle { x: 12px; y: 72px; height: 1px; width: parent.width - 24px; background: Theme.divider; }
                 Toggle { x: 12px; y: 78px; width: parent.width - 24px; height: 31px; family: Theme.captions;
                     label: "VPS 后台守护  ·  30s"; checked: root.vps-background; triggered => { root.toggle-background(); } }

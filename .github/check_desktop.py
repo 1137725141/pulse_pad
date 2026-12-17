@@ -306,6 +306,10 @@ def verify(binary, temp):
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
         click(281, 113)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
+        # Check the trailing glyphs too. The short UI font only drew 关闭 and 进.
+        pixel = capture(win)
+        for y, width in [(163, 84), (197, 48)]:
+            assert contrast_on_white(pixel, (23 + width - 20, y - 10, 20, 20)) >= 2.5, y
         # These three toggles share a group. Exercise the actual hit areas
         # and verify each change independently after scrolling to the end.
         click(281, 236)

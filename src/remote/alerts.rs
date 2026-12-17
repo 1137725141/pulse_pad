@@ -4,8 +4,51 @@ use super::history::Event;
 use crate::{collectors::summary::Summary, desktop_state::Alarm};
 use std::time::{Duration, Instant};
 
+const OUTAGE_DELAY: Duration = Duration::from_secs(30 * 60);
+const RECOVERY_DELAY: Duration = Duration::from_secs(60);
+
+// The journal records short outages too. Only pair a recovery notification
+// with an outage we actually reported, even across several brief reconnects.
+#[derive(Default)]
+struct ConnectionNotices {
+    down_since: Option<Instant>,
+    reported_since: Option<Instant>,
+    up_since: Option<Instant>,
+}
+
+impl ConnectionNotices {
+    fn reset(&mut self) {
+        self.down_since = None;
+        self.up_since = None;
+        self.reported_since = None;
+    }
+
+    fn sample(&mut self, t: Instant, failed: u8) -> Option<String> {
+        if failed > 0 {
+            self.up_since = None;
+            let start = *self.down_since.get_or_insert(t);
+            if failed < 3 || t.duration_since(start) < OUTAGE_DELAY || self.reported_since.is_some()
+            {
+                return None;
+            }
+            self.reported_since = Some(start);
+            return Some("监控连接已中断至少 30 分钟".into());
+        }
+        self.down_since = None;
+        let start = self.reported_since?;
+        let restored = *self.up_since.get_or_insert(t);
+        if t.duration_since(restored) < RECOVERY_DELAY {
+            return None;
+        }
+        self.reset();
+        let elapsed = super::history::duration(restored.duration_since(start).as_secs());
+        Some(format!("监控连接已稳定恢复，异常持续 {elapsed}"))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Watch {
+    notices: ConnectionNotices,
     missed: u8,
     since: Option<Instant>,
     last: Option<(Instant, Duration)>,
@@ -14,6 +57,14 @@ pub(super) struct Watch {
 }
 
 impl Watch {
+    pub fn connection_notice(&mut self, t: Instant, enabled: bool) -> Option<String> {
+        if !enabled {
+            self.notices.reset();
+            return None;
+        }
+        self.notices.sample(t, self.missed)
+    }
+
     pub fn resource_alert(&self) -> bool {
         self.cpu.active() || self.disk.active()
     }
@@ -24,6 +75,7 @@ impl Watch {
         self.missed = 0;
         self.since = None;
         self.last = None;
+        self.notices.reset();
         self.cpu.interrupt();
         self.disk.interrupt();
     }
@@ -45,6 +97,8 @@ impl Watch {
             })
         {
             // Sleep is not evidence of continuous load or consecutive failures.
+            self.notices.down_since = None;
+            self.notices.up_since = None;
             self.cpu.interrupt();
             if self.missed < 3 {
                 self.missed = 0;
@@ -98,6 +152,62 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_outages_stay_in_history_and_flaps_share_one_notification_pair() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        let mut history = Vec::new();
+        let mut notices = Vec::new();
+        for sec in (0..=4020).step_by(30) {
+            let t = start + Duration::from_secs(sec);
+            let online = matches!(sec, 90 | 1950 | 2010..=2070 | 4020);
+            history.extend(watch.sample(t, Duration::from_secs(30), online, None));
+            if let Some(text) = watch.connection_notice(t, true) {
+                notices.push((sec, text));
+            }
+        }
+        assert_eq!(history[0..2], [Event::Offline, Event::Restored(90)]);
+        assert!(history
+            .iter()
+            .copied()
+            .all(|event| event.notice().is_none()));
+        assert_eq!(
+            notices.iter().map(|n| n.0).collect::<Vec<_>>(),
+            [1920, 2070, 3900]
+        );
+        assert!(notices[1].1.contains("31 分 30 秒"));
+    }
+
+    #[test]
+    fn sleep_pause_and_disabled_alerts_do_not_produce_spurious_notices() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        for sec in (0..=5700).step_by(30) {
+            if (1800..1920).contains(&sec) {
+                continue;
+            }
+            let t = start + Duration::from_secs(sec);
+            if sec == 3690 {
+                watch.pause();
+            }
+            watch.sample(t, Duration::from_secs(30), sec >= 5550, None);
+            assert!(watch.connection_notice(t, sec != 5460).is_none());
+        }
+    }
+
+    #[test]
+    fn brief_disconnects_never_accumulate_toward_thirty_minutes() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        for sec in (0..=7200).step_by(6) {
+            let t = start + Duration::from_secs(sec);
+            let online = sec == 24 || sec % 1800 == 1794;
+            watch.sample(t, Duration::from_secs(6), online, None);
+            assert!(watch.connection_notice(t, true).is_none());
+        }
+    }
+
     fn check(times: &[(u64, bool)]) -> Vec<Event> {
         let start = Instant::now();
         let mut watch = Watch::default();
