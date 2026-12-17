@@ -341,6 +341,8 @@ pub(super) struct Worker {
     expanded: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     available: bool,
+    last_request: Option<Instant>,
+    cadence: Duration,
 }
 
 impl Worker {
@@ -377,8 +379,27 @@ impl Worker {
             live: None,
             expanded,
             available: thread.is_some(),
+            last_request: None,
+            cadence: Duration::ZERO,
             thread,
         }
+    }
+
+    pub(super) fn set_cadence(&mut self, mini: bool, hidden: bool) {
+        self.cadence = Duration::from_secs(if hidden {
+            30
+        } else if mini {
+            10
+        } else {
+            5
+        });
+    }
+
+    fn due(&self, tick: Instant) -> bool {
+        self.expanded.load(Ordering::Acquire)
+            || self
+                .last_request
+                .is_none_or(|last| tick.duration_since(last) >= self.cadence)
     }
 
     pub(super) fn expand(&mut self, active: bool, live: bool) {
@@ -413,8 +434,15 @@ impl Worker {
                 *live = Live::default();
             }
         }
-        if let Some(send) = &self.send {
-            let _ = send.try_send(SampleTime { now, day, month });
+        // Drain completed work even when skipping this tick. The socket
+        // counters are cumulative and keep their own calendar baseline.
+        let tick = super::summary::now();
+        if self.due(tick) {
+            if let Some(send) = &self.send {
+                if send.try_send(SampleTime { now, day, month }).is_ok() {
+                    self.last_request = Some(tick);
+                }
+            }
         }
     }
 
@@ -430,6 +458,25 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_snapshots_follow_visibility_and_open_rankings_bypass_delay() {
+        let mut worker = Worker::start();
+        let start = Instant::now();
+        for (mini, hidden, seconds) in [(false, false, 5), (true, false, 10), (true, true, 30)] {
+            worker.set_cadence(mini, hidden);
+            worker.last_request = None;
+            assert!(worker.due(start));
+            worker.last_request = Some(start);
+            assert!(!worker.due(start + Duration::from_secs(seconds - 1)));
+            assert!(worker.due(start + Duration::from_secs(seconds)));
+            worker.expand(true, true);
+            assert!(worker.due(start));
+            worker.expand(false, false);
+            assert!(!worker.due(start));
+        }
+        worker.finish();
+    }
 
     fn at(now: u64) -> SampleTime {
         SampleTime {

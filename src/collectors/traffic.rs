@@ -281,6 +281,12 @@ impl Tracker {
         self.desktop.get_or_insert_with(Worker::start);
     }
 
+    pub fn set_app_cadence(&mut self, mini: bool, hidden: bool) {
+        if let Some(worker) = &mut self.desktop {
+            worker.set_cadence(mini, hidden);
+        }
+    }
+
     pub fn expand_apps(&mut self, visible: bool, live: bool) {
         if let Some(worker) = &mut self.desktop {
             worker.expand(visible, live);

@@ -133,7 +133,7 @@ Top 10 在 Ubuntu 22.04.5 的 QEMU/Xvfb 环境实测，启用 X11 共享内存�
 
 macOS 保留同尺寸的软件画布，Slint 仅重画有变化的区域。尺寸变化时重建画布，Quartz 仍在读取上一帧时才复制像素。Mac 基准中的 `draws` 统计取帧次数，`reused` 统计沿用上一帧的次数，`copies` 统计写入时发生的整帧复制。`presented` 是实际提交次数，其中 `partial` 表示 Slint 的重绘范围小于整窗。Linux 沿用上游 softbuffer 0.4.6。首次构建需通过 `cargo fetch --locked` 缓存其固定 Git 提交。
 
-Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Both processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
+Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Three additional processes measure the default dashboard, Mini and hidden states separately with the same warm-up and sampling window. All processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
 
 ```sh
 SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources -- --appearance
@@ -192,7 +192,7 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 
 **本机应用流量 Top 5**　点击「今日」或「本月」整行，在原位同时查看上传和下载两份榜单。青绿色表示上传，蓝色表示下载。点另一行切换周期，再点选中行返回接口和探针详情。两个方向分别按累计字节降序排列，只列有流量的应用，最多各五项。
 
-- 榜单从支持此功能的桌面版开始运行时累计，切页和收起后继续采样。原有网卡总量保留，无法追溯的旧流量不会分配给应用。应用名及日、月合计只写入本机私有的 `traffic.json`，不保存连接地址、端口或 PID。VPS 页面和无头采集端不提供应用流量榜。
+- 榜单从支持此功能的桌面版开始运行时累计，切页和收起后继续采样。应用榜展开时跟随刷新间隔，收起后约每 5 秒采样一次，Mini 约 10 秒，隐藏时约 30 秒。间隔越长，越容易漏掉短连接。网卡总量与网速仍按原刷新周期读取。原有网卡总量保留，无法追溯的旧流量不会分配给应用。应用名及日、月合计只写入本机私有的 `traffic.json`，不保存连接地址、端口或 PID。VPS 页面和无头采集端不提供应用流量榜。
 - 只计入当前用户可识别的连接，排除本机回环。Ubuntu 采样 TCP，优先按桌面应用分组，打开榜单时补查仍在连接的程序。macOS 采样 TCP 和已连接的 UDP。短连接、无法归属的流量和退出期间的用量可能漏计，经代理或隧道的流量可能归到代理程序。榜单反映应用采样值，与下述网卡总量的统计范围不同。
 
 **整机流量**

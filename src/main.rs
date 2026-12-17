@@ -501,10 +501,13 @@ impl Session {
         let cfg = self.cfg.borrow();
         let interval = previous.as_secs();
         let links = (!hidden && ui.get_settings()) || !cfg.hidden.iter().any(|k| k == "network");
-        let summary = self
-            .sampler
-            .borrow_mut()
-            .read(now, interval, links, addresses);
+        let summary = {
+            let mut sampler = self.sampler.borrow_mut();
+            if let Some(tracker) = &mut sampler.traffic {
+                tracker.set_app_cadence(ui.get_mini(), hidden);
+            }
+            sampler.read(now, interval, links, addresses)
+        };
         self.monitor
             .borrow_mut()
             .record(&cfg.network, now, summary, interval);
