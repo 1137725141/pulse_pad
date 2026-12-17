@@ -93,8 +93,6 @@ struct Session {
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
     busy: Cell<bool>,
     occluded: Cell<bool>,
-    #[cfg(all(test, target_os = "macos"))]
-    benchmark_background_sampling: Cell<bool>,
     view_paused: Cell<bool>,
     note_index: Cell<Option<usize>>,
     note_pending: Cell<bool>,
@@ -201,8 +199,6 @@ impl Session {
             busy: Cell::new(false),
             view_paused: Cell::new(false),
             occluded: Cell::new(false),
-            #[cfg(all(test, target_os = "macos"))]
-            benchmark_background_sampling: Cell::new(false),
             note_index: Cell::new(None),
             note_pending: Cell::new(false),
             copy_timer: Timer::default(),
@@ -524,12 +520,7 @@ impl Session {
     }
 
     fn refresh_at(&self, ui: &App, cause: Refresh, now: Instant) {
-        #[cfg(all(test, target_os = "macos"))]
-        let benchmark_background_sampling = self.benchmark_background_sampling.get();
-        #[cfg(not(all(test, target_os = "macos")))]
-        let benchmark_background_sampling = false;
         let hidden = self.occluded.get()
-            || benchmark_background_sampling
             || !ui.window().is_visible()
             || ui
                 .window()
