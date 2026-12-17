@@ -191,15 +191,14 @@ fn appearance(ui: &App) -> Measurement {
 
 // Run each mode in a fresh process so previous drawers cannot inflate
 // the resident baseline. Use the real desktop callbacks, including hide.
-fn resident(ui: &App, mode: &'static str) -> Measurement {
+fn resident(ui: &App, mode: &'static str, session: &Rc<Session>) -> Measurement {
     match mode {
         "mini" => ui.invoke_desktop_action("mini".into()),
-        "minimized" => {
-            let _ = ui.window().with_winit_window(|w| w.set_minimized(true));
-        }
+        "background" => session.benchmark_background_sampling.set(true),
         "dashboard" => {}
         _ => unreachable!(),
     }
+    let session = Rc::clone(session);
     let ui = ui.as_weak();
     let timer = Timer::default();
     let passed = Rc::new(Cell::new(0));
@@ -214,17 +213,15 @@ fn resident(ui: &App, mode: &'static str) -> Measurement {
             warmup_peak = warmup_peak.max(footprint);
             return;
         }
-        let minimized = ui.window().with_winit_window(|w| w.is_minimized() == Some(true)).unwrap_or(false);
-        assert_eq!(minimized, mode == "minimized");
-        if mode != "minimized" {
-            assert!(ui.window().is_visible());
+        assert!(ui.window().is_visible());
+        assert_eq!(session.benchmark_background_sampling.get(), mode == "background");
+        if mode == "background" {
+            assert_eq!(session.clock.interval(), HIDDEN_INTERVAL);
         }
         assert_eq!(ui.get_mini(), mode == "mini");
         assert!(ui.get_drawer_key().is_empty());
-        if mode != "minimized" {
-            assert_eq!(ui.window().scale_factor(), 2.);
-            assert_eq!(ui.get_frame_height(), if mode == "mini" { 36. } else { 310. });
-        }
+        assert_eq!(ui.window().scale_factor(), 2.);
+        assert_eq!(ui.get_frame_height(), if mode == "mini" { 36. } else { 310. });
         let stats = window.get_or_insert_with(|| {
             softbuffer::metrics::take();
             Window {
@@ -245,7 +242,7 @@ fn resident(ui: &App, mode: &'static str) -> Measurement {
         }
         let cpu = 100. * (cpu_seconds() - stats.cpu_start) / elapsed.as_secs_f64();
         let frames = softbuffer::metrics::take();
-        let rendered_cleanly = mode == "minimized" || (frames.reused >= 50 && frames.copies == 0);
+        let rendered_cleanly = mode == "background" || (frames.reused >= 50 && frames.copies == 0);
         let ok = lifetime < FOOTPRINT_LIMIT
             && stats.footprint.footprint_ok(warmup_peak)
             && cpu < 3.
@@ -261,14 +258,14 @@ fn resident(ui: &App, mode: &'static str) -> Measurement {
     }
 }
 
-pub(super) fn start(ui: &App) -> Measurement {
+pub(super) fn start(ui: &App, session: &Rc<Session>) -> Measurement {
     checkpoint("window shown");
     if std::env::args().any(|arg| arg == "--appearance") {
         return appearance(ui);
     }
-    for mode in ["dashboard", "mini", "minimized"] {
+    for mode in ["dashboard", "mini", "background"] {
         if std::env::args().any(|arg| arg == format!("--{mode}")) {
-            return resident(ui, mode);
+            return resident(ui, mode, session);
         }
     }
     let mut case = 0;
