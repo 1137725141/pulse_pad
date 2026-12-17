@@ -40,7 +40,7 @@ pub(super) enum Event {
     },
 }
 
-fn duration(seconds: u64) -> String {
+pub(super) fn duration(seconds: u64) -> String {
     if seconds < 60 {
         format!("{seconds} 秒")
     } else {
@@ -66,8 +66,6 @@ impl Event {
 
     pub(super) fn notice(self) -> Option<String> {
         Some(match self {
-            Self::Offline => "连续 3 次连接失败".into(),
-            Self::Restored(s) => format!("已恢复，中断 {}", duration(s)),
             Self::Cpu => "CPU 持续 1 分钟超过 90%".into(),
             Self::Disk => "磁盘使用超过 90%".into(),
             Self::Budget { tier, used, limit } => {
