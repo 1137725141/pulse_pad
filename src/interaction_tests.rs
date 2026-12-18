@@ -553,6 +553,39 @@ fn ranked_drawer_fits_the_actual_row_count_and_animates_closed() {
 }
 
 #[test]
+fn drawer_transition_is_paced_can_reverse_and_goes_idle() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.session.update_rows(vec![DetailRow::default(); 10]);
+    let height = || d.ui.get_frame_height();
+    d.ui.set_drawer_key("memory".into());
+    let mut last = height();
+    let mut changes = 0;
+    for _ in 0..170 {
+        d.advance(1);
+        let next = height();
+        assert!(next >= last);
+        changes += usize::from(next != last);
+        last = next;
+    }
+    assert_eq!(last, 548.);
+    assert!((6..=10).contains(&changes), "draws: {changes}");
+    assert!(!d.ui.window().has_active_animations());
+    d.ui.set_drawer_key("".into());
+    d.advance(1);
+    d.advance(49);
+    let middle = height();
+    assert!((311.0..548.0).contains(&middle));
+    d.ui.set_drawer_key("memory".into());
+    d.advance(1);
+    assert_eq!(height(), middle);
+    d.advance(160);
+    d.advance(1);
+    assert_eq!(height(), 548.);
+    assert!(!d.ui.window().has_active_animations());
+}
+
+#[test]
 fn native_drawer_resize_uses_only_the_target_height() {
     let d = Desktop::new();
     d.ui.set_animate_drawer(false);
@@ -1020,6 +1053,7 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
         label: "synthetic process".into(),
         value: "1.0%".into(),
     }]);
+    d.advance(0); // Dispatch the height change before advancing the animation clock.
     d.advance(200);
     let offset = if d.ui.get_battery().is_empty() {
         0.
@@ -1483,6 +1517,7 @@ fn search_does_not_rescan_on_keystrokes_and_resets_on_close() {
     let d = Desktop::new();
     d.ui.invoke_activate("cpu".into());
     d.session.cancel(&d.ui);
+    d.advance(0);
     d.advance(300);
     d.click(192., 111.);
     d.key("worker");

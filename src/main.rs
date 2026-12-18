@@ -1926,3 +1926,7 @@ mod interaction_tests;
 #[cfg(test)]
 #[path = "../crates/softbuffer/src/pixels.rs"]
 mod surface_pixels;
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
+#[path = "../.github/x11_frames.rs"]
+mod x11_frames;

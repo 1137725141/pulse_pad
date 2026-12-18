@@ -1,7 +1,7 @@
 import "assets/ui.ttf";
 import "assets/medium.ttf";
 import "assets/captions.ttf";
-import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage } from "theme.slint";
+import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage, Motion } from "theme.slint";
 export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
 import { Budget, HostEvent, TaskClock, Action, AgentTraffic, TrafficView } from "theme.slint";
 export { Budget, HostEvent, TaskClock, AgentTraffic, TrafficView }
@@ -188,11 +188,10 @@ export component App inherits Window {
     property <length> cpu-target: root.drawer-key == "cpu" ? root.battery-height +
         (!root.vps && !root.masked && root.snapshots.length > 0 ? max(156px, root.ranked-height + 24px) : root.ranked-height) : 0px;
     property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height + 18px : 0px;
-    property <length> animated-cpu: root.cpu-target;
-    property <length> animated-memory: root.memory-target;
-    animate animated-cpu, animated-memory { duration: 130ms; easing: ease-out; }
-    property <length> cpu-drawer: root.animate-drawer ? root.animated-cpu : root.cpu-target;
-    property <length> memory-drawer: root.animate-drawer ? root.animated-memory : root.memory-target;
+    cpu-motion := Motion { target: root.animate-drawer ? root.cpu-target : 0px; span: 130ms; }
+    memory-motion := Motion { target: root.animate-drawer ? root.memory-target : 0px; span: 130ms; }
+    property <length> cpu-drawer: root.animate-drawer ? cpu-motion.value : root.cpu-target;
+    property <length> memory-drawer: root.animate-drawer ? memory-motion.value : root.memory-target;
     property <length> host-height: root.vps && root.active-host > 0 ? 60px +
         (root.show-traffic ? root.traffic-mode == TrafficView.week ? 222px :
             root.traffic-mode == TrafficView.upgrade || root.traffic-mode == TrafficView.budget ? 202px :

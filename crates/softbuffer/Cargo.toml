@@ -9,16 +9,27 @@ default = []
 metrics = []
 wayland = ["upstream/wayland"]
 wayland-dlopen = ["upstream/wayland-dlopen"]
-x11 = ["upstream/x11"]
-x11-dlopen = ["upstream/x11-dlopen"]
+x11 = ["upstream/x11", "dep:as-raw-xcb-connection", "dep:bytemuck", "dep:memmap2", "dep:rustix", "dep:tiny-xlib", "dep:x11rb"]
+x11-dlopen = ["upstream/x11-dlopen", "tiny-xlib?/dlopen", "x11rb?/dl-libxcb"]
 
 # A crates.io patch can't re-import itself. Pin the original v0.4.6 commit
-# for the unchanged X11 and Wayland implementations.
+# for Wayland, X11 visual validation and the non-SHM fallback.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 upstream = { package = "softbuffer", git = "https://github.com/rust-windowing/softbuffer", rev = "ad3bd6d2f930391e5840752a0f4514874821d5ea", default-features = false }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[dependencies]
 raw-window-handle = "0.6"
+
+# All of these are already in the pinned Linux software renderer.
+[target.'cfg(target_os = "linux")'.dependencies]
+as-raw-xcb-connection = { version = "1", optional = true }
+bytemuck = { version = "1", optional = true }
+memmap2 = { version = "0.9", optional = true }
+rustix = { version = "0.38", default-features = false, features = ["fs", "std"], optional = true }
+tiny-xlib = { version = "0.2", optional = true }
+x11rb = { version = "0.13", features = ["allow-unsafe-code", "shm"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "objc2-quartz-core"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
