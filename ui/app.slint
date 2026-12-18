@@ -29,7 +29,7 @@ export component App inherits Window {
     property <bool> vps-overview: root.vps && !root.mini && !root.settings && root.active-host == 0;
     in property <LinkChart> link-chart;
     in property <int> trend-host;
-    in property <bool> trend-public;
+    in property <string> quality; in property <bool> trend-public;
     in-out property <int> host-menu;
     in-out property <bool> show-traffic;
     in property <TrafficView> traffic-mode;
@@ -44,6 +44,9 @@ export component App inherits Window {
     changed vps-overview => { root.vps-setup = false; root.host-menu = 0; root.show-traffic = false; }
     property <length> vps-height: root.vps-setup || root.hosts.length == 0 ? 346px : max(root.host-menu > 0 ? 246px : 0px, 73px + 91px * root.hosts.length + (root.trend-host > 0 || root.event-host > 0 ? 146px : 0px));
     callback open-vps();
+    in-out property <int> policy-delay: -1;
+    in-out property <bool> policy-recovery;
+    in-out property <bool> policy-quiet;
     callback configure-host(int,string,string,bool,string,string,bool) -> string;
     callback copy-setup();
     in property <int> active-host;
@@ -69,6 +72,8 @@ export component App inherits Window {
     in property <string> mini-down;
     in property <MiniLayout> mini-layout;
     callback change-mini(string);
+    in property <string> disk-change;
+    in property <[string]> snapshots;
     in property <string> peak-label;
     in property <string> uptime;
     in property <AppTraffic> app-traffic;
@@ -96,14 +101,16 @@ export component App inherits Window {
     in property <bool> search-open;
     in-out property <string> search-query;
     in property <[SearchHit]> search-results;
-    in property <int> focus-task: -1;
+    in property <int> clip-minutes; in property <int> quick-task; in property <int> focus-task: -1;
     callback open-search(); callback dismiss-search(); callback search(string); callback select-result(int);
     callback reminder-draft(int,int) -> ReminderDraft;
-    callback set-reminder(int,string,string) -> string;
+    callback set-reminder(int,string,string,int) -> string;
     in property <[int]> detail-pids;
     in property <int> confirm-pid;
     callback terminate(int); callback desktop-action(string);
-    callback toggle-tray(); callback toggle-alerts();
+    in property <[bool]> preferences;
+    callback preference(int);
+    callback snapshot-ready(string); callback toggle-tray(); callback toggle-alerts();
     callback select-clipboard(); callback clipboard-action(int,string);
     in-out property <bool> pad;
     in-out property <bool> pinned;
@@ -162,7 +169,7 @@ export component App inherits Window {
     // stops as soon as a drawer closes, independently of the short transition.
     property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
     in property <bool> animate-drawer: true;
-    property <length> cpu-target: root.drawer-key == "cpu" ? root.ranked-height : 0px;
+    property <length> cpu-target: root.drawer-key == "cpu" ? (!root.vps && !root.masked && root.snapshots.length > 0 ? max(156px, root.ranked-height + 24px) : root.ranked-height) : 0px;
     property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height + 18px : 0px;
     property <length> animated-cpu: root.cpu-target;
     property <length> animated-memory: root.memory-target;
@@ -184,7 +191,7 @@ export component App inherits Window {
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : root.vps && root.active-host == 0 ? root.vps-height : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
         + root.host-height + root.cpu-drawer + root.memory-drawer
-        + (root.drawer-key == "storage" ? Theme.drawer-height : root.drawer-key == "network" ? root.network-height : 0px);
+        + (root.drawer-key == "storage" ? Theme.drawer-height + (root.vps ? 0px : 20px) : root.drawer-key == "network" ? root.network-height : 0px);
     out property <length> frame-height: root.mini ? 36px : 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
     preferred-width: 320px; min-width: 320px; max-width: 320px;
@@ -259,11 +266,12 @@ export component App inherits Window {
             event-host: root.event-host; events: root.host-events; history-saved: root.history-saved;
             expanded(b) => { root.vps-setup = b; }
             x: 10px; y: 42px; width: 300px; height: root.content-height;
-            chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
+            quality: root.quality; chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
             menu <=> root.host-menu; host-action(i,k) => { root.host-action(i,k); }
             hosts: root.hosts; copy-status: root.copy-status;
             select-host(i) => { root.select-host(i); }
             copy-setup => { root.copy-setup(); }
+            policy-delay <=> root.policy-delay; policy-recovery <=> root.policy-recovery; policy-quiet <=> root.policy-quiet;
             configure-host(i,n,u,m,k,p,d) => { return root.configure-host(i,n,u,m,k,p,d); }
         }
         if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
@@ -273,14 +281,14 @@ export component App inherits Window {
             save-budget(g,d,m) => { return root.save-budget(g,d,m); }
             x: 10px; y: 42px; width: 300px; height: root.host-height;
             server: root.hosts[root.active-host - 1];
-            chart: root.link-chart; expanded: root.trend-host == root.active-host;
+            quality: root.quality; chart: root.link-chart; expanded: root.trend-host == root.active-host;
             traffic: root.show-traffic; public-link: root.trend-public; action(kind) => { root.host-action(root.active-host,kind); }
             back => { root.select-host(0); }
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
             masked: root.masked;
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
-            peak-label: root.peak-label; uptime: root.uptime;
+            disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
             app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
             process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
             network-height: root.network-height; memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
@@ -306,9 +314,9 @@ export component App inherits Window {
             link-task(i,m,r) => { root.link-task(i,m,r); }
             saved-count: root.saved-count; privacy-minutes: root.privacy-minutes;
             can-undo: root.can-undo; undo-note => { root.undo-note(); }
-            focus-task: root.focus-task; open-search => { root.open-search(); }
+            clip-minutes: root.clip-minutes; quick-task: root.quick-task; focus-task: root.focus-task; open-search => { root.open-search(); }
             reminder-draft(i,d) => {return root.reminder-draft(i,d);}
-            set-reminder(i,d,t) => {return root.set-reminder(i,d,t);}
+            set-reminder(i,d,t,r) => {return root.set-reminder(i,d,t,r);}
             completed: root.completed; x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
             clipboard-tab: root.clipboard-tab; clips: root.clips; select-clipboard => {root.select-clipboard();} clipboard-action(i,a) => {root.clipboard-action(i,a);}
             tasks: root.tasks; draft <=> root.draft; notes: root.notes; notes-tab: root.notes-tab;
@@ -341,7 +349,7 @@ export component App inherits Window {
             ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
             mini-layout: root.mini-layout; change-mini(k) => { root.change-mini(k); }
             vps-background: root.vps-background; toggle-background => { root.toggle-background(); }
-            close-to-tray: root.close-to-tray; alerts-enabled: root.alerts-enabled; toggle-tray => {root.toggle-tray();} toggle-alerts => {root.toggle-alerts();}
+            preferences: root.preferences; preference(i) => {root.preference(i);} close-to-tray: root.close-to-tray; alerts-enabled: root.alerts-enabled; toggle-tray => {root.toggle-tray();} toggle-alerts => {root.toggle-alerts();}
             pinned: root.pinned; interval: root.interval; cards: root.cards;
             interfaces: root.interfaces; selected-interface: root.selected-interface;
             autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;

@@ -78,8 +78,20 @@ unsafe fn sysctl<T>(name: &CStr) -> Option<T> {
 }
 
 pub fn memory() -> Option<Memory> {
-    let total = unsafe { sysctl::<u64>(c"hw.memsize") }?;
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    static GEOMETRY: OnceLock<(u64, libc::c_long)> = OnceLock::new();
+    let (total, page) = match GEOMETRY.get() {
+        Some(&pair) => pair,
+        None => unsafe {
+            let pair = (
+                sysctl::<u64>(c"hw.memsize")?,
+                libc::sysconf(libc::_SC_PAGESIZE),
+            );
+            if pair.0 > 0 && pair.1 > 0 {
+                let _ = GEOMETRY.set(pair);
+            }
+            pair
+        },
+    };
     if total == 0 || page <= 0 {
         return None;
     }

@@ -44,6 +44,8 @@ pub struct HostConfig {
     pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota: Option<Quota>,
+    #[serde(default)]
+    pub policy: alerts::Policy,
 }
 fn default_interval() -> u64 {
     5
@@ -226,6 +228,7 @@ pub struct Host {
     severity: i32,
     usage: Option<[f32; 3]>,
     ping: Option<LinkReading>,
+    last_latency: Option<u64>,
     latency: probes::Median,
     primary: trend::Trend,
     comparison: trend::Trend,
@@ -272,6 +275,7 @@ impl Host {
         t: Instant,
         interval: Duration,
     ) {
+        self.last_latency = ping.and_then(|s| s.ms);
         self.route_event = self.primary.push(t, interval, ping, route.as_ref());
         if ping.is_none() || self.route != route || !self.problem.is_empty() {
             self.latency = probes::Median::default();
@@ -377,6 +381,9 @@ impl Host {
                 .into()
         };
         ServerRow {
+            delay: cfg.policy.delay() as i32,
+            recovery: cfg.policy.recovery,
+            quiet: cfg.policy.quiet,
             budget,
             traffic: self.traffic_state(cfg),
             name: cfg.name.as_str().into(),
@@ -608,6 +615,12 @@ impl Session {
         let Some(host) = hosts.get_mut(i) else {
             return;
         };
+        ui.set_quality(
+            self.journal
+                .borrow()
+                .quality(&host.key, crate::memo::now() / 1000)
+                .into(),
+        );
         let series = if ui.get_trend_public() {
             &mut host.comparison
         } else {
@@ -757,14 +770,23 @@ impl Session {
             .sample(t, host.request_interval, success, summary);
         events.extend(host.route_event.take());
         let budget = summary.and_then(|_| host.budget(conf));
+        self.journal.borrow_mut().measure(
+            &host.key,
+            crate::memo::now() / 1000,
+            success,
+            host.last_latency,
+            &events,
+            host.watch.outage(t),
+        );
         self.journal.borrow_mut().observe(
             &host.key,
             crate::memo::now() / 1000,
             &mut events,
             budget,
         );
-        let enabled = self.cfg.borrow().alerts_enabled;
-        let connection = host.watch.connection_notice(t, enabled);
+        let hour = crate::memo::local_date(crate::memo::now()).map_or(12, |t| t.tm_hour);
+        let enabled = self.cfg.borrow().alerts_enabled && conf.policy.enabled(hour);
+        let connection = host.watch.connection_notice(t, enabled, conf.policy);
         if enabled {
             for text in events
                 .into_iter()
@@ -1040,6 +1062,7 @@ mod tests {
             inline_key: Some(format!("{key}-other")),
             paused: false,
             quota: None,
+            policy: Default::default(),
             poll_interval_secs: 5,
         };
         assert!(Client::new(&cfg)
@@ -1078,6 +1101,7 @@ mod tests {
             inline_key: None,
             paused: false,
             quota: None,
+            policy: Default::default(),
             poll_interval_secs: 5,
         };
         let worker = std::thread::spawn(move || {
@@ -1113,6 +1137,7 @@ mod tests {
             inline_key: Some(std::process::id().to_string()),
             paused: false,
             quota: None,
+            policy: Default::default(),
             poll_interval_secs: 5,
         };
         for dual in [false, true] {
@@ -1150,6 +1175,7 @@ mod tests {
             token_file: None,
             paused: false,
             quota: None,
+            policy: Default::default(),
             poll_interval_secs: 5,
         };
         let mut a = Host::new(&cfg);

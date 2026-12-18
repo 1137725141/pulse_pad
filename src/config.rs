@@ -78,6 +78,12 @@ pub struct Config {
     pub probes: Vec<crate::probes::Probe>,
     pub close_to_tray: bool,
     pub privacy_mask: bool,
+    pub clip_minutes: u64,
+    pub snapshots: bool,
+    pub edge_hide: bool,
+    pub snap: bool,
+    pub tray_cpu: bool,
+    pub displays: std::collections::BTreeMap<String, [i32; 2]>,
     pub clipboard_pause_until: Option<u64>,
     pub alerts_enabled: bool,
     pub vps_background: bool,
@@ -105,6 +111,12 @@ impl Default for Config {
             probes: Vec::new(),
             close_to_tray: false,
             privacy_mask: false,
+            clip_minutes: 0,
+            snapshots: false,
+            edge_hide: false,
+            snap: true,
+            tray_cpu: false,
+            displays: Default::default(),
             clipboard_pause_until: None,
             alerts_enabled: true,
             vps_background: true,
@@ -125,6 +137,14 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn preferences(&self) -> slint::ModelRc<bool> {
+        crate::model(vec![
+            self.snapshots,
+            self.snap,
+            self.edge_hide,
+            self.tray_cpu,
+        ])
+    }
     pub fn normalize(&mut self) {
         if let Some(repo) = crate::repository::from_origin(&self.github_repo) {
             self.github_repo = repo.to_owned();

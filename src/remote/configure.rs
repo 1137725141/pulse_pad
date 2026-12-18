@@ -123,6 +123,7 @@ impl HostConfig {
             inline_key: None,
             token_file: None,
             quota: None,
+            policy: Default::default(),
             paused: old.is_some_and(|c| c.paused),
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
         };
@@ -218,7 +219,14 @@ impl Session {
                 return Err("最多添加三台主机");
             }
             let old = i.checked_sub(1).and_then(|idx| next.get(idx));
-            let new = HostConfig::edit(old, name, address, metrics, secret_input, public_address)?;
+            let mut new =
+                HostConfig::edit(old, name, address, metrics, secret_input, public_address)?;
+            new.policy = old.map_or_else(Default::default, |c| c.policy);
+            if ui.get_policy_delay() >= 0 {
+                new.policy.minutes = ui.get_policy_delay() as u64;
+                new.policy.recovery = ui.get_policy_recovery();
+                new.policy.quiet = ui.get_policy_quiet();
+            }
             if next.iter().enumerate().any(|(idx, c)| {
                 idx + 1 != i && endpoint(&c.url).is_ok_and(|(url, _)| url == new.url)
             }) {
@@ -266,7 +274,7 @@ impl Session {
             self.clipboard
                 .borrow_mut()
                 .0
-                .retain(|v| v.trim() != secret_input.trim());
+                .retain(|v| v.0.trim() != secret_input.trim());
             self.publish_clipboard(ui);
         }
         self.clear_trend(ui);
@@ -315,6 +323,7 @@ mod tests {
             inline_key: None,
             paused: false,
             quota: None,
+            policy: Default::default(),
             poll_interval_secs: 12,
         };
         let edit =

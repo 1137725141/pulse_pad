@@ -14,6 +14,7 @@ pub struct Memo {
     pub saved_clips: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_focus: Option<(u32, u32)>,
+    pub rounds: u32,
 }
 
 #[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -24,6 +25,7 @@ pub struct Task {
     pub starred: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remind_at: Option<u64>,
+    pub recurrence: u8,
     // A running timer belongs to this exact row, independent of sorting,
     // duplicate titles, renames or removals before it. Never resume on boot.
     #[serde(skip)]
@@ -97,6 +99,7 @@ impl Memo {
             notes: Option<Vec<NoteItem>>,
             saved_clips: Vec<String>,
             today_focus: Option<(u32, u32)>,
+            rounds: u32,
             scratch: Option<String>,
             scratchpad: Option<String>,
         }
@@ -117,6 +120,7 @@ impl Memo {
                 notes: file.notes.unwrap_or_default(),
                 saved_clips: file.saved_clips,
                 today_focus: file.today_focus,
+                rounds: file.rounds,
             };
             if migrate {
                 for body in [file.scratchpad, file.scratch].into_iter().flatten() {

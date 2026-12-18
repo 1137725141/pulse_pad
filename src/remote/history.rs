@@ -122,6 +122,8 @@ impl Event {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Record {
+    #[serde(default)]
+    quality: VecDeque<Hour>,
     entries: VecDeque<(u64, Event)>,
     // Thresholds outlive the 24-hour visual history.
     budget: Option<(Quota, u32, u8)>,
@@ -132,11 +134,116 @@ pub(crate) struct Journal {
     records: Records,
     file: Option<PathBuf>,
     dirty: bool,
+    quality_dirty: bool,
     next_expiry: Option<u64>,
     displayed: Option<(String, Option<u32>)>,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+struct Hour {
+    hour: u64,
+    requests: u32,
+    successes: u32,
+    timings: u32,
+    sum: u64,
+    // 5 ms bins; the upper bound keeps memory independent of request rate.
+    bins: BTreeMap<u16, u32>,
+    outages: u32,
+    longest: u64,
+}
+impl Drop for Journal {
+    fn drop(&mut self) {
+        self.save()
+    }
+}
 impl Journal {
+    pub(super) fn measure(
+        &mut self,
+        key: &str,
+        now: u64,
+        success: bool,
+        ms: Option<u64>,
+        events: &[Event],
+        outage: u64,
+    ) {
+        let bins = &mut self.records.entry(key.into()).or_default().quality;
+        let hour = now / 3600;
+        let rollover = bins.front().is_none_or(|h| h.hour != hour);
+        if rollover {
+            bins.retain(|h| h.hour < hour && hour - h.hour < 24);
+            bins.push_front(Hour {
+                hour,
+                ..Default::default()
+            });
+        }
+        let current = &mut bins[0];
+        current.requests += 1;
+        current.successes += u32::from(success);
+        if let Some(ms) = ms.filter(|_| success) {
+            current.timings += 1;
+            current.sum += ms;
+            *current
+                .bins
+                .entry(ms.div_ceil(5).min(1600) as u16)
+                .or_default() += 1;
+        }
+        for event in events {
+            match event {
+                Event::Offline => current.outages += 1,
+                Event::Restored(seconds) => current.longest = current.longest.max(*seconds),
+                _ => {}
+            }
+        }
+        current.longest = current.longest.max(outage);
+        self.quality_dirty = true;
+        if rollover || current.requests % 60 == 0 {
+            self.save();
+        }
+    }
+    pub(super) fn quality(&self, key: &str, now: u64) -> String {
+        let mut totals = Hour::default();
+        for h in self
+            .records
+            .get(key)
+            .into_iter()
+            .flat_map(|r| &r.quality)
+            .filter(|h| h.hour <= now / 3600 && now / 3600 - h.hour < 24)
+        {
+            totals.requests += h.requests;
+            totals.successes += h.successes;
+            totals.sum += h.sum;
+            totals.timings += h.timings;
+            totals.outages += h.outages;
+            totals.longest = totals.longest.max(h.longest);
+            for (bin, count) in &h.bins {
+                *totals.bins.entry(*bin).or_default() += count;
+            }
+        }
+        if totals.requests == 0 {
+            return "等待采样".into();
+        }
+        let rate = 100. * totals.successes as f64 / totals.requests as f64;
+        let mut rank = (totals.timings * 95).div_ceil(100);
+        let mut latency = "暂无延迟".to_string();
+        for (bin, count) in totals.bins {
+            if rank > 0 && rank <= count {
+                latency = format!(
+                    "平均 {} ms    P95 ≤ {} ms",
+                    totals.sum / totals.timings as u64,
+                    bin * 5
+                );
+                break;
+            }
+            rank = rank.saturating_sub(count);
+        }
+        format!(
+            "成功 {rate:.1}%    {latency}
+中断 {} 次    最长 {}",
+            totals.outages,
+            duration(totals.longest.min(WINDOW))
+        )
+    }
+
     pub(crate) fn open(dir: &Path, hosts: &[HostConfig]) -> Self {
         let path = dir.join("vps-history.json");
         let state = config::read(&path, |s| serde_json::from_str(s).map_err(config::invalid)).ok();
@@ -144,6 +251,7 @@ impl Journal {
             file: state.as_ref().map(|_| path),
             records: state.unwrap_or_default(),
             dirty: false,
+            quality_dirty: false,
             next_expiry: None,
             displayed: None,
         };
@@ -205,7 +313,7 @@ impl Journal {
     }
 
     fn save(&mut self) {
-        if !self.dirty {
+        if !self.dirty && !self.quality_dirty {
             return;
         }
         let Some(file) = self.file.as_ref() else {
@@ -217,6 +325,7 @@ impl Journal {
             .is_ok()
         {
             self.dirty = false;
+            self.quality_dirty = false;
         }
     }
 
@@ -324,6 +433,22 @@ mod tests {
         .map(|u| (q, u))
     }
 
+    #[test]
+    fn quality_rolls_over_and_survives_restart() {
+        let d = tempfile::tempdir().unwrap();
+        let c = config();
+        let key = Journal::key(&c);
+        let mut j = Journal::open(d.path(), std::slice::from_ref(&c));
+        for i in 1..=20 {
+            j.measure(&key, 100, true, Some(i * 5), &[], 0);
+        }
+        j.measure(&key, 101, false, None, &[Event::Offline], 90);
+        drop(j);
+        let j = Journal::open(d.path(), &[c]);
+        let q = j.quality(&key, 102);
+        assert!(q.contains("95.2%") && q.contains("95 ms") && q.contains("1 次"));
+        assert_eq!(j.quality(&key, 86400), "等待采样");
+    }
     #[test]
     fn budget_alerts_are_once_per_tier_even_after_restart_and_journal_expiry() {
         let dir = tempfile::tempdir().unwrap();

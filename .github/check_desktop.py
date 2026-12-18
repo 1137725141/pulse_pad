@@ -300,43 +300,51 @@ def verify(binary, temp):
         # Scroll the outer settings view, clear of the nested interface list.
         output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
         time.sleep(.3)
+        for row, name in enumerate(["snapshots", "snap", "edge_hide", "tray_cpu"]):
+            default = name == "snap"
+            for state in [not default, default]:
+                click(281, 286 + 33 * row)
+                setting(name, str(state).lower())
+        # One X11 wheel notch restores 120px of the 150px preferences section.
+        output("xdotool", "mousemove", "--window", win, 14, 205, "click", 4)
+        time.sleep(.3)
         autostart = temp / "autostart" / "pulse_pad.desktop"
-        click(281, 113)
+        click(281, 83)
         wait_for(autostart.exists, "autostart toggle failed")
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
-        click(281, 113)
+        click(281, 83)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
         # Check the trailing glyphs too. The short UI font only drew 关闭 and 进.
         pixel = capture(win)
-        for y, width in [(163, 84), (197, 48)]:
+        for y, width in [(133, 84), (167, 48)]:
             assert contrast_on_white(pixel, (23 + width - 20, y - 10, 20, 20)) >= 2.5, y
         # These three toggles share a group. Exercise the actual hit areas
         # and verify each change independently after scrolling to the end.
-        click(281, 236)
+        click(281, 206)
         setting("vps_background", "false")
         setting("alerts_enabled", "true")
         setting("close_to_tray", "false")
-        click(281, 197)
+        click(281, 167)
         setting("alerts_enabled", "false")
-        click(281, 236)
+        click(281, 206)
         setting("vps_background", "true")
         setting("alerts_enabled", "false")
-        click(281, 197)
+        click(281, 167)
         setting("alerts_enabled", "true")
         assert not autostart.exists()
-        click(281, 310)
+        click(281, 280)
         setting("auto_check_updates", "true")
-        click(281, 310)
+        click(281, 280)
         setting("auto_check_updates", "false")
-        click(105, 340)
+        click(105, 310)
         key("ctrl+a")
         entered("invalid-repository")
         setting("github_repo", '"invalid-repository"')
         def status_pixels():
             pixel = capture(win)
-            return tuple(pixel(x, y) for y in range(354, 374) for x in range(23, 216))
+            return tuple(pixel(x, y) for y in range(324, 344) for x in range(23, 216))
         before_check = status_pixels()
-        click(61, 389)
+        click(61, 359)
         wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
         height(310)
@@ -386,7 +394,7 @@ def verify(binary, temp):
                 height(overview)
                 print("Local traffic: daily, monthly, live Top 5 and seven-day views passed.", flush=True)
             else:
-                height({72: 530, 138: 548}.get(y, 432))
+                height({72: 530, 138: 548, 204: 452}.get(y, 432))
             observe(2.3)
             if y in (72, 138):
                 assert tenth_row(y), "tenth application name or value is missing"
@@ -416,9 +424,8 @@ def verify(binary, temp):
         click(250, 273)
         click(36, 19)
         height(310)
-        click(81, 19)
+        key("ctrl+t")
         height(391)
-        click(58, 94)
         entered("one")
         click(292, 94)
         entered("two")
@@ -465,7 +472,7 @@ def verify(binary, temp):
         click(160, 54)
         assert read_memo()["notes"][0]["content"] == "桥梁温度\n"
         click(232, 143)  # Copy the migrated card without opening it.
-        click(280, 94)
+        key("ctrl+n")
         click(57, 145)
         key("ctrl+v")
         wait_for(lambda: len(read_memo()["notes"]) == 2, "clipboard paste into new note failed")

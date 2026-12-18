@@ -7,6 +7,8 @@ export component MetricCard inherits Rectangle {
     changed masked => { root.searching = false; }
     in property <[HealthRow]> health;
     in property <string> memory-line;
+    in property <string> disk-change;
+    in property <[string]> snapshots;
     in property <string> peak-label;
     in property <string> uptime;
     in property <AppTraffic> app-traffic;
@@ -16,12 +18,20 @@ export component MetricCard inherits Rectangle {
     in property <string> process-query;
     callback filter-process(string);
     in property <bool> remote;
-    property <length> summary-height: root.slot.key == "memory" ? 18px :
+    property <length> summary-height: root.slot.key == "memory" ? 18px : root.disk && !root.remote ? 20px :
         root.show-periods ? Theme.traffic-height : 0px;
     property <bool> can-end: root.ranked && !root.grouped && !root.remote && !root.masked;
     in property <CardSlot> slot;
     in property <CardData> data;
     in property <CardValues> values;
+    private property <int> level: root.values.level;
+    private property <int> prior: -1;
+    private property <bool> surge;
+    changed level => {
+        if root.prior >= 0 && abs(root.level - root.prior) >= 25 { root.surge = true; }
+        root.prior = root.level;
+    }
+    Timer { running: root.surge; interval: 450ms; triggered => {root.surge = false;} }
     in property <image> chart;
     in property <bool> expanded;
     in property <bool> grouped;
@@ -86,7 +96,7 @@ export component MetricCard inherits Rectangle {
             x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
             height: parent.height; text: root.values.primary; font-family: Theme.numbers;
             font-size: root.values.primary.character-count > 17 ? 15px : root.values.primary.character-count > 13 ? 18px : 20px; overflow: elide;
-            color: Theme.text; vertical-alignment: center;
+            color: root.surge ? Theme.amber : Theme.text; vertical-alignment: center;
         }
         extra := Text {
             x: root.disk ? value.width + 5px : parent.width - self.preferred-width;
@@ -176,6 +186,8 @@ export component MetricCard inherits Rectangle {
                 triggered => { root.grouping(i == 0); }
             }
         }
+        if root.disk && !root.remote: Text { x: 3px; y: 22px; height: 19px; width: parent.width - 6px; text: root.disk-change;
+            font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.storage; overflow: elide; }
         if root.slot.key == "storage": Action {
             x: parent.width - 48px; y: 3px; width: 48px; height: 19px;
             label: "刷新"; type-size: 11px; available: !root.loading; triggered => { root.refresh(); }
@@ -230,6 +242,18 @@ export component MetricCard inherits Rectangle {
                 x: parent.width - self.width - (root.can-end ? 38px : 3px); y: i * root.row-pitch; width: root.ranked ? min(76px, 2px + 8px * value.character-count) : root.is-network ? 178px : 64px; height: 18px; text: value; overflow: elide;
                 horizontal-alignment: right; vertical-alignment: center; color: root.data.accent; font-size: root.ranked ? 12px : 11px; font-family: Theme.numbers;
             }
+        }
+        if root.slot.key == "cpu" && !root.remote && !root.masked && root.snapshots.length > 0: Rectangle {
+            property <int> selected: -1;
+            x: 0px; y: parent.height - self.height; width: parent.width;
+            height: self.selected < 0 ? 24px : parent.height; background: #202734; border-radius: 8px;
+            TouchArea {}
+            Action { height: 23px; width: parent.width; label: parent.selected < 0 ? "高负载快照 · " + root.snapshots.length : "返回实时排行";
+                family: Theme.label-font(self.label); ink: Theme.cpu; triggered => {parent.selected = parent.selected < 0 ? 0 : -1;} }
+            if self.selected >= 0: Text { x: 12px; y: 32px; height: 86px; width: parent.width - 24px; text: root.snapshots[parent.selected];
+                color: Theme.text; font-family: Theme.label-font(self.text); font-size: 12px; overflow: elide; }
+            for item[i] in root.snapshots: Action { visible: parent.selected >= 0; x: 6px + 52px * i; y: 121px; width: 48px; height: 25px;
+                selected: parent.selected == i; label: "#" + (i + 1); triggered => { parent.selected = i; } }
         }
     }
 }

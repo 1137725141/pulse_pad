@@ -8,6 +8,8 @@ component Caption inherits Text {
 // Only the selected link owns an image. A host's normal sampling cadence
 // drives this drawer, including while switching between the two measurements.
 export component LinkHistory inherits Rectangle {
+    in property <string> quality;
+    private property <bool> full-day;
     in property <LinkChart> chart;
     in property <bool> dual;
     in property <bool> public-link;
@@ -28,8 +30,10 @@ export component LinkHistory inherits Rectangle {
     }
     if !root.dual: Caption { x: 13px; y: 5px; height: 22px; color: Theme.text;
         text: root.metrics ? "采集线路" : "服务延迟"; font-size: 12px; }
-    Caption { x: 106px; y: 5px; height: 22px; width: 183px; horizontal-alignment: right;
-        text: (root.overview-only ? "仅概览采样" : "近 5 分钟") + "   ·   " + root.chart.caption + " / ms"; }
+    Action { x: 105px; y: 5px; width: 184px; height: 22px; ink: Theme.cpu; type-size: 11px;
+        label: root.full-day ? "‹ 返回 5 分钟趋势" : (root.overview-only ? "概览" : "5m") + " · " + root.chart.caption + " / ms     24h  ›";
+        family: Theme.label-font(self.label); triggered => {root.full-day = !root.full-day;}
+    }
     for i in [0,1,2]: Rectangle {
         x: 14px; y: 36px + i*21px; width: 234px; height: 1px; background: Theme.divider;
     }
@@ -53,4 +57,10 @@ export component LinkHistory inherits Rectangle {
     }
     Action { x: 245px; y: 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.cpu; type-size: 11px;
         triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
+    if root.full-day: Rectangle {
+        x: 0px; y: 29px; width: parent.width; height: 89px; background: #202734; border-radius: 8px;
+        Caption {x: 12px; height: 25px; text: "主线路 · 最近 24 小时（按小时）"; font-family: Theme.label-font(self.text);}
+        Text { x: 12px; y: 26px; width: parent.width - 20px; height: 56px; font-size: 12px;
+            text: root.quality; font-family: Theme.label-font(self.text); color: Theme.text; }
+    }
 }

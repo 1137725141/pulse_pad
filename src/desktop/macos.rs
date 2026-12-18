@@ -63,6 +63,15 @@ impl Desktop {
             }
         })
     }
+    pub fn reading(&self, cpu: Option<u8>) {
+        autoreleasepool(|_| unsafe {
+            let title = cpu.map_or_else(|| "⌁".into(), |n| format!("{n}%"));
+            let button: *mut AnyObject = msg_send![&*self.item, button];
+            let length = if cpu.is_some() { 50f64 } else { 28f64 };
+            let _: () = msg_send![&*self.item,setLength:length];
+            let _: () = msg_send![button,setTitle:&*NSString::from_str(&title)];
+        });
+    }
     pub fn available(&self) -> bool {
         true
     }

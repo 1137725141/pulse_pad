@@ -5,17 +5,30 @@ use std::{
 };
 
 #[derive(Default)]
-pub struct ClipboardHistory(pub VecDeque<String>);
+pub struct ClipboardHistory(pub VecDeque<(String, u64)>);
 impl ClipboardHistory {
     pub fn record(&mut self, text: &str) -> bool {
-        if text.len() > 8192 || text.trim().is_empty() || self.0.front().is_some_and(|s| s == text)
-        {
+        if text.len() > 8192 || text.trim().is_empty() {
             return false;
         }
-        self.0.retain(|s| s != text);
-        self.0.push_front(text.into());
+        let now = crate::memo::now();
+        if let Some((_, stamp)) = self.0.front_mut().filter(|(s, _)| s == text) {
+            *stamp = now;
+            return false;
+        }
+        self.0.retain(|(s, _)| s != text);
+        self.0.push_front((text.into(), now));
         self.0.truncate(25);
         true
+    }
+    pub fn expire(&mut self, now: u64, minutes: u64) -> bool {
+        if !matches!(minutes, 10 | 60) {
+            return false;
+        }
+        let old = self.0.len();
+        self.0
+            .retain(|(_, t)| now.saturating_sub(*t) < minutes * 60_000);
+        old != self.0.len()
     }
 }
 
@@ -146,9 +159,11 @@ mod tests {
         }
         assert_eq!(c.0.len(), 25);
         c.record("20");
-        assert_eq!(c.0[0], "20");
+        assert_eq!(c.0[0].0, "20");
         assert!(!c.record("20"));
-        assert!(c.0.iter().map(String::len).sum::<usize>() < 1_000_000);
+        assert!(!c.expire(u64::MAX, 0));
+        assert!(c.expire(u64::MAX, 10));
+        assert!(c.0.iter().map(|(s, _)| s.len()).sum::<usize>() < 1_000_000);
     }
     #[test]
     fn confirmation_identity_timeout_and_protection() {
