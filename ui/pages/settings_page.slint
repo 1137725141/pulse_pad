@@ -24,6 +24,8 @@ component InterfaceChoice inherits Rectangle {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <[bool]> preferences;
+    callback preference(int);
     in property <bool> masked;
     callback toggle-mask();
     in property <MiniLayout> mini-layout;
@@ -71,7 +73,15 @@ export component SettingsPage inherits Rectangle {
         width: parent.width; height: parent.height;
         viewport-width: self.visible-width; viewport-height: content.height;
         content := Rectangle {
-            width: outer.visible-width; height: version-group.y + version-group.height + 10px;
+            width: outer.visible-width; height: version-group.y + version-group.height + 160px;
+            Group {
+                y: version-group.y + version-group.height + 8px; width: parent.width; height: 141px;
+                for label[i] in ["高负载快照 · CPU 超过 90% 持续 10 秒", "窗口边缘磁吸", "左右贴边自动隐藏", "托盘显示 CPU 占用"]: Toggle {
+                    x: 12px; y: 4px + 33px * i; height: 32px; width: parent.width - 24px;
+                    family: Theme.label-font(label); label: label; checked: root.preferences[i];
+                    triggered => {root.preference(i);}
+                }
+            }
             Group {
                 x: 0px; y: 0px; width: parent.width; height: 125px;
                 Caption { x: 12px; y: 6px; height: 22px; text: "窗口不透明度"; }

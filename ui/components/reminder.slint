@@ -27,7 +27,7 @@ export component Reminder inherits Rectangle {
     in property <string> title;
     in property <bool> scheduled;
     callback draft(int) -> ReminderDraft;
-    callback save(string,string) -> string;
+    private property <int> recurrence; callback save(string,string,int) -> string;
     callback dismiss();
     in property <bool> linked;
     in property <int> current-work;
@@ -43,7 +43,7 @@ export component Reminder inherits Rectangle {
     private property <int> active;
 
     function apply(day: string, clock: string) {
-        root.problem = root.save(day, clock);
+        root.problem = root.save(day, clock,root.recurrence);
         if root.problem == "" { root.dismiss(); }
     }
 
@@ -128,10 +128,16 @@ export component Reminder inherits Rectangle {
             edited => { root.problem = ""; }
             submit => { root.apply(date.value,clock.value); } cancel => { root.dismiss(); }
         }
-        Label { x: 16px; y: 183px; width: 268px; height: 23px; overflow: elide;
+        for choice[i] in ["一次","每天","工作日","每周"]: Action {
+            x: 14px + i * 69px; y: 181px; height: 26px; width: 65px;
+            family: Theme.label-font(choice); label: choice; type-size: 12px;
+            ink: Theme.label; selected: root.recurrence == i;
+            triggered => { root.recurrence = i; }
+        }
+        Label { x: 16px; y: 210px; width: 268px; height: 23px; overflow: elide;
             text: root.problem == "" ? "按本地时间提醒，关闭后下次启动补发" : root.problem;
             color: root.problem == "" ? Theme.muted : Theme.amber; }
-        Rectangle { x: 14px; y: 220px; width: parent.width - 28px; height: 1px; background: Theme.divider; }
+
         if root.scheduled: Action {
             x: 10px; y: 240px; width: 91px; height: 31px; label: "移除提醒"; family: Theme.captions;
             ink: Theme.red; triggered => { root.apply("",""); }
@@ -141,7 +147,7 @@ export component Reminder inherits Rectangle {
     }
     init => {
         root.focus-tab = root.linked;
-        date.value = root.draft(-1).date;
+        root.recurrence = root.draft(-1).recurrence; date.value = root.draft(-1).date;
         clock.value = root.draft(-1).time;
         root.active = date.value == root.draft(0).date ? 0 : date.value == root.draft(1).date ? 1 : 2;
         if root.focus-tab {

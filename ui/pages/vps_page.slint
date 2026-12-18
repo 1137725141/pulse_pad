@@ -8,7 +8,7 @@ component Caption inherits Text {
     vertical-alignment: center; overflow: elide;
 }
 component Button inherits Action {
-    family: Theme.captions; ink: Theme.label; height: 26px;
+    family: Theme.label-font(self.label); ink: Theme.label; height: 26px;
 }
 component Primary inherits Rectangle {
     in property <string> label;
@@ -78,7 +78,7 @@ component ServerCard inherits Rectangle {
     in property <[HostEvent]> events;
     in property <bool> history-saved;
     in property <bool> public-link;
-    in property <LinkChart> chart;
+    in property <string> quality; in property <LinkChart> chart;
     height: root.expanded || root.show-events ? 230px : 84px; border-radius: 11px;
     background: body.pressed ? Theme.open : body.has-hover ? Theme.hover : Theme.card;
     border-width: 1px; border-color: body.has-hover ? Theme.edge : Theme.divider;
@@ -136,7 +136,7 @@ component ServerCard inherits Rectangle {
         x: 0px; y: 84px; width: parent.width; events: root.events; saved: root.history-saved; dismiss => { root.action("events"); }
     }
     if root.expanded: LinkHistory {
-        x: 0px; y: 84px; width: parent.width; chart: root.chart; dual: root.dual; public-link: root.public-link;
+        x: 0px; y: 84px; width: parent.width; quality: root.quality; chart: root.chart; dual: root.dual; public-link: root.public-link;
         metrics: root.server.metrics; select(kind) => { root.action(kind); }
     }
 }
@@ -156,7 +156,7 @@ export component ServerHeader inherits Rectangle {
     in property <WeekUsage> week;
     callback save-budget(string,string,int) -> string;
     in property <bool> public-link;
-    in property <LinkChart> chart;
+    in property <string> quality; in property <LinkChart> chart;
     Button { x: 0px; y: 1px; width: 50px; label: "‹ 返回"; ink: Theme.cpu; triggered => { root.back(); } }
     Dot { x: 60px; y: root.server.route == "" ? 11px : 6px; level: root.server.level; }
     Caption { x: 74px; y: root.server.route == "" ? 3px : -2px; width: 102px; height: 22px;
@@ -193,7 +193,7 @@ export component ServerHeader inherits Rectangle {
     if root.expanded: LinkHistory {
         x: 0px; y: 56px; width: parent.width; metrics: true; overview-only: root.public-link;
         dual: root.server.public-address != ""; public-link: root.public-link;
-        chart: root.chart; select(kind) => { root.action(kind); }
+        quality: root.quality; chart: root.chart; select(kind) => { root.action(kind); }
     }
 }
 component Field inherits Rectangle {
@@ -272,7 +272,7 @@ component HostMenu inherits Rectangle {
 
 export component VpsPage inherits Rectangle {
     in property <bool> masked;
-    in property <LinkChart> chart;
+    in property <string> quality; in property <LinkChart> chart;
     in property <int> trend-host;
     in property <bool> public-link;
     in-out property <int> menu;
@@ -285,12 +285,15 @@ export component VpsPage inherits Rectangle {
     in property <[ServerRow]> hosts;
     in property <string> copy-status;
     callback select-host(int); callback copy-setup();
+    in-out property <int> policy-delay: -1;
+    in-out property <bool> policy-recovery;
+    in-out property <bool> policy-quiet;
     callback configure-host(int,string,string,bool,string,string,bool) -> string;
     callback expanded(bool);
     property <bool> setup-visible: root.help || root.editing >= 0;
     changed setup-visible => { root.expanded(root.setup-visible); }
     private property <bool> help;
-    private property <int> editing: -1;
+    private property <bool> advanced; private property <int> editing: -1;
     private property <string> name;
     private property <string> address;
     private property <string> tcp-address;
@@ -328,12 +331,16 @@ export component VpsPage inherits Rectangle {
             i > 0 ? root.hosts[i - 1].url : "";
         root.credential = "";
         root.clear-feedback();
+        root.policy-delay = i > 0 ? root.hosts[i - 1].delay : 30;
+        root.policy-recovery = i == 0 || root.hosts[i - 1].recovery;
+        root.policy-quiet = i > 0 && root.hosts[i - 1].quiet;
+        root.advanced = false;
         root.editing = i;
     }
     function finish(remove: bool) {
         root.error-message = root.configure-host(root.editing, root.name, root.metrics ? root.address : root.tcp-address,
             root.metrics, root.credential, root.public-address, remove);
-        if root.error-message == "" { root.credential = ""; root.editing = -1; }
+        if root.error-message == "" { root.policy-delay = -1; root.credential = ""; root.editing = -1; }
     }
     if root.help: Guide {
         copied: root.copy-status; back => { root.help = false; } copy => { root.copy-setup(); }
@@ -361,7 +368,7 @@ export component VpsPage inherits Rectangle {
             masked: root.masked;
             y: 36px + i * 91px + (i >= root.open-host ? root.extra : 0px); width: parent.width; server: host;
             show-events: root.event-host == i + 1; events: root.events; history-saved: root.history-saved;
-            expanded: root.trend-host == i + 1; public-link: root.public-link; chart: root.chart;
+            expanded: root.trend-host == i + 1; public-link: root.public-link; quality: root.quality; chart: root.chart;
             action(kind) => { root.host-action(i+1,kind); }
             open => { if host.metrics { root.select-host(i + 1); } else if root.masked { root.host-action(i+1,"events"); } else { root.edit(i + 1); root.metrics = true; } }
             more => { root.menu = i + 1; }
@@ -393,7 +400,26 @@ export component VpsPage inherits Rectangle {
             }
         }
     }
-    if !root.help && root.editing >= 0: Rectangle {
+    if !root.help && root.editing >= 0 && root.advanced: Rectangle {
+        Button { x: 0px; y: 0px; width: 68px; label: "‹ 返回"; triggered => { root.advanced = false; } }
+        Caption { x: 98px; y: 1px; height: 26px; text: "本机告警策略"; font-family: Theme.label-font(self.text); color: Theme.text; }
+        Caption { x: 8px; y: 49px; height: 22px; text: "连续断连多久后提醒"; font-family: Theme.label-font(self.text); }
+        for delay[i] in [5,15,30,60,0]: Action {
+            x: 5px + i * 55px; y: 78px; height: 30px; width: i == 4 ? 70px : 52px;
+            label: delay == 0 ? "仅记录" : delay + "m"; family: Theme.label-font(self.label);
+            selected: root.policy-delay == delay; ink: Theme.label; triggered => { root.policy-delay = delay; }
+        }
+        for name[i] in ["稳定恢复后提醒","夜间免打扰   22:00 – 07:00"]: Action {
+            x: 5px; y: 130px + i * 45px; width: 290px; height: 36px;
+            selected: i == 0 ? root.policy-recovery : root.policy-quiet;
+            family: Theme.label-font(self.label); label: name + (self.selected ? "   ·   开" : "   ·   关"); ink: Theme.label;
+            available: root.policy-delay > 0;
+            triggered => { if i == 0 {root.policy-recovery = !root.policy-recovery;} else {root.policy-quiet = !root.policy-quiet;} }
+        }
+        Caption { x: 8px; y: 230px; height: 24px; text: "按本地时间，返回保存主机后生效"; font-family: Theme.label-font(self.text); }
+    }
+    if !root.help && root.editing >= 0 && !root.advanced: Rectangle {
+        Button { x: 132px; y: 307px; width: 61px; label: "告警"; ink: Theme.cpu; triggered => {root.advanced = true;} }
         Button { x: 0px; y: 0px; width: 44px; label: "取消"; triggered => { root.credential = ""; root.editing = -1; } }
         Caption { x: 65px; y: 0px; width: 170px; height: 26px; horizontal-alignment: center;
             text: root.editing == 0 ? "添加主机" : "编辑主机"; color: Theme.text; }
@@ -420,7 +446,7 @@ export component VpsPage inherits Rectangle {
             text: root.metrics ? "采集走私网，令牌保存在本机配置中。" : root.existing ? "切换为仅延迟会移除已保存的令牌。" : "填写已有服务端口，如 SSH。默认 19190。"; }
         if root.error-message != "": Caption { x: 6px; y: 259px; height: 23px; width: 290px; color: Theme.amber; font-family: Theme.label-font(self.text); text: root.error-message; }
         Rectangle { y: 295px; width: parent.width; height: 1px; background: Theme.divider; }
-        Button { x: 0px; y: 307px; width: 138px; label: "接入指南与命令  ›"; ink: Theme.cpu; triggered => { root.confirming = false; root.help = true; } }
+        Button { x: 0px; y: 307px; width: 129px; label: "接入指南与命令  ›"; ink: Theme.cpu; triggered => { root.confirming = false; root.help = true; } }
         if root.editing > 0: Button { x: 194px; y: 307px; width: 106px; ink: Theme.red; label: root.confirming ? "确认移除" : "移除主机";
             triggered => { if root.confirming { root.finish(true); } else { root.confirming = true; } } }
     }

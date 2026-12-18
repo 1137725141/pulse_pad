@@ -60,7 +60,7 @@ impl Session {
         ui.set_clips(model(
             memo.saved_clips
                 .iter()
-                .chain(&ephemeral.0)
+                .chain(ephemeral.0.iter().map(|e| &e.0))
                 .take(25)
                 .map(|text| {
                     text.chars()
@@ -85,10 +85,23 @@ impl Session {
             .borrow()
             .0
             .get(index.checked_sub(memo.saved_clips.len())?)
-            .cloned()
+            .map(|e| e.0.clone())
     }
 
     pub(super) fn clipboard_action(self: &Rc<Self>, ui: &App, index: i32, action: &str) {
+        if action == "expiry" {
+            let minutes = match self.cfg.borrow().clip_minutes {
+                10 => 60,
+                60 => 0,
+                _ => 10,
+            };
+            self.cfg.borrow_mut().clip_minutes = minutes;
+            ui.set_clip_minutes(minutes as i32);
+            self.save_config(ui);
+            self.clipboard.borrow_mut().expire(memo::now(), minutes);
+            self.publish_clipboard(ui);
+            return;
+        }
         if action == "privacy" {
             let t = memo::now();
             self.cfg.borrow_mut().clipboard_pause_until =
@@ -194,7 +207,14 @@ impl Session {
                 .and_then(|t| t.remind_at)
                 .unwrap_or_else(|| (now + 1_800_000).div_ceil(300_000) * 300_000),
         };
-        memo::reminder::draft(at, day == 1)
+        let mut draft = memo::reminder::draft(at, day == 1);
+        draft.recurrence = self
+            .memo
+            .borrow()
+            .tasks
+            .get(index as usize)
+            .map_or(0, |task| task.recurrence.min(3) as i32);
+        draft
     }
 
     pub(super) fn change_reminder(
@@ -203,10 +223,24 @@ impl Session {
         index: i32,
         date: &str,
         time: &str,
+        recurrence: i32,
     ) -> Result<(), &'static str> {
         self.memo
             .borrow_mut()
             .set_reminder(index as usize, date, time, memo::now())?;
+        let mut memo = self.memo.borrow_mut();
+        let task = &mut memo.tasks[index as usize];
+        task.recurrence = if date.is_empty() {
+            0
+        } else {
+            recurrence.clamp(0, 3) as u8
+        };
+        if task.recurrence == 2 {
+            task.remind_at = task
+                .remind_at
+                .and_then(|at| memo::reminder::next(at, at - 1, 2));
+        }
+        drop(memo);
         self.render_tasks(ui);
         self.dirty.set(true);
         if !self.save_memo(ui) {
@@ -328,7 +362,7 @@ impl Session {
             for (i, clip) in memo
                 .saved_clips
                 .iter()
-                .chain(&self.clipboard.borrow().0)
+                .chain(self.clipboard.borrow().0.iter().map(|e| &e.0))
                 .take(25)
                 .enumerate()
             {

@@ -9,6 +9,8 @@ export component Tasks inherits Rectangle {
     callback link-task(int,int,bool);
     in property <[TaskRow]> tasks;
     in property <int> completed;
+    in property <int> quick-task;
+    changed quick-task => { root.selected-task = -1; root.editing-key = -1; }
     in property <int> focus-task;
     private property <int> selected-task: -1;
     private property <int> selected-row;
@@ -16,7 +18,7 @@ export component Tasks inherits Rectangle {
     private property <string> target;
     callback open-search();
     callback reminder-draft(int,int) -> ReminderDraft;
-    callback set-reminder(int,string,string) -> string;
+    callback set-reminder(int,string,string,int) -> string;
     in-out property <string> draft;
     private property <int> editing-key: -1;
     callback add(string); callback task-action(int, string);
@@ -31,6 +33,9 @@ export component Tasks inherits Rectangle {
                 text: "添加待办，按 Enter 保存…"; vertical-alignment: center; font-size: 12px;
             }
             input := TextInput {
+                property <int> quick: root.quick-task;
+                changed quick => { self.focus(); }
+                init => { if self.quick > 0 { self.focus(); } }
                 x: 12px; width: parent.width - 52px; height: parent.height; accessible-label: "添加待办";
                 font-family: Theme.label-font(self.text); font-size: 13px; vertical-alignment: center;
                 color: Theme.text; text <=> root.draft; accepted => { root.add(self.text); }
@@ -131,10 +136,10 @@ export component Tasks inherits Rectangle {
         Text { x: 8px; y: parent.height - 27px; height: 26px; color: Theme.label;
             font-family: Theme.ui-font; font-size: 11px; vertical-alignment: center;
             text: (root.tasks.length - root.completed) + " 项未完成"; }
-        SearchButton { x: 132px; y: parent.height - 26px; description: "搜索全部备忘"; triggered => {root.open-search();} }
-        if root.completed == 0 && root.clock.today > 0: Text {
-            x: 161px; y: parent.height - 27px; width: 132px; height: 26px;
-            text: "今日专注 " + root.clock.today + " 分钟"; font-family: Theme.label-font(self.text);
+        SearchButton { x: root.completed > 0 && root.clock.today > 0 ? 74px : 132px; y: parent.height - 26px; description: "搜索全部备忘"; triggered => {root.open-search();} }
+        if root.clock.today > 0: Text {
+            x: root.completed > 0 ? 100px : 161px; y: parent.height - 27px; width: root.completed > 0 ? 105px : 132px; height: 26px;
+            text: root.completed > 0 ? "今日 " + root.clock.rounds + "轮 · " + root.clock.today + "m" : "今日 " + root.clock.rounds + " 轮 · " + root.clock.today + " 分钟"; overflow: elide; font-family: Theme.label-font(self.text);
             horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.memory;
         }
         if root.completed > 0: Action {
@@ -153,7 +158,7 @@ export component Tasks inherits Rectangle {
         }
         width: parent.width; height: parent.height; title: root.target; scheduled: root.scheduled;
         draft(day) => {return root.reminder-draft(root.selected-task,day);}
-        save(date,time) => {return root.set-reminder(root.selected-task,date,time);}
+        save(date,time,r) => {return root.set-reminder(root.selected-task,date,time,r);}
         dismiss => {root.selected-task = -1;}
     }
 }

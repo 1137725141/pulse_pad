@@ -201,6 +201,7 @@ impl Monitor {
             latest: Default::default(),
             cards,
             values: std::array::from_fn(|_| CardValues {
+                level: 0,
                 primary: "--".into(),
                 ..Default::default()
             }),
@@ -319,6 +320,7 @@ impl Monitor {
                 heat > 80.,
                 heat > 90.,
             );
+            values.level = total.unwrap_or_default().round() as i32;
             values.primary = total
                 .map(|p| format!("{p:.1}%"))
                 .unwrap_or_else(|| "--".into())
@@ -334,6 +336,7 @@ impl Monitor {
             let c = &mut self.cards[1];
             let values = &mut self.values[1];
             if let Some(m) = summary.memory {
+                values.level = m.percent().round() as i32;
                 values.primary = format!(
                     "{:.1} / {:.1} GiB",
                     m.used as f64 / GIB,

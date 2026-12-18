@@ -300,8 +300,20 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
     let restored = load(&d.dir).unwrap().1;
     assert_eq!(restored.tasks.len(), 1);
     assert_eq!(restored.tasks[0].text, "改名");
-    assert_eq!(std::fs::read_dir(&d.dir).unwrap().count(), 3);
-    assert!(d.dir.join("traffic.json").exists());
+    let mut files: Vec<_> = std::fs::read_dir(&d.dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "config.toml",
+            "disk-history.json",
+            "memos.json",
+            "traffic.json"
+        ]
+    );
 }
 
 #[test]
@@ -915,6 +927,7 @@ fn reused_drawer_frames_match_full_redraw_at_both_display_scales() {
         d.session.values.set_row_data(
             3,
             CardValues {
+                level: 0,
                 primary: format!("↑ {scale} MB/s").into(),
                 secondary: "↓ 52 KB/s".into(),
             },
@@ -1506,13 +1519,13 @@ fn task_reminder_is_editable_persistent_and_one_shot() {
     d.session.check_due(&d.ui, reminder + 5000);
     assert!(!d.ui.get_alert_pulse());
     assert_eq!(
-        d.ui.invoke_set_reminder(0, draft.date.clone(), draft.time.clone()),
+        d.ui.invoke_set_reminder(0, draft.date.clone(), draft.time.clone(), 0),
         ""
     );
     d.click(180., 145.);
     d.click(60., 335.);
     assert!(task().remind_at.is_none());
-    d.ui.invoke_set_reminder(0, draft.date, draft.time);
+    d.ui.invoke_set_reminder(0, draft.date, draft.time, 0);
     d.ui.invoke_task_action(0, "done".into());
     d.ui.invoke_task_action(0, "done".into());
     d.advance(500);
@@ -2079,4 +2092,40 @@ fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials(
         ""
     );
     assert!(d.config().remote_hosts[0].quota.is_none());
+}
+
+#[test]
+fn mini_jump_and_snapshot_preferences_respect_privacy() {
+    let d = Desktop::new();
+    d.ui.invoke_desktop_action("mini".into());
+    d.session.mini_jump(&d.ui, 42.);
+    assert!(!d.ui.get_mini());
+    assert_eq!(d.ui.get_drawer_key(), "cpu");
+    assert!(!d.config().snapshots);
+    d.ui.invoke_preference(0);
+    assert!(d.config().snapshots);
+    for i in 0..7 {
+        d.ui.invoke_snapshot_ready(format!("sample {i}").into());
+    }
+    assert_eq!(d.ui.get_snapshots().row_count(), 5);
+    d.session.toggle_mask(&d.ui);
+    d.ui.invoke_snapshot_ready("masked".into());
+    assert_eq!(d.ui.get_snapshots().row_data(0).unwrap(), "sample 6");
+    d.ui.invoke_preference(0);
+    assert_eq!(d.ui.get_snapshots().row_count(), 0);
+}
+
+#[test]
+fn temporary_clips_expire_without_removing_favorites() {
+    let d = Desktop::new();
+    d.session.record_clipboard(&d.ui, "keep");
+    d.session.clipboard_action(&d.ui, 0, "save");
+    d.session.record_clipboard(&d.ui, "expire");
+    d.session.clipboard_action(&d.ui, -1, "expiry");
+    assert_eq!(d.config().clip_minutes, 10);
+    let mut history = d.session.clipboard.borrow_mut();
+    let at = history.0[0].1;
+    assert!(!history.expire(at + 599999, 10));
+    assert!(history.expire(at + 600000, 10));
+    assert_eq!(d.session.memo.borrow().saved_clips, ["keep"]);
 }

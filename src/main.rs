@@ -5,11 +5,13 @@ mod desktop;
 mod desktop_session;
 mod desktop_state;
 mod focus;
+mod insights;
 mod memo;
 mod memo_page;
 mod memo_tools;
 mod monitor;
 mod platform;
+mod positioning;
 mod probes;
 mod process_control;
 mod remote;
@@ -90,6 +92,8 @@ struct Session {
     running_image: std::fs::Metadata,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
     update_rx: std::sync::mpsc::Receiver<UpdateResult>,
+    disk: RefCell<insights::Disk>,
+    snapshots: RefCell<insights::Snapshots>,
     disk_cache: RefCell<Option<Vec<DetailRow>>>,
     busy: Cell<bool>,
     occluded: Cell<bool>,
@@ -100,6 +104,9 @@ struct Session {
     dirty: Cell<bool>,
     config_dirty: Cell<bool>,
     config_saver: Timer,
+    tray_value: Cell<Option<u8>>,
+    position: positioning::Position,
+    power: RefCell<positioning::Power>,
     clock: Timer,
     saver: Timer,
 }
@@ -149,7 +156,12 @@ impl Session {
             tracker.start_desktop();
         }
         Ok(Rc::new(Self {
+            tray_value: Default::default(),
+            position: Default::default(),
+            power: Default::default(),
             sampler: RefCell::new(sampler),
+            disk: RefCell::new(insights::Disk::open(&dir)),
+            snapshots: Default::default(),
             selected: Cell::new(0),
             host_rows: Default::default(),
             journal: RefCell::new(remote::Journal::open(&dir, &cfg.remote_hosts)),
@@ -402,6 +414,15 @@ impl Session {
             return;
         }
         if kind == Detail::Storage {
+            let m = self.monitor.borrow();
+            if let Some(disk) = m.latest.storage {
+                ui.set_disk_change(
+                    self.disk
+                        .borrow()
+                        .label(m.latest.sampled_at, disk.available)
+                        .into(),
+                );
+            }
             if let Some(cache) = self.disk_cache.borrow().as_ref() {
                 if ui.get_detail_labels().row_count() == 0 {
                     ui.set_detail_status(if cache.is_empty() {
@@ -438,13 +459,16 @@ impl Session {
                     continue;
                 }
             }
-            let Some(rows) = reply.rows else {
+            let Some(mut rows) = reply.rows else {
                 ui.set_detail_status("无法读取".into());
                 continue;
             };
             if reply.detail != Detail::Storage {
                 *self.identities.borrow_mut() = reply.identities;
                 self.publish_pids(ui);
+            }
+            if reply.detail == Detail::Storage {
+                self.disk.borrow_mut().compare(&mut rows);
             }
             let mut rows = monitor::format_rows(reply.detail, rows);
             if reply.detail == Detail::Cpu {
@@ -504,14 +528,33 @@ impl Session {
         let summary = {
             let mut sampler = self.sampler.borrow_mut();
             if let Some(tracker) = &mut sampler.traffic {
-                tracker.set_app_cadence(ui.get_mini(), hidden);
+                let battery = self.power.borrow_mut().battery(now);
+                tracker.set_app_cadence(
+                    ui.get_mini() || battery || ui.get_pad() || ui.get_settings() || ui.get_vps(),
+                    hidden || (battery && ui.get_mini()),
+                );
             }
             sampler.read(now, interval, links, addresses)
         };
         self.monitor
             .borrow_mut()
             .record(&cfg.network, now, summary, interval);
+        let reading = if cfg.tray_cpu {
+            self.monitor
+                .borrow()
+                .latest
+                .cpu
+                .map(|v| v.round().clamp(0., 100.) as u8)
+        } else {
+            None
+        };
+        if self.tray_value.replace(reading) != reading {
+            if let Some(d) = self.desktop.borrow().as_ref() {
+                d.reading(reading);
+            }
+        }
         self.check_alerts(ui);
+        self.observe_insights(ui, now, hidden);
         true
     }
 
@@ -528,6 +571,9 @@ impl Session {
                     w.is_minimized() == Some(true) || w.is_visible() == Some(false)
                 })
                 .unwrap_or(false);
+        if hidden {
+            self.snapshots.borrow_mut().cancel();
+        }
         let dashboard = !hidden && !ui.get_pad() && !ui.get_settings() && !ui.get_mini();
         let resumed = dashboard && self.view_paused.replace(false);
         if !dashboard {
@@ -737,6 +783,9 @@ impl Session {
         let masked = !ui.get_masked();
         self.cfg.borrow_mut().privacy_mask = masked;
         ui.set_masked(masked);
+        if masked {
+            self.snapshots.borrow_mut().cancel();
+        }
         if let Some(d) = self.desktop.borrow().as_ref() {
             d.set_clipboard_paused(masked || ui.get_privacy_minutes() > 0);
         }
@@ -823,6 +872,7 @@ impl Session {
                 task.done = !task.done;
                 task.linked = false;
                 task.remind_at = None;
+                task.recurrence = 0;
             }
             "star" => task.starred = !task.starred,
             "delete" => {
@@ -998,6 +1048,34 @@ impl Session {
                 s.save_config(&w);
             }
         });
+        bind!(on_preference, |s, w, i| {
+            let mut cfg = s.cfg.borrow_mut();
+            let flag = match i {
+                0 => &mut cfg.snapshots,
+                1 => &mut cfg.snap,
+                2 => &mut cfg.edge_hide,
+                3 => &mut cfg.tray_cpu,
+                _ => return,
+            };
+            *flag = !*flag;
+            if !cfg.snapshots {
+                s.snapshots.replace(Default::default());
+                w.set_snapshots(Default::default());
+            }
+            w.set_preferences(cfg.preferences());
+            drop(cfg);
+            s.save_config(&w);
+        });
+        bind!(on_snapshot_ready, |s, w, text| {
+            if !w.get_masked() && s.cfg.borrow().snapshots {
+                let mut state = s.snapshots.borrow_mut();
+                state.items.insert(0, text.to_string());
+                state.items.truncate(5);
+                w.set_snapshots(model(
+                    state.items.iter().map(|v| v.as_str().into()).collect(),
+                ));
+            }
+        });
         bind!(on_change_mini, |s, w, key| {
             s.cfg.borrow_mut().change_mini(key.as_str());
             w.set_mini_layout(s.cfg.borrow().mini_layout());
@@ -1065,14 +1143,14 @@ impl Session {
                 .unwrap_or_default()
         });
         let session = Rc::downgrade(self);
-        ui.on_set_reminder(move |i, date, time| {
+        ui.on_set_reminder(move |i, date, time, recurrence| {
             let Some(s) = session.upgrade() else {
                 return "窗口已关闭".into();
             };
             let Some(w) = s.ui.upgrade() else {
                 return "窗口已关闭".into();
             };
-            s.change_reminder(&w, i, &date, &time)
+            s.change_reminder(&w, i, &date, &time, recurrence)
                 .err()
                 .unwrap_or_default()
                 .into()
@@ -1335,6 +1413,8 @@ impl Session {
         let mut meta = false;
         let mut pointer = None;
         let mut native_drag = false;
+        let mut mini_press: Option<(f32, f32)> = None;
+        let jump = Timer::default();
         let mut last_press: Option<(Instant, f32, f32)> = None;
         // Winit can defer native window creation until the event loop starts.
         let mut probe_glass = true;
@@ -1345,15 +1425,31 @@ impl Session {
             };
             match event {
                 WindowEvent::CursorMoved { position, .. } => {
-                    pointer = Some(position.to_logical::<f32>(f64::from(window.scale_factor())));
+                    let p = position.to_logical::<f32>(f64::from(window.scale_factor()));
+                    pointer = Some(p);
+                    if mini_press.is_some_and(|(x, y)| (x - p.x).abs() + (y - p.y).abs() > 4.) {
+                        mini_press = None;
+                        native_drag = window
+                            .with_winit_window(|w| w.drag_window().is_ok())
+                            .unwrap_or(false);
+                    }
                 }
                 WindowEvent::Moved(pos) => {
                     if let Some(s) = weak.upgrade() {
-                        s.cfg.borrow_mut().window_position = Some([pos.x, pos.y]);
-                        s.schedule_config_save();
+                        s.remember([pos.x, pos.y]);
                     }
                 }
-                WindowEvent::CursorLeft { .. } => pointer = None,
+                WindowEvent::CursorLeft { .. } => {
+                    pointer = None;
+                    if let Some(s) = weak.upgrade() {
+                        s.edge_leave();
+                    }
+                }
+                WindowEvent::CursorEntered { .. } => {
+                    if let Some(s) = weak.upgrade() {
+                        s.edge_enter();
+                    }
+                }
                 WindowEvent::MouseInput {
                     state,
                     button: winit::event::MouseButton::Left,
@@ -1374,7 +1470,13 @@ impl Session {
                                 last_press = Some((now, pos.x, pos.y));
                                 if double {
                                     last_press = None;
+                                    jump.stop();
+                                    mini_press = None;
                                     ui.invoke_desktop_action("mini".into());
+                                    return EventResult::PreventDefault;
+                                }
+                                if ui.get_mini() {
+                                    mini_press = Some((pos.x, pos.y));
                                     return EventResult::PreventDefault;
                                 }
                                 // The WM can consume the release. Start the move before Slint's
@@ -1385,6 +1487,20 @@ impl Session {
                                 return EventResult::PreventDefault;
                             }
                         }
+                    } else if let Some((x, _)) = mini_press.take() {
+                        let session = weak.clone();
+                        jump.start(
+                            TimerMode::SingleShot,
+                            Duration::from_millis(450),
+                            move || {
+                                if let Some(s) = session.upgrade() {
+                                    if let Some(ui) = s.ui.upgrade() {
+                                        s.mini_jump(&ui, x);
+                                    }
+                                }
+                            },
+                        );
+                        return EventResult::PreventDefault;
                     } else if std::mem::take(&mut native_drag) {
                         return EventResult::PreventDefault;
                     }
@@ -1440,6 +1556,22 @@ impl Session {
                                 if shift && matches!(ch.as_str(), "p" | "P") {
                                     if !event.repeat {
                                         w.invoke_toggle_mask();
+                                    }
+                                    return EventResult::PreventDefault;
+                                }
+                                if matches!(ch.as_str(), "n" | "N" | "t" | "T") && !w.get_masked() {
+                                    if !event.repeat && s.leave_editor(&w) {
+                                        if w.get_mini() {
+                                            s.desktop_action(&w, "mini");
+                                        }
+                                        s.page(&w, true, false);
+                                        let note = matches!(ch.as_str(), "n" | "N");
+                                        s.memo_tab(&w, note);
+                                        if note {
+                                            s.open_note(&w, -1);
+                                        } else {
+                                            w.set_quick_task(w.get_quick_task().wrapping_add(1));
+                                        }
                                     }
                                     return EventResult::PreventDefault;
                                 }
@@ -1516,6 +1648,8 @@ fn initialize(
     ui.set_masked(cfg.privacy_mask);
     ui.set_vps_background(cfg.vps_background);
     ui.set_mini_layout(cfg.mini_layout());
+    ui.set_clip_minutes(cfg.clip_minutes as i32);
+    ui.set_preferences(cfg.preferences());
     ui.set_pinned(cfg.always_on_top);
     let theme = ui.global::<Theme>();
     let ui_font = theme.get_ui_font();

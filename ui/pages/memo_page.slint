@@ -13,10 +13,10 @@ export component MemoPage inherits Rectangle {
     in property <int> saved-count;
     in property <int> privacy-minutes;
     in property <bool> can-undo;
-    in property <int> focus-task;
+    in property <int> clip-minutes; in property <int> quick-task; in property <int> focus-task;
     callback open-search(); callback undo-note();
     callback reminder-draft(int,int) -> ReminderDraft;
-    callback set-reminder(int,string,string) -> string;
+    callback set-reminder(int,string,string,int) -> string;
     in-out property <string> draft;
     in property <[NoteRow]> notes;
     in property <int> note-count;
@@ -46,9 +46,9 @@ export component MemoPage inherits Rectangle {
         clock: root.clock; timer-busy: root.timer-busy; remaining: root.remaining;
         link-task(i,m,r) => { root.link-task(i,m,r); }
         y: 38px; width: parent.width; height: parent.height - self.y;
-        focus-task: root.focus-task; open-search => { root.open-search(); }
+        quick-task: root.quick-task; focus-task: root.focus-task; open-search => { root.open-search(); }
         reminder-draft(i,d) => { return root.reminder-draft(i,d); }
-        set-reminder(i,d,t) => {return root.set-reminder(i,d,t);}
+        set-reminder(i,d,t,r) => {return root.set-reminder(i,d,t,r);}
         tasks: root.tasks; draft <=> root.draft; completed: root.completed;
         add(s) => {root.add(s);} task-action(i,s) => {root.task-action(i,s);}
         rename-task(i,s) => {root.rename-task(i,s);} clear-done => {root.clear-done();}
@@ -104,9 +104,9 @@ export component MemoPage inherits Rectangle {
 
     if root.clipboard-tab: Rectangle {
         y: 38px; width: parent.width; height: parent.height - self.y;
-        Text { x: 5px; y: 0px; height: 26px; width: 105px;
-            text: root.copy-status != "" ? root.copy-status : "收藏 " + root.saved-count + "  ·  本机保存";
-            font-size: 11px; color: Theme.label; font-family: Theme.captions; vertical-alignment: center; overflow: elide; }
+        Action { x: 1px; y: 0px; height: 26px; width: 108px; description: "临时记录有效期，点击切换"; triggered => { root.clipboard-action(-1,"expiry"); }
+            label: root.copy-status != "" ? root.copy-status : root.clip-minutes == 0 ? "退出清除" : root.clip-minutes + " 分钟清除";
+            type-size: 11px; ink: Theme.label; family: Theme.label-font(self.label); }
         SearchButton { x: 112px; y: 1px; description: "搜索全部备忘"; triggered => {root.open-search();} }
         Action { x: 144px; y: 0px; width: 90px; height: 26px; family: Theme.captions; type-size: 11px;
             label: root.privacy-minutes > 0 ? "恢复 · " + root.privacy-minutes + "m" : "暂停记录 10m";
@@ -131,6 +131,8 @@ export component MemoPage inherits Rectangle {
                         label: i < root.saved-count ? "★ 已收藏" : "☆ 收藏";
                         description: i < root.saved-count ? "取消收藏" : "收藏到本机";
                         triggered => {root.clipboard-action(i,"save");} }
+                    Action { x: 74px; y: 30px; width: 94px; height: 24px; type-size: 11px; family: Theme.label-font(self.label);
+                        label: "复制纯文本"; ink: Theme.cpu; triggered => {root.clipboard-action(i,"copy");} }
                     Action {x: parent.width - 102px; y: 30px; width: 50px; height: 24px; family: Theme.captions; label: "转笔记"; type-size: 11px; triggered => {root.clipboard-action(i,"note");}}
                     Action {x: parent.width - 52px; y: 30px; width: 50px; height: 24px; family: Theme.captions; label: "转待办"; type-size: 11px; triggered => {root.clipboard-action(i,"task");}}
                 }

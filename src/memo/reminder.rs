@@ -1,4 +1,4 @@
-//! One-shot appointments use local calendar dates in the editor and Unix
+//! Appointments use local calendar dates in the editor and Unix
 //! milliseconds on disk. Round-trip through libc to reject invalid local times.
 use super::{local_date, Memo};
 use crate::ReminderDraft;
@@ -16,6 +16,7 @@ pub(crate) fn draft(at: u64, tomorrow: bool) -> ReminderDraft {
         }
     }
     ReminderDraft {
+        recurrence: 0,
         date: format!(
             "{:04}-{:02}-{:02}",
             t.tm_year + 1900,
@@ -70,6 +71,32 @@ fn parse(date: &str, time: &str) -> Option<u64> {
     ((t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min) == expected).then_some(secs * 1000)
 }
 
+// Skip missed dates in one step, normalizing local calendar days through libc.
+pub(crate) fn next(at: u64, now: u64, kind: u8) -> Option<u64> {
+    if !(1..=3).contains(&kind) {
+        return None;
+    }
+    let original = local_date(at)?;
+    let today = local_date(now)?;
+    for offset in 0..=7 {
+        let mut day = today;
+        day.tm_mday += offset;
+        day.tm_hour = original.tm_hour;
+        day.tm_min = original.tm_min;
+        day.tm_sec = 0;
+        day.tm_isdst = -1;
+        let stamp = u64::try_from(unsafe { libc::mktime(&mut day) })
+            .ok()?
+            .checked_mul(1000)?;
+        if stamp > now
+            && (kind != 2 || (1..=5).contains(&day.tm_wday))
+            && (kind != 3 || day.tm_wday == original.tm_wday)
+        {
+            return Some(stamp);
+        }
+    }
+    None
+}
 impl Memo {
     pub fn set_reminder(
         &mut self,
@@ -100,7 +127,7 @@ impl Memo {
         let mut first = String::new();
         for task in &mut self.tasks {
             if !task.done && task.remind_at.is_some_and(|at| at <= now) {
-                task.remind_at = None;
+                task.remind_at = task.remind_at.and_then(|at| next(at, now, task.recurrence));
                 if count == 0 {
                     first = task
                         .text
@@ -123,6 +150,13 @@ impl Memo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recurring_skips_missed_days_and_weekends() {
+        let friday = parse("2026-12-18", "12:00").unwrap();
+        for (kind, date) in [(1, "2026-12-19"), (2, "2026-12-21"), (3, "2026-12-25")] {
+            assert_eq!(next(friday, friday, kind), parse(date, "12:00"));
+        }
+    }
     #[test]
     fn calendar_roundtrips_and_invalid_dates_and_past_times_are_rejected() {
         let now = parse("2027-12-31", "12:30").unwrap();

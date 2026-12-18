@@ -4,7 +4,33 @@ use super::history::Event;
 use crate::{collectors::summary::Summary, desktop_state::Alarm};
 use std::time::{Duration, Instant};
 
-const OUTAGE_DELAY: Duration = Duration::from_secs(30 * 60);
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+#[serde(default)]
+pub struct Policy {
+    pub minutes: u64,
+    pub recovery: bool,
+    pub quiet: bool,
+}
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            minutes: 30,
+            recovery: true,
+            quiet: false,
+        }
+    }
+}
+impl Policy {
+    pub fn enabled(self, hour: i32) -> bool {
+        self.minutes != 0 && (!self.quiet || (7..22).contains(&hour))
+    }
+    pub fn delay(self) -> u64 {
+        match self.minutes {
+            0 | 5 | 15 | 30 | 60 => self.minutes,
+            _ => 30,
+        }
+    }
+}
 const RECOVERY_DELAY: Duration = Duration::from_secs(60);
 
 // The journal records short outages too. Only pair a recovery notification
@@ -23,16 +49,18 @@ impl ConnectionNotices {
         self.reported_since = None;
     }
 
-    fn sample(&mut self, t: Instant, failed: u8) -> Option<String> {
+    fn sample(&mut self, t: Instant, failed: u8, policy: Policy) -> Option<String> {
         if failed > 0 {
             self.up_since = None;
             let start = *self.down_since.get_or_insert(t);
-            if failed < 3 || t.duration_since(start) < OUTAGE_DELAY || self.reported_since.is_some()
+            if failed < 3
+                || t.duration_since(start) < Duration::from_secs(policy.delay() * 60)
+                || self.reported_since.is_some()
             {
                 return None;
             }
             self.reported_since = Some(start);
-            return Some("监控连接已中断至少 30 分钟".into());
+            return Some(format!("监控连接已中断至少 {} 分钟", policy.delay()));
         }
         self.down_since = None;
         let start = self.reported_since?;
@@ -42,7 +70,9 @@ impl ConnectionNotices {
         }
         self.reset();
         let elapsed = super::history::duration(restored.duration_since(start).as_secs());
-        Some(format!("监控连接已稳定恢复，异常持续 {elapsed}"))
+        policy
+            .recovery
+            .then(|| format!("监控连接已稳定恢复，异常持续 {elapsed}"))
     }
 }
 
@@ -57,14 +87,24 @@ pub(super) struct Watch {
 }
 
 impl Watch {
-    pub fn connection_notice(&mut self, t: Instant, enabled: bool) -> Option<String> {
+    pub fn connection_notice(
+        &mut self,
+        t: Instant,
+        enabled: bool,
+        policy: Policy,
+    ) -> Option<String> {
         if !enabled {
             self.notices.reset();
             return None;
         }
-        self.notices.sample(t, self.missed)
+        self.notices.sample(t, self.missed, policy)
     }
 
+    pub fn outage(&self, t: Instant) -> u64 {
+        self.since
+            .filter(|_| self.missed >= 3)
+            .map_or(0, |start| t.saturating_duration_since(start).as_secs())
+    }
     pub fn resource_alert(&self) -> bool {
         self.cpu.active() || self.disk.active()
     }
@@ -154,6 +194,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quiet_window_and_per_host_delay() {
+        let p = Policy {
+            minutes: 5,
+            recovery: false,
+            quiet: true,
+        };
+        assert!(!p.enabled(22) && p.enabled(7) && !p.enabled(6));
+        let mut n = ConnectionNotices::default();
+        let t = Instant::now();
+        for (sec, miss, expected) in [
+            (0, 1, false),
+            (299, 3, false),
+            (300, 3, true),
+            (320, 0, false),
+            (380, 0, false),
+        ] {
+            assert_eq!(
+                n.sample(t + Duration::from_secs(sec), miss, p).is_some(),
+                expected
+            );
+        }
+    }
+    #[test]
     fn short_outages_stay_in_history_and_flaps_share_one_notification_pair() {
         let start = Instant::now();
         let mut watch = Watch::default();
@@ -163,7 +226,7 @@ mod tests {
             let t = start + Duration::from_secs(sec);
             let online = matches!(sec, 90 | 1950 | 2010..=2070 | 4020);
             history.extend(watch.sample(t, Duration::from_secs(30), online, None));
-            if let Some(text) = watch.connection_notice(t, true) {
+            if let Some(text) = watch.connection_notice(t, true, Policy::default()) {
                 notices.push((sec, text));
             }
         }
@@ -192,7 +255,9 @@ mod tests {
                 watch.pause();
             }
             watch.sample(t, Duration::from_secs(30), sec >= 5550, None);
-            assert!(watch.connection_notice(t, sec != 5460).is_none());
+            assert!(watch
+                .connection_notice(t, sec != 5460, Policy::default())
+                .is_none());
         }
     }
 
@@ -204,7 +269,9 @@ mod tests {
             let t = start + Duration::from_secs(sec);
             let online = sec == 24 || sec % 1800 == 1794;
             watch.sample(t, Duration::from_secs(6), online, None);
-            assert!(watch.connection_notice(t, true).is_none());
+            assert!(watch
+                .connection_notice(t, true, Policy::default())
+                .is_none());
         }
     }
 

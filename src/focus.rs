@@ -107,6 +107,11 @@ impl Session {
     pub(super) fn publish_task_clock(&self, ui: &App, memo: &memo::Memo) {
         let mut f = self.focus.borrow_mut();
         let mut clock = TaskClock {
+            rounds: if memo.today_focus.is_some_and(|(day, _)| day == today()) {
+                memo.rounds.min(i32::MAX as u32) as i32
+            } else {
+                0
+            },
             today: memo
                 .today_focus
                 .filter(|(d, _)| *d == today())
@@ -223,21 +228,21 @@ impl Session {
         }
         drop(f);
         if done {
-            if let Some(link) = link.filter(|l| !l.rest) {
+            if !link.is_some_and(|l| l.rest) {
                 let mut memo = self.memo.borrow_mut();
-                if let Some(t) = memo.tasks.iter_mut().find(|t| t.linked && !t.done) {
-                    let minutes = link.work as u32;
-                    t.focused_minutes = t.focused_minutes.saturating_add(minutes);
-                    let date = today();
-                    let prev = memo
-                        .today_focus
-                        .filter(|(d, _)| *d == date)
-                        .map_or(0, |(_, n)| n);
-                    memo.today_focus = Some((date, prev.saturating_add(minutes)));
-                    drop(memo);
-                    self.render_tasks(ui);
-                    self.schedule_save(ui);
+                let minutes = before as u32;
+                if link.is_some() {
+                    if let Some(t) = memo.tasks.iter_mut().find(|t| t.linked && !t.done) {
+                        t.focused_minutes = t.focused_minutes.saturating_add(minutes);
+                    }
                 }
+                let date = today();
+                let prev = memo.today_focus.filter(|(d, _)| *d == date);
+                memo.rounds = prev.map_or(1, |_| memo.rounds.saturating_add(1));
+                memo.today_focus = Some((date, prev.map_or(0, |(_, n)| n).saturating_add(minutes)));
+                drop(memo);
+                self.render_tasks(ui);
+                self.schedule_save(ui);
             }
             self.remind(
                 ui,

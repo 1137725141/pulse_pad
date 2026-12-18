@@ -97,6 +97,34 @@ fn register_face(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn all_ui_han_characters_have_a_bundled_glyph() {
+        let count = u32::from_le_bytes(super::NOTES[..4].try_into().unwrap()) as usize;
+        let glyphs: std::collections::HashSet<_> = super::NOTES[4..4 + 10 * count]
+            .chunks_exact(10)
+            .filter(|record| record[6] > 0 && record[7] > 0)
+            .map(|record| u32::from_le_bytes(record[..4].try_into().unwrap()))
+            .collect();
+        for dir in ["ui", "ui/pages", "ui/components"] {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_none_or(|ext| ext != "slint") {
+                    continue;
+                }
+                for c in std::fs::read_to_string(&path)
+                    .unwrap()
+                    .chars()
+                    .filter(|c| ('一'..='鿿').contains(c))
+                {
+                    assert!(
+                        super::common(&c.to_string()) || glyphs.contains(&(c as u32)),
+                        "{path:?}: {c}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn common_text_and_full_unicode_fallback() {
         assert!(super::common("阅读测试 — Edge 01\n检查今日计划"));
         assert!(!super::common("汉字与韓文"));

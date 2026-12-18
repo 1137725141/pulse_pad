@@ -55,12 +55,12 @@ The download includes a signed arm64 executable, icon and fonts. On a Mac build 
 
 备忘页内的「待办」「笔记」「剪贴板」各占整页。待办按 Enter 或点击 + 添加，点击未完成项的文字即可编辑，Enter 保存、Esc 取消。星标优先，完成项沉底，可单条删除或清理已完成。
 
-- 点待办右侧的小钟，选今天、明天或输入日期，时间用本地 24 小时制。到期只提醒一次，完成或删除会取消提醒。退出期间错过的提醒在下次启动时补发。桌面通知需系统授权。
+- 点待办右侧的小钟，选今天、明天或输入日期，时间用本地 24 小时制。可选单次、每天、工作日或每周。跨多天只补发一次，完成或删除会取消提醒。退出期间错过的提醒在下次启动时补发。桌面通知需系统授权。
 - 任一主页面按 `Ctrl+F`（macOS 用 `⌘F`），也可点备忘页的放大镜。搜索匹配正文，不区分大小写。点结果可定位待办、打开笔记或复制剪贴板内容。Enter 打开首项，Esc 退出搜索。
 
 「笔记」以第一行非空文本为标题，下一行作预览。可新建、复制全文、置顶或删除，置顶优先，同组按最近编辑排序。误删后可在笔记列表上方点「撤销删除」，每条保留 5 秒，退出应用即失效。点击卡片进入多行编辑器，返回时自动丢弃从未输入正文的空白草稿。备忘在最后一次修改后 400ms 原子保存，返回、切页和关闭时立即写入。旧速记会从 `memos.json` 的 `scratch` 或 `scratchpad` 字段自动迁移，保留原文和待办。
 
-The pad supports starred tasks, completion, cleanup and multiline notes. Local CPU, memory and network history keeps updating on the Pad, Settings and VPS pages and in Mini Pill, even with alerts off. A hidden or minimized window samples every five seconds. Returning to Monitor draws the last 60 seconds of readings. Local charts are rendered only on the visible Monitor page. Process scans run only while the CPU or Memory drawer is visible. Directory scans run in a cancellable worker, skip other mounts and cache the result.
+The pad supports starred tasks, completion, cleanup and multiline notes. Local CPU, memory and network history keeps updating on the Pad, Settings and VPS pages and in Mini Pill, even with alerts off. A hidden or minimized window samples every five seconds. Returning to Monitor draws the last 60 seconds of readings. Local charts are rendered only on the visible Monitor page. By default, process scans run only with a visible CPU or Memory drawer. Optional CPU snapshots are described below. Directory scans run in a cancellable worker, skip other mounts and cache the result.
 
 **CPU 与内存 Top 10** 默认按应用合并。展开后点「进程」可看单个进程；两个抽屉共享此偏好。抽屉中的 `60s ↑` 为最近一分钟的全机占用峰值。点本机排行榜的放大镜，按名称筛选全部可读进程或应用，再取前十项。下个采样周期更新，Esc 清除。Ubuntu 分组依次采用 systemd 应用 scope、可执行文件名和进程名。CPU 为组内单核百分比之和，多核应用可超过 100%。Linux 内存从 `statm` 按页估算：组内私有页之和，加上最大的单进程共享页数。单进程视图显示 RSS。最多展示 10 行，抽屉随实际条数调整高度。根目录排名保留前 5。
 
@@ -163,6 +163,14 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 
 异常预警默认开启，设置中可关闭。温度持续超过 88°C、内存持续超过 90% 达 10 秒，或磁盘可用低于 10% 时触发。每类独立冷却 10 分钟，恢复阈值分别为 82°C、85% 与可用 15%。可见窗口短暂高亮边框，迷你模式或隐藏时通过原生通知提醒。macOS 没有温度读数时跳过温度预警。通知权限或 D-Bus 服务缺失时继续正常采样。
 
+### 日常快捷操作
+
+- 窗口内按 Ctrl+T 或 Ctrl+N 直接写待办或笔记，Mac 用 ⌘T 或 ⌘N。待办底栏汇总当天完成的专注轮次与分钟，含独立计时。
+- 在剪贴板页点击左上角切换临时记录有效期（退出清除、10 分钟、60 分钟），收藏始终保留。点「复制纯文本」后到目标应用按 Ctrl+V 或 ⌘V。
+- 单击 Mini 的 CPU、内存或网速读数直接展开对应的可见卡片。窗口拖近屏幕边缘会吸附，按显示器布局分别记忆位置。设置底部可关闭磁吸、开启左右贴边隐藏或显示托盘 CPU 数值。鼠标离开贴边的监控窗口后移到外侧边缘即可唤回。实际定位依赖窗口管理器支持。
+- CPU 和内存读数突变 25 个百分点时短暂变色。可选的「高负载快照」默认关闭。开启后，在可见且未遮罩时，CPU 连续超过 90% 达 10 秒，采集随后一秒内的应用前三名。回落到 80% 以下且距上次至少 10 分钟后可再次触发。点 CPU 抽屉底部查看最近 5 次，关闭选项或退出清空。
+- 展开 Storage 查看可用空间相对今天和七天前首个样本的变化，无基线显示横线。目录增减表示两次主动扫描中同名 Top 5 目录的占用差值。基线保存在本机私有的 `disk-history.json`。
+
 ## 内存、历史与专注
 
 - **内存**主卡只显示已用量和总量。Linux 用 `MemAvailable` 计算占用，读取 PSI 的 `some avg10`。近 10 秒等待占比达到 1% 时提示「压力升高」，达到 10% 时提示「压力紧绷」。没有 PSI 时按占用 95% 和 98% 保守估算。macOS 读取系统压力等级。正常或未知时隐藏徽章。展开卡片查看实际 Swap 用量、容量和可用的 PSI 读数。
@@ -228,6 +236,7 @@ address = "<service_host>:443"
 
 ### 最近事件和流量额度
 
+- **线路质量**　点击主机延迟，再点趋势右上角的 24h。按本小时与之前 23 个小时汇总主线路请求成功率、平均延迟、P95（5 ms 分桶）、中断次数及最长中断。只统计客户端观测到的请求，无额外探测。
 - **最近事件**　点主机右上角「··· → 事件」，或进入详情后点「事件」。最近 24 小时按新到旧排列，每台最多 256 条。连续三次连接失败记为中断，恢复时显示中断时长。还会记录 CPU、磁盘告警与恢复、确认的直连和中继切换、额度提醒。只记录客户端实际观察到的变化。暂停、单次失败、公网对照失败不会被记成主机离线。
 - **流量额度**　进入资源主机的「流量统计 → 设置月额度」，填整数 GB（1 GB = 10⁹ 字节），选择每月 1–31 日重置和双向合计、仅上传或仅下载。短月份取当月最后一天。默认没有额度，点「修改额度 → 关闭额度」可移除。每个账期达到 80% 和 95% 各提醒一次，一次跨过两档只提示较高档。提醒遵循异常预警总开关。改名保留额度，更换采集地址需重新设置。
 - **采集端兼容**　能上报本月总量的旧版支持月初重置。要看七日明细或自选重置日，请按下方说明升级采集端。自选账期若缺少历史，界面标记部分记录并只累计已知流量。网卡统计可能与服务商计费有差异，请以服务商账单为准。
@@ -344,7 +353,7 @@ direction = "both" # both、upload 或 download
 
 原有配置直接在 VPS 页显示。若超过三台，仅监测前面三台，保留其余配置。圆点显示正常、告警或离线，离线时保留上次读数并标记时长。概览和选中的远端默认每 5 秒采样，进入详情后其他主机至少间隔 30 秒且只读取摘要。切页、隐藏或进入迷你模式后，默认每隔至少 30 秒只读取资源主机摘要。设置中可关闭「VPS 后台守护」或单独暂停某台主机。仅延迟和公网对照只在概览可见时运行。仅当前远端展开的抽屉请求排行，远端不提供结束进程操作。
 
-主线路连续失败 3 次即记录中断，首次成功记录恢复。开启「异常预警」时，同一主机连续中断满 30 分钟才发一次桌面提醒，中途连通即重新计时。仅对已提醒的中断，在连续恢复满 1 分钟后通知一次，短暂重连合并为同一次异常。公网对照失败不会让资源主机离线。CPU 超过 90% 持续 1 分钟，或磁盘使用超过 90% 时提醒。持续高负载会让主机状态点变为琥珀色，严重告警和离线状态优先显示。两类资源告警独立冷却 10 分钟，低于 85% 后才重新计入下一次异常。暂停监控不算故障，恢复后保留已触发的资源告警与冷却时间。
+主线路连续失败 3 次即记录中断，首次成功记录恢复。开启「异常预警」时，默认连续中断满 30 分钟才发一次桌面提醒。添加或编辑主机时点「告警」，可选 5、15、30、60 分钟或仅记录，可关闭恢复提醒、打开本地时间 22:00–07:00 免打扰。返回并保存主机后生效，中途连通即重新计时。仅对已提醒的中断，在连续恢复满 1 分钟后通知一次，短暂重连合并为同一次异常。公网对照失败不会让资源主机离线。CPU 超过 90% 持续 1 分钟，或磁盘使用超过 90% 时提醒。持续高负载会让主机状态点变为琥珀色，严重告警和离线状态优先显示。两类资源告警独立冷却 10 分钟，低于 85% 后才重新计入下一次异常。暂停监控不算故障，恢复后保留已触发的资源告警与冷却时间。
 
 | HTTP/1.1 GET 路径 | 内容 |
 | --- | --- |
@@ -353,3 +362,11 @@ direction = "both" # both、upload 或 download
 | `/v1/top/storage` | 根目录前五项及字节数。扫描期间返回 202，结果缓存 5 分钟，追加 `?refresh=true` 可刷新 |
 
 所有请求使用 Bearer 鉴权，未授权返回 401。客户端直连并拒绝重定向。探针和远程轮询均不调用外部命令。
+
+### 可选的 Ubuntu 常驻稳定性检测
+
+使用桌面回归所需的 Xvfb、JWM、xcompmgr、xdotool 与 xprop。在仓库根目录构建 Release 后单独运行，默认 8 小时，每段 120 秒。仅在独立的虚拟显示器内执行。
+
+    xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 -B .github/check_stability.py
+
+追加 --seconds 120 --segment 3 可快速验证流程。脚本使用临时配置与回环采集端，循环监控、Mini、隐藏、备忘、VPS、CPU 和内存抽屉。每段输出 JSON，记录单核 CPU、VmRSS、历史峰值、线程数和文件描述符数。从第二轮开始比较同场景净增，超过 4 MiB、3 个线程或 6 个描述符时提示复查。短测仅验证流程，CPU 门禁只应用于至少 60 秒的完整观测。结果反映本次运行环境。

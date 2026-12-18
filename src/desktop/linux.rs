@@ -10,7 +10,11 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue, Value},
 };
 type SendAction = Arc<dyn Fn(&str) + Send + Sync>;
-struct Item(SendAction);
+enum Message {
+    Notify(String),
+    Reading(Option<u8>),
+}
+struct Item(SendAction, Arc<std::sync::atomic::AtomicU8>);
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
 impl Item {
     fn activate(&self, _x: i32, _y: i32) {
@@ -29,8 +33,11 @@ impl Item {
         "pulse_pad"
     }
     #[zbus(property)]
-    fn title(&self) -> &str {
-        "PulsePad"
+    fn title(&self) -> String {
+        match self.1.load(Ordering::Relaxed) {
+            255 => "PulsePad".into(),
+            v => format!("CPU {v}%"),
+        }
     }
     #[zbus(property)]
     fn status(&self) -> &str {
@@ -38,11 +45,40 @@ impl Item {
     }
     #[zbus(property)]
     fn icon_name(&self) -> &str {
-        "pulse_pad"
+        if self.1.load(Ordering::Relaxed) == 255 {
+            "pulse_pad"
+        } else {
+            ""
+        }
     }
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
         let mut pixels = vec![0u8; 22 * 22 * 4];
+        let cpu = self.1.load(Ordering::Relaxed);
+        if cpu <= 100 {
+            let digits = [
+                0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf,
+            ];
+            let text = cpu.to_string();
+            for (i, digit) in text.bytes().enumerate() {
+                for bit in 0..15 {
+                    if digits[(digit - b'0') as usize] & (1 << (14 - bit)) == 0 {
+                        continue;
+                    }
+                    let x = 12 - text.len() * 4 + i * 8 + bit % 3 * 2;
+                    let y = 5 + bit / 3 * 2;
+                    for j in [0, 1, 22, 23] {
+                        let n = (y * 22 + x + j) * 4;
+                        pixels[n..n + 4].copy_from_slice(&[255, 210, 236, 255]);
+                    }
+                }
+            }
+            for x in 0..(cpu as usize * 22 / 100) {
+                let i = (18 * 22 + x) * 4;
+                pixels[i..i + 4].copy_from_slice(&[255, 102, 173, 255]);
+            }
+            return vec![(22, 22, pixels)];
+        }
         for x in 2..20 {
             let y = if x < 8 {
                 11
@@ -138,13 +174,13 @@ impl Menu {
 pub struct Desktop {
     pub available: Arc<AtomicBool>,
     clipboard: std::cell::RefCell<Option<super::clipboard_x11::Reader>>,
-    tx: mpsc::SyncSender<String>,
+    tx: mpsc::SyncSender<Message>,
 }
 impl Desktop {
     pub fn new(ui: slint::Weak<crate::App>) -> Self {
         let available = Arc::new(AtomicBool::new(false));
         let ready = available.clone();
-        let (tx, rx) = mpsc::sync_channel::<String>(4);
+        let (tx, rx) = mpsc::sync_channel::<Message>(8);
         // All bus discovery and notifications stay off the software event thread.
         let _ = std::thread::Builder::new()
             .name("pulse-desktop".into())
@@ -155,8 +191,11 @@ impl Desktop {
                     let _ =
                         ui.upgrade_in_event_loop(move |w| w.invoke_desktop_action(action.into()));
                 });
+                let cpu = Arc::new(std::sync::atomic::AtomicU8::new(255));
                 let Ok(c) = Builder::session()
-                    .and_then(|b| b.serve_at("/StatusNotifierItem", Item(callback.clone())))
+                    .and_then(|b| {
+                        b.serve_at("/StatusNotifierItem", Item(callback.clone(), cpu.clone()))
+                    })
                     .and_then(|b| b.serve_at("/Menu", Menu(callback)))
                     .and_then(|b| b.build())
                 else {
@@ -171,7 +210,19 @@ impl Desktop {
                         match rx.recv_timeout(
                             deadline.saturating_duration_since(std::time::Instant::now()),
                         ) {
-                            Ok(text) => notify(&c, &text),
+                            Ok(Message::Notify(text)) => notify(&c, &text),
+                            Ok(Message::Reading(value)) => {
+                                cpu.store(value.unwrap_or(255), Ordering::Relaxed);
+                                for signal in ["NewIcon", "NewTitle"] {
+                                    let _ = c.emit_signal(
+                                        None::<&str>,
+                                        "/StatusNotifierItem",
+                                        "org.kde.StatusNotifierItem",
+                                        signal,
+                                        &(),
+                                    );
+                                }
+                            }
                             Err(mpsc::RecvTimeoutError::Timeout) => break,
                             Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         }
@@ -196,8 +247,11 @@ impl Desktop {
     pub fn clipboard(&self) -> Option<String> {
         self.clipboard.borrow_mut().as_mut()?.poll()
     }
+    pub fn reading(&self, cpu: Option<u8>) {
+        let _ = self.tx.try_send(Message::Reading(cpu));
+    }
     pub fn notify(&self, text: &str) {
-        let _ = self.tx.try_send(text.to_owned());
+        let _ = self.tx.try_send(Message::Notify(text.to_owned()));
     }
     pub fn available(&self) -> bool {
         self.available.load(Ordering::Acquire)

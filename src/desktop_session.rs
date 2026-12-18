@@ -19,7 +19,7 @@ impl Session {
         self.sync_privacy(ui, crate::memo::now());
         self.check_due(ui, crate::memo::now());
         self.desktop_clock
-            .start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            .start(TimerMode::Repeated, Duration::from_millis(500), move || {
                 let Some(s) = weak.upgrade() else { return };
                 let Some(ui) = s.ui.upgrade() else { return };
                 let toggle = s.instance.borrow().as_ref().is_some_and(|i| i.toggled());
@@ -27,9 +27,15 @@ impl Session {
                     s.toggle_visible(&ui);
                 }
                 poll = poll.wrapping_add(1);
-                if poll % 4 == 0 {
+                if poll % 2 == 0 {
                     let now = crate::memo::now();
                     s.check_due(&ui, now);
+                    if s.clipboard
+                        .borrow_mut()
+                        .expire(now, s.cfg.borrow().clip_minutes)
+                    {
+                        s.publish_clipboard(&ui);
+                    }
                     if last_minute != now / 60_000 {
                         last_minute = now / 60_000;
                         if ui.get_task_clock().today > 0 {
@@ -54,7 +60,10 @@ impl Session {
                 .unwrap_or(true)
     }
     fn toggle_visible(&self, ui: &App) {
-        if Self::visible(ui) {
+        if self.position.is_tucked() && Self::visible(ui) {
+            self.edge_enter();
+            ui.window().with_winit_window(|w| w.focus_window());
+        } else if Self::visible(ui) {
             let _ = ui.hide();
         } else {
             let _ = ui.show();
@@ -76,7 +85,7 @@ impl Session {
         self.refresh(ui, Refresh::View);
     }
     pub(super) fn restore_position(&self, ui: &App) {
-        let saved = self.cfg.borrow().window_position;
+        let saved = self.saved_position(ui);
         if let Some(saved) = saved {
             ui.window().with_winit_window(|w| {
                 let monitors: Vec<_> = w.available_monitors().collect();
@@ -229,7 +238,10 @@ impl Session {
                 });
             }
         }
-        if Self::visible(ui) {
+        if self.position.is_tucked() && Self::visible(ui) {
+            self.edge_enter();
+            ui.window().with_winit_window(|w| w.focus_window());
+        } else if Self::visible(ui) {
             ui.set_alert_pulse(true);
             let weak = ui.as_weak();
             self.alert_timer
