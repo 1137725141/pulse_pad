@@ -19,7 +19,24 @@ def read_stats(pid):
     return dict(ticks=int(fields[11]) + int(fields[12]),
                 rss=int(status["VmRSS"].split()[0]) * 1024,
                 peak=int(status["VmHWM"].split()[0]) * 1024,
-                threads=int(status["Threads"]), fds=len(list((base / "fd").iterdir())))
+                threads=int(status["Threads"]), **descriptors(base))
+
+
+def descriptors(base):
+    # Top drawers deliberately cache a bounded number of procfs descriptors.
+    # Separate those from pipes and other handles. Never log any target path.
+    count = cached = 0
+    for entry in (base / "fd").iterdir():
+        try:
+            target = os.readlink(entry)
+        except FileNotFoundError:
+            continue
+        count += 1
+        parts = target.removesuffix(" (deleted)").split("/")
+        if (len(parts) == 4 and parts[1] == "proc" and parts[2].isdecimal()
+                and parts[3] in ("stat", "statm")):
+            cached += 1
+    return dict(fds=count, pid_files=cached, other_fds=count - cached)
 
 
 def exercise(app, agent, env, binary, seconds, segment):
@@ -32,8 +49,9 @@ def exercise(app, agent, env, binary, seconds, segment):
                       "--name", "^PulsePad$").splitlines()[0]
 
     def height(px):
-        wait_for(lambda: f"320x{px}" in output("xdotool", "getwindowgeometry", win),
-                 f"window did not reach {px}")
+        sizes = (530, 552) if px == 530 else (px,)
+        wait_for(lambda: any(f"320x{h}" in output("xdotool", "getwindowgeometry", win) for h in sizes),
+                 f"window did not reach {sizes}")
 
     def click(x, y, count=1):
         output("xdotool", "mousemove", "--window", win, x, y, "click", "--repeat", count,
@@ -44,7 +62,7 @@ def exercise(app, agent, env, binary, seconds, segment):
     deadline = started + seconds
     baseline = {}
     cycles = 0
-    worst = dict(rss=0, threads=0, fds=0)
+    worst = dict(rss=0, threads=0, fds=0, other_fds=0)
     while time.monotonic() < deadline:
         for mode, size in [("dashboard", 310), ("mini", 36), ("hidden", 0), ("memo", 391),
                            ("vps", 216), ("cpu", 530), ("memory", 548)]:
@@ -74,10 +92,14 @@ def exercise(app, agent, env, binary, seconds, segment):
             elapsed = time.monotonic() - start
             cpu = 100 * (last.pop("ticks") - first["ticks"]) / os.sysconf("SC_CLK_TCK") / elapsed
             full = elapsed >= segment - 0.05
-            if full and cycles >= 1:
-                initial = baseline.setdefault(mode, last)
-                for field in worst:
-                    worst[field] = max(worst[field], last[field] - initial[field])
+            if full:
+                if last["pid_files"] > (512 if mode in ("cpu", "memory") else 0):
+                    raise RuntimeError(f"unexpected procfs handle retention in {mode}")
+                if cycles >= 1:
+                    initial = baseline.setdefault(mode, last)
+                    for field in worst:
+                        delta = last[field] - initial[field]
+                        worst[field] = max(worst[field], delta)
             print(json.dumps(dict(mode=mode, cycle=cycles, elapsed=round(elapsed, 2),
                                   cpu=round(cpu, 3), **last)), flush=True)
             if last["peak"] >= 50_000_000 or (elapsed >= 60 and cpu >= 3):
@@ -98,7 +120,7 @@ def exercise(app, agent, env, binary, seconds, segment):
         cycles += 1
     print(json.dumps(dict(max_growth=worst, baseline_modes=len(baseline),
                           elapsed=round(time.monotonic() - started))), flush=True)
-    if worst["rss"] > 4 * 1024**2 or worst["threads"] > 3 or worst["fds"] > 6:
+    if worst["rss"] > 4 * 1024**2 or worst["threads"] > 3 or max(worst["fds"], worst["other_fds"]) > 6:
         raise RuntimeError("inspect same-mode growth in the sample log")
 
 

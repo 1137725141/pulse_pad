@@ -173,6 +173,8 @@ impl Menu {
 
 pub struct Desktop {
     pub available: Arc<AtomicBool>,
+    ui: slint::Weak<crate::App>,
+    generation: std::cell::Cell<i32>,
     clipboard: std::cell::RefCell<Option<super::clipboard_x11::Reader>>,
     tx: mpsc::SyncSender<Message>,
 }
@@ -180,6 +182,7 @@ impl Desktop {
     pub fn new(ui: slint::Weak<crate::App>) -> Self {
         let available = Arc::new(AtomicBool::new(false));
         let ready = available.clone();
+        let clipboard_ui = ui.clone();
         let (tx, rx) = mpsc::sync_channel::<Message>(8);
         // All bus discovery and notifications stay off the software event thread.
         let _ = std::thread::Builder::new()
@@ -196,11 +199,43 @@ impl Desktop {
                     .and_then(|b| {
                         b.serve_at("/StatusNotifierItem", Item(callback.clone(), cpu.clone()))
                     })
-                    .and_then(|b| b.serve_at("/Menu", Menu(callback)))
+                    .and_then(|b| b.serve_at("/Menu", Menu(callback.clone())))
                     .and_then(|b| b.build())
                 else {
                     return;
                 };
+                // Use the bus connection's own executor. No polling thread or
+                // periodic round trip is needed when the session stays active.
+                let connection = c.inner().clone();
+                let _watch = c.inner().executor().spawn(
+                    async move {
+                        use zbus::export::futures_core::Stream;
+                        let name = "org.gnome.ScreenSaver";
+                        let Ok(proxy) =
+                            zbus::Proxy::new(&connection, name, "/org/gnome/ScreenSaver", name)
+                                .await
+                        else {
+                            return;
+                        };
+                        let Ok(mut changes) = proxy.receive_signal("ActiveChanged").await else {
+                            return;
+                        };
+                        let report = |active| callback(if active { "lock" } else { "unlock" });
+                        if let Ok(active) = proxy.call::<_, _, bool>("GetActive", &()).await {
+                            report(active);
+                        }
+                        while let Some(message) = std::future::poll_fn(|cx| {
+                            std::pin::Pin::new(&mut changes).poll_next(cx)
+                        })
+                        .await
+                        {
+                            if let Ok(active) = message.body().deserialize::<bool>() {
+                                report(active);
+                            }
+                        }
+                    },
+                    "pulse-lock",
+                );
                 loop {
                     // GNOME's tray extension can appear after application startup.
                     // Re-register on this slow worker and detect host disappearance.
@@ -232,20 +267,33 @@ impl Desktop {
         Self {
             available,
             tx,
-            clipboard: std::cell::RefCell::new(super::clipboard_x11::Reader::new()),
+            ui: clipboard_ui,
+            generation: Default::default(),
+            clipboard: Default::default(),
         }
     }
     pub fn set_clipboard_paused(&self, paused: bool) {
         // Drop both the XFixes subscription and any outstanding selection
         // conversion. A new reader never fetches the pre-existing owner.
+        let generation = self.generation.get().wrapping_add(1);
+        self.generation.set(generation);
         *self.clipboard.borrow_mut() = if paused {
             None
         } else {
-            super::clipboard_x11::Reader::new()
+            super::clipboard_x11::Reader::new(self.ui.clone(), generation)
         };
     }
-    pub fn clipboard(&self) -> Option<String> {
-        self.clipboard.borrow_mut().as_mut()?.poll()
+    pub fn clipboard(&self, generation: i32) -> Option<String> {
+        if generation != self.generation.get() {
+            return None;
+        }
+        let (text, more) = self.clipboard.borrow_mut().as_mut()?.poll();
+        if more {
+            let _ = self
+                .ui
+                .upgrade_in_event_loop(move |w| w.invoke_clip_ready(generation));
+        }
+        text
     }
     pub fn reading(&self, cpu: Option<u8>) {
         let _ = self.tx.try_send(Message::Reading(cpu));

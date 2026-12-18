@@ -97,6 +97,26 @@ pub(crate) fn next(at: u64, now: u64, kind: u8) -> Option<u64> {
     }
     None
 }
+impl super::Task {
+    pub fn deadline(&self) -> Option<u64> {
+        self.remind_at.into_iter().chain(self.snooze_at).min()
+    }
+    pub fn snooze(&mut self, now: u64, minutes: u64) -> bool {
+        if self.done || !matches!(minutes, 10 | 60) {
+            return false;
+        }
+        let Some(wake) = now.checked_add(minutes * 60_000) else {
+            return false;
+        };
+        // Keep a separate one-shot alarm. If it overtakes a scheduled
+        // occurrence, advance that occurrence from its original wall time.
+        if let Some(at) = self.remind_at.filter(|&at| at <= wake) {
+            self.remind_at = next(at, wake, self.recurrence);
+        }
+        self.snooze_at = Some(wake);
+        true
+    }
+}
 impl Memo {
     pub fn set_reminder(
         &mut self,
@@ -119,6 +139,7 @@ impl Memo {
             }
             task.remind_at = Some(at);
         }
+        task.snooze_at = None;
         Ok(())
     }
 
@@ -126,8 +147,13 @@ impl Memo {
         let mut count = 0;
         let mut first = String::new();
         for task in &mut self.tasks {
-            if !task.done && task.remind_at.is_some_and(|at| at <= now) {
-                task.remind_at = task.remind_at.and_then(|at| next(at, now, task.recurrence));
+            if !task.done && task.deadline().is_some_and(|at| at <= now) {
+                if task.remind_at.is_some_and(|at| at <= now) {
+                    task.remind_at = task.remind_at.and_then(|at| next(at, now, task.recurrence));
+                }
+                if task.snooze_at.is_some_and(|at| at <= now) {
+                    task.snooze_at = None;
+                }
                 if count == 0 {
                     first = task
                         .text
@@ -150,6 +176,26 @@ impl Memo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snooze_survives_restart_without_drifting_recurrence() {
+        let friday = parse("2026-12-18", "12:00").unwrap();
+        let mut m = Memo::default();
+        m.add("check");
+        m.tasks[0].remind_at = Some(friday);
+        m.tasks[0].recurrence = 2;
+        assert!(m.tasks[0].snooze(friday - 60_000, 10));
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("memos.json");
+        m.save(&p).unwrap();
+        let mut m = Memo::load(&p).unwrap();
+        assert!(m.due(friday).is_none());
+        assert!(m.due(friday + 540_000).is_some());
+        assert!(m.due(friday + 540_000).is_none());
+        assert_eq!(m.tasks[0].deadline(), parse("2026-12-21", "12:00"));
+        assert!(m.tasks[0].snooze(friday + 540_000, 60));
+        m.set_reminder(0, "", "", friday).unwrap();
+        assert!(m.tasks[0].deadline().is_none());
+    }
     #[test]
     fn recurring_skips_missed_days_and_weekends() {
         let friday = parse("2026-12-18", "12:00").unwrap();

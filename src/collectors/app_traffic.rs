@@ -334,8 +334,13 @@ impl Applications {
 
 // Drive one bounded native snapshot from the existing sample clock. Never
 // block the UI on diagnostics, and never enqueue a backlog on a busy machine.
+enum Job {
+    Sample(SampleTime),
+    Save(std::path::PathBuf, Vec<u8>, mpsc::Sender<bool>),
+}
+
 pub(super) struct Worker {
-    send: Option<SyncSender<SampleTime>>,
+    send: Option<SyncSender<Job>>,
     receive: Receiver<(Instant, Option<Batch>)>,
     live: Option<Live>,
     expanded: Arc<AtomicBool>,
@@ -358,7 +363,14 @@ impl Worker {
                 let mut source = platform::Source::default();
                 let mut deltas = Differences::default();
                 let mut flows = Vec::new();
-                for time in jobs {
+                for job in jobs {
+                    let time = match job {
+                        Job::Save(path, bytes, answer) => {
+                            let _ = answer.send(crate::config::atomic_write(&path, &bytes).is_ok());
+                            continue;
+                        }
+                        Job::Sample(time) => time,
+                    };
                     flows.clear();
                     let sample = if source.sample(&mut flows, &active).is_some() {
                         Some(deltas.observe(time, &flows))
@@ -439,11 +451,27 @@ impl Worker {
         let tick = super::summary::now();
         if self.due(tick) {
             if let Some(send) = &self.send {
-                if send.try_send(SampleTime { now, day, month }).is_ok() {
+                if send
+                    .try_send(Job::Sample(SampleTime { now, day, month }))
+                    .is_ok()
+                {
                     self.last_request = Some(tick);
                 }
             }
         }
+    }
+
+    pub(super) fn checkpoint(
+        &self,
+        file: &std::path::Path,
+        bytes: Vec<u8>,
+    ) -> Option<Receiver<bool>> {
+        let (send, reply) = mpsc::channel();
+        self.send
+            .as_ref()?
+            .try_send(Job::Save(file.to_owned(), bytes, send))
+            .ok()?;
+        Some(reply)
     }
 
     pub(super) fn finish(&mut self) {

@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 const WINDOW: u64 = 24 * 3600;
@@ -23,6 +24,8 @@ const MAX_ENTRIES: usize = 256;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) enum Event {
     Offline,
+    Auth,
+    Service,
     Restored(u64),
     Cpu,
     CpuOk,
@@ -32,6 +35,10 @@ pub(super) enum Event {
         direct: Option<bool>,
         before: u64,
         after: u64,
+    },
+    Forecast {
+        projected: u64,
+        limit: u32,
     },
     Budget {
         tier: u8,
@@ -68,6 +75,9 @@ impl Event {
         Some(match self {
             Self::Cpu => "CPU 持续 1 分钟超过 90%".into(),
             Self::Disk => "磁盘使用超过 90%".into(),
+            Self::Forecast { projected, limit } => {
+                format!("本期流量预计 {}，可能超过 {limit} GB", amount(projected))
+            }
             Self::Budget { tier, used, limit } => {
                 format!("流量已达额度的 {tier}% · {} / {limit} GB", amount(used))
             }
@@ -77,6 +87,8 @@ impl Event {
 
     fn row(self, at: u64, today: Option<u32>) -> HostEvent {
         let (title, detail, level) = match self {
+            Self::Auth => ("鉴权失败", "线路可达，请更新主机令牌".into(), 1),
+            Self::Service => ("采集服务异常", "线路可达，请检查采集服务".into(), 1),
             Self::Offline => ("监控连接中断", "连续 3 次连接失败".into(), 2),
             Self::Restored(s) => ("监控连接已恢复", format!("中断 {}", duration(s)), 0),
             Self::Cpu => ("CPU 高负载", "连续 1 分钟超过 90%".into(), 1),
@@ -95,6 +107,11 @@ impl Event {
                 },
                 format!("内网建连  {before} → {after} ms"),
                 3,
+            ),
+            Self::Forecast { projected, limit } => (
+                "预计流量可能超额",
+                format!("本期约 {} / {limit} GB", amount(projected)),
+                1,
             ),
             Self::Budget { tier, used, limit } => (
                 if tier >= 95 {
@@ -124,11 +141,20 @@ impl Event {
 struct Record {
     #[serde(default)]
     quality: VecDeque<Hour>,
+    #[serde(default)]
+    comparison: VecDeque<Hour>,
+    #[serde(default)]
+    public_key: Option<String>,
     entries: VecDeque<(u64, Event)>,
     // Thresholds outlive the 24-hour visual history.
     budget: Option<(Quota, u32, u8)>,
+    #[serde(default)]
+    warned: Option<(Quota, u32)>,
 }
 type Records = BTreeMap<String, Record>;
+fn public_key(address: &str) -> String {
+    format!("{:x}", Sha256::digest(address.to_ascii_lowercase()))
+}
 
 pub(crate) struct Journal {
     records: Records,
@@ -142,6 +168,8 @@ pub(crate) struct Journal {
 #[derive(Default, Serialize, Deserialize)]
 struct Hour {
     hour: u64,
+    #[serde(default)]
+    covered_ms: u64,
     requests: u32,
     successes: u32,
     timings: u32,
@@ -150,6 +178,49 @@ struct Hour {
     bins: BTreeMap<u16, u32>,
     outages: u32,
     longest: u64,
+}
+// Continuity belongs to the running client. A period with no observation
+// (sleep, hidden comparison, paused host, local link loss) is never uptime.
+#[derive(Default)]
+pub(super) struct Line {
+    prev: Option<(Instant, Duration)>,
+    failed: Option<(Instant, u8)>,
+}
+#[derive(Default)]
+pub(super) struct Observation {
+    pub ms: Option<u64>,
+    elapsed_ms: u64,
+    outage: bool,
+    longest: u64,
+}
+impl Line {
+    pub fn sample(&mut self, t: Instant, interval: Duration, ms: Option<u64>) -> Observation {
+        let elapsed = self.prev.replace((t, interval)).and_then(|(prev, prior)| {
+            let dt = t.saturating_duration_since(prev);
+            let step = prior.max(interval);
+            (dt <= step + step / 2 + Duration::from_secs(4)).then_some(dt)
+        });
+        if elapsed.is_none() {
+            self.failed = None;
+        }
+        let mut observation = Observation {
+            ms,
+            elapsed_ms: elapsed.unwrap_or_default().as_millis() as u64,
+            ..Default::default()
+        };
+        if ms.is_none() {
+            let (_, n) = self.failed.get_or_insert((t, 0));
+            *n = n.saturating_add(1);
+            observation.outage = *n == 3;
+        }
+        if let Some((start, 3..)) = self.failed {
+            observation.longest = t.saturating_duration_since(start).as_secs();
+        }
+        if ms.is_some() {
+            self.failed = None;
+        }
+        observation
+    }
 }
 impl Drop for Journal {
     fn drop(&mut self) {
@@ -161,12 +232,20 @@ impl Journal {
         &mut self,
         key: &str,
         now: u64,
-        success: bool,
-        ms: Option<u64>,
-        events: &[Event],
-        outage: u64,
+        public: Option<&str>,
+        sample: Observation,
     ) {
-        let bins = &mut self.records.entry(key.into()).or_default().quality;
+        let record = self.records.entry(key.into()).or_default();
+        let bins = if let Some(address) = public {
+            let hash = public_key(address);
+            if record.public_key.as_deref() != Some(&hash) {
+                record.public_key = Some(hash);
+                record.comparison.clear();
+            }
+            &mut record.comparison
+        } else {
+            &mut record.quality
+        };
         let hour = now / 3600;
         let rollover = bins.front().is_none_or(|h| h.hour != hour);
         if rollover {
@@ -176,10 +255,20 @@ impl Journal {
                 ..Default::default()
             });
         }
+        // Split coverage at clock-hour boundaries. Do not bridge a missing
+        // hour, a wall-clock adjustment, or data from an earlier launch.
+        let in_hour = (now % 3600) * 1000;
+        let spill = sample.elapsed_ms.saturating_sub(in_hour);
+        if spill > 0 {
+            if let Some(prior) = bins.get_mut(1).filter(|row| row.hour + 1 == hour) {
+                prior.covered_ms = (prior.covered_ms + spill).min(3_600_000);
+            }
+        }
         let current = &mut bins[0];
+        current.covered_ms = (current.covered_ms + sample.elapsed_ms.min(in_hour)).min(3_600_000);
         current.requests += 1;
-        current.successes += u32::from(success);
-        if let Some(ms) = ms.filter(|_| success) {
+        if let Some(ms) = sample.ms {
+            current.successes += 1;
             current.timings += 1;
             current.sum += ms;
             *current
@@ -187,28 +276,23 @@ impl Journal {
                 .entry(ms.div_ceil(5).min(1600) as u16)
                 .or_default() += 1;
         }
-        for event in events {
-            match event {
-                Event::Offline => current.outages += 1,
-                Event::Restored(seconds) => current.longest = current.longest.max(*seconds),
-                _ => {}
-            }
-        }
-        current.longest = current.longest.max(outage);
+        current.outages += u32::from(sample.outage);
+        current.longest = current.longest.max(sample.longest);
         self.quality_dirty = true;
         if rollover || current.requests % 60 == 0 {
             self.save();
         }
     }
-    pub(super) fn quality(&self, key: &str, now: u64) -> String {
+    pub(super) fn quality(&self, key: &str, now: u64, public: bool) -> String {
         let mut totals = Hour::default();
         for h in self
             .records
             .get(key)
             .into_iter()
-            .flat_map(|r| &r.quality)
+            .flat_map(|r| if public { &r.comparison } else { &r.quality })
             .filter(|h| h.hour <= now / 3600 && now / 3600 - h.hour < 24)
         {
+            totals.covered_ms += h.covered_ms;
             totals.requests += h.requests;
             totals.successes += h.successes;
             totals.sum += h.sum;
@@ -224,11 +308,11 @@ impl Journal {
         }
         let rate = 100. * totals.successes as f64 / totals.requests as f64;
         let mut rank = (totals.timings * 95).div_ceil(100);
-        let mut latency = "暂无延迟".to_string();
+        let mut latency = "均值 —\nP95 —".to_string();
         for (bin, count) in totals.bins {
             if rank > 0 && rank <= count {
                 latency = format!(
-                    "平均 {} ms    P95 ≤ {} ms",
+                    "均值 {} ms\nP95 ≤ {} ms",
                     totals.sum / totals.timings as u64,
                     bin * 5
                 );
@@ -236,11 +320,23 @@ impl Journal {
             }
             rank = rank.saturating_sub(count);
         }
+        let seconds = totals.covered_ms / 1000;
+        let span = if seconds < 60 {
+            format!("{seconds}s")
+        } else {
+            format!("{}h{:02}m", seconds / 3600, seconds / 60 % 60)
+        };
+        let longest = totals.longest.min(WINDOW);
+        let longest = if longest < 60 {
+            format!("{longest}s")
+        } else if longest < 3600 {
+            format!("{}m{}s", longest / 60, longest % 60)
+        } else {
+            format!("{}h{:02}m", longest / 3600, longest / 60 % 60)
+        };
         format!(
-            "成功 {rate:.1}%    {latency}
-中断 {} 次    最长 {}",
-            totals.outages,
-            duration(totals.longest.min(WINDOW))
+            "成功 {rate:.1}%  ·  {} 次\n{latency}\n中断 {} 次  最长 {longest}\n覆盖 {span}",
+            totals.requests, totals.outages
         )
     }
 
@@ -273,13 +369,30 @@ impl Journal {
         let keep: BTreeMap<_, _> = hosts
             .iter()
             .take(LIMIT)
-            .map(|c| (Self::key(c), c.quota))
+            .map(|c| {
+                (
+                    Self::key(c),
+                    (
+                        c.quota,
+                        c.public_endpoint().ok().flatten().map(|a| public_key(&a)),
+                    ),
+                )
+            })
             .collect();
         self.records.retain(|key, record| {
-            let Some(quota) = keep.get(key) else {
+            let Some((quota, public)) = keep.get(key) else {
                 self.dirty = true;
                 return false;
             };
+            if &record.public_key != public {
+                record.comparison.clear();
+                record.public_key = public.clone();
+                self.dirty = true;
+            }
+            if record.warned.is_some_and(|(q, _)| Some(q) != *quota) {
+                record.warned = None;
+                self.dirty = true;
+            }
             if record.budget.is_some_and(|(q, _, _)| Some(q) != *quota) {
                 record.budget = None;
                 self.dirty = true;
@@ -342,6 +455,18 @@ impl Journal {
                 .budget
                 .filter(|(prior, start, _)| *prior == q && *start == u.start)
                 .map_or(0, |(_, _, tier)| tier);
+            if let Some(projected) = u
+                .projected
+                .filter(|&n| n > q.limit() && previous == 0 && u.tier == 0)
+            {
+                if record.warned != Some((q, u.start)) {
+                    record.warned = Some((q, u.start));
+                    events.push(Event::Forecast {
+                        projected,
+                        limit: q.gb(),
+                    });
+                }
+            }
             if u.tier > previous {
                 events.push(Event::Budget {
                     tier: u.tier,
@@ -440,15 +565,110 @@ mod tests {
         let key = Journal::key(&c);
         let mut j = Journal::open(d.path(), std::slice::from_ref(&c));
         for i in 1..=20 {
-            j.measure(&key, 100, true, Some(i * 5), &[], 0);
+            j.measure(
+                &key,
+                100,
+                None,
+                Observation {
+                    ms: Some(i * 5),
+                    ..Default::default()
+                },
+            );
         }
-        j.measure(&key, 101, false, None, &[Event::Offline], 90);
+        j.measure(
+            &key,
+            101,
+            None,
+            Observation {
+                outage: true,
+                longest: 90,
+                ..Default::default()
+            },
+        );
         drop(j);
         let j = Journal::open(d.path(), &[c]);
-        let q = j.quality(&key, 102);
+        let q = j.quality(&key, 102, false);
         assert!(q.contains("95.2%") && q.contains("95 ms") && q.contains("1 次"));
-        assert_eq!(j.quality(&key, 86400), "等待采样");
+        assert_eq!(j.quality(&key, 86400, false), "等待采样");
     }
+    #[test]
+    fn comparison_has_independent_observed_time_and_resets_on_target_change() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = config();
+        c.public_address = Some("localhost:42".into());
+        let key = Journal::key(&c);
+        let mut j = Journal::open(d.path(), std::slice::from_ref(&c));
+        let mut line = Line::default();
+        let t = Instant::now();
+        let step = Duration::from_secs(5);
+        for (offset, ms) in [
+            (0, Some(9)),
+            (5, None),
+            (10, None),
+            (15, None),
+            (20, Some(11)),
+            (200, Some(10)),
+        ] {
+            j.measure(
+                &key,
+                500 + offset,
+                Some("localhost:42"),
+                line.sample(t + Duration::from_secs(offset), step, ms),
+            );
+        }
+        j.measure(
+            &key,
+            700,
+            None,
+            Observation {
+                ms: Some(35),
+                ..Default::default()
+            },
+        );
+        let q = j.quality(&key, 700, true);
+        assert!(
+            q.contains("50.0%") && q.contains("覆盖 20s") && q.contains("1 次  最长 15s"),
+            "{q}"
+        );
+        drop(j);
+        let mut j = Journal::open(d.path(), std::slice::from_ref(&c));
+        assert_eq!(q, j.quality(&key, 700, true));
+        c.public_address = Some("localhost:43".into());
+        j.reconcile(&[c]);
+        assert_eq!(j.quality(&key, 701, true), "等待采样");
+        assert!(j.quality(&key, 701, false).contains("35 ms"));
+        let text = std::fs::read_to_string(d.path().join("vps-history.json")).unwrap();
+        assert!(!text.contains("localhost"));
+    }
+
+    #[test]
+    fn projection_is_deduplicated_across_restarts_and_does_not_mask_thresholds() {
+        let d = tempfile::tempdir().unwrap();
+        let c = config();
+        let key = Journal::key(&c);
+        let q = c.quota.unwrap();
+        let t = memo::now() / 1000;
+        for (i, (date, gb, expected)) in [
+            (20260405, 20, true),
+            (20260405, 20, false),
+            (20260406, 82, true),
+            (20260505, 30, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut j = Journal::open(d.path(), std::slice::from_ref(&c));
+            let mut u = reading(q, gb, date).unwrap().1;
+            u.projected = Some(q.limit() * 2);
+            let mut events = vec![];
+            j.observe(&key, t, &mut events, Some((q, u)));
+            assert_eq!(!events.is_empty(), expected);
+            if i == 2 {
+                assert!(matches!(events[0], Event::Budget { tier: 80, .. }));
+            }
+        }
+    }
+
     #[test]
     fn budget_alerts_are_once_per_tier_even_after_restart_and_journal_expiry() {
         let dir = tempfile::tempdir().unwrap();

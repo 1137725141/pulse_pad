@@ -1,10 +1,67 @@
 use super::{memo, model, App, NoteRow, Session};
 use slint::private_unstable_api::re_exports::WindowInner;
-use slint::{platform::Clipboard, ComponentHandle, TimerMode};
+use slint::{platform::Clipboard, ComponentHandle, Model, TimerMode};
 use std::rc::Rc;
 use std::time::Duration;
 
 impl Session {
+    pub(super) fn back_up(&self, ui: &App, force: bool) {
+        let mut history = self.memo_history.borrow_mut();
+        let result = if force {
+            history.before_removal(&self.dir, &self.memo.borrow())
+        } else {
+            history.checkpoint(&self.dir, false)
+        };
+        if result.is_err() {
+            self.feedback(ui, "历史副本保存失败");
+        }
+    }
+
+    pub(super) fn manage_history(&self, ui: &App, index: i32) {
+        if !ui.get_settings() || ui.get_masked() || self.locked.get() {
+            return;
+        }
+        if index == -2 {
+            if self.memo_history.borrow_mut().clear(&self.dir).is_ok() {
+                self.feedback(ui, "已清空历史副本");
+            } else {
+                self.feedback(ui, "清空失败，请重新检查");
+            }
+        } else if index >= 0 {
+            if self.memo.borrow().tasks.iter().any(|t| t.linked) {
+                self.feedback(ui, "请先停止关联专注");
+                return;
+            }
+            if !self.flush(ui) {
+                return;
+            }
+            let result = self.memo_history.borrow_mut().restore(
+                &self.dir,
+                index as usize,
+                &mut self.memo.borrow_mut(),
+            );
+            if result.is_ok() {
+                self.undo.borrow_mut().clear();
+                ui.set_can_undo(false);
+                ui.set_focus_task(-1);
+                self.render_tasks(ui);
+                self.show_note_list(ui);
+                self.feedback(ui, "已恢复待办和笔记");
+            } else {
+                self.feedback(ui, "恢复失败，请检查副本");
+            }
+        }
+        let choices = self
+            .memo_history
+            .borrow_mut()
+            .labels(&self.dir)
+            .unwrap_or_else(|_| {
+                self.feedback(ui, "无法读取历史副本");
+                Vec::new()
+            });
+        ui.set_history_entries(model(choices));
+    }
+
     pub(super) fn show_note_list(&self, ui: &App) {
         let memo = self.memo.borrow();
         let rows = memo
@@ -40,6 +97,7 @@ impl Session {
         self.copy_timer.stop();
         ui.set_copy_status("".into());
         ui.set_editing_note(false);
+        ui.set_note_preview(Default::default());
         self.note_index.set(None);
         ui.set_note_body("".into());
         ui.set_note_status("".into());
@@ -58,7 +116,7 @@ impl Session {
     }
 
     pub(super) fn open_note(&self, ui: &App, index: i32) {
-        if !ui.get_notes_tab() || ui.get_editing_note() {
+        if ui.get_masked() || !ui.get_notes_tab() || ui.get_editing_note() {
             return;
         }
         let memo = self.memo.borrow();
@@ -83,7 +141,7 @@ impl Session {
     }
 
     pub(super) fn edit_note(self: &Rc<Self>, ui: &App, text: &str) {
-        if !ui.get_editing_note() {
+        if ui.get_masked() || !ui.get_editing_note() || ui.get_note_preview().row_count() > 0 {
             return;
         }
         let mut memo = self.memo.borrow_mut();
@@ -118,16 +176,23 @@ impl Session {
     }
 
     pub(super) fn copy_note(&self, ui: &App, text: &str) {
+        if self.locked.get() || ui.get_masked() {
+            return;
+        }
         let platform = WindowInner::from_pub(ui.window()).context().platform();
         platform.set_clipboard_text(text, Clipboard::DefaultClipboard);
         // Winit's setter is best-effort. Verify the selection before
         // reporting success, including on a headless backend.
-        let copied = platform
-            .clipboard_text(Clipboard::DefaultClipboard)
-            .as_deref()
-            == Some(text);
+        let paused = ui.get_privacy_minutes() > 0;
+        let copied = !paused
+            && platform
+                .clipboard_text(Clipboard::DefaultClipboard)
+                .as_deref()
+                == Some(text);
         ui.set_copy_status(
-            if copied {
+            if paused {
+                "已请求复制"
+            } else if copied {
                 "已复制"
             } else {
                 "剪贴板不可用"
@@ -147,7 +212,26 @@ impl Session {
     }
 
     pub(super) fn note_action(self: &Rc<Self>, ui: &App, row: i32, action: &str) {
+        if ui.get_masked() {
+            return;
+        }
         let editor = ui.get_editing_note();
+        if action == "preview" && editor {
+            if ui.get_note_preview().row_count() > 0 {
+                ui.set_note_preview(Default::default());
+            } else {
+                let rendered = memo::preview::render(&ui.get_note_body());
+                if rendered.is_empty() {
+                    self.feedback(ui, "暂无预览内容");
+                    return;
+                }
+                ui.set_note_preview(model(rendered));
+            }
+            return;
+        }
+        if action == "delete" {
+            self.back_up(ui, true);
+        }
         let index = if editor {
             self.note_index.get()
         } else {

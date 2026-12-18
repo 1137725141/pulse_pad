@@ -271,7 +271,11 @@ impl Monitor {
     }
 
     pub fn render_mini(&self, ui: &App) {
-        if ui.get_mini_layout().network {
+        if ui.get_task_clock().task > 0 {
+            return;
+        }
+        let layout = ui.get_mini_layout();
+        if layout.network {
             let link = self
                 .latest
                 .network
@@ -288,18 +292,22 @@ impl Monitor {
                     .into(),
             );
         }
-        ui.set_mini_cpu(
-            self.latest
-                .cpu
-                .map(|p| format!("{p:.1}").into())
-                .unwrap_or_default(),
-        );
-        ui.set_mini_memory(
-            self.latest
-                .memory
-                .map(|m| format!("{:.1}", m.used as f64 / GIB).into())
-                .unwrap_or_default(),
-        );
+        if layout.cpu {
+            ui.set_mini_cpu(
+                self.latest
+                    .cpu
+                    .map(|p| format!("{p:.1}").into())
+                    .unwrap_or_default(),
+            );
+        }
+        if layout.memory {
+            ui.set_mini_memory(
+                self.latest
+                    .memory
+                    .map(|m| format!("{:.1}", m.used as f64 / GIB).into())
+                    .unwrap_or_default(),
+            );
+        }
     }
 
     pub fn render(&mut self, ui: &App, cfg: &Config) {

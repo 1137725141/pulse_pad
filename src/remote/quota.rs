@@ -33,6 +33,7 @@ pub(super) struct Usage {
     pub start: u32,
     pub used: u64,
     pub tier: u8,
+    pub projected: Option<u64>,
     pct: f64,
     days_left: u32,
     partial: bool,
@@ -119,7 +120,7 @@ impl Quota {
         }))
     }
 
-    fn limit(self) -> u64 {
+    pub(super) fn limit(self) -> u64 {
         u64::from(self.gb) * 1_000_000_000
     }
 
@@ -173,11 +174,30 @@ impl Quota {
             partial = n < count;
             sum
         };
-        let used = match self.direction {
+        let billed = |total: Bytes| match self.direction {
             Direction::Both => total.up.saturating_add(total.down),
             Direction::Upload => total.up,
             Direction::Download => total.down,
         };
+        let used = billed(total);
+        // Never extrapolate a partial custom bill, a missing day or today's
+        // incomplete upload. Use the last 3–7 consecutive completed days.
+        let past = (count - 1).min(7) as usize;
+        let projected = (|| {
+            if partial || past < 3 {
+                return None;
+            }
+            let today = billed(days.first()?.bytes?);
+            let mut sum = 0u128;
+            for day in days.get(1..=past)? {
+                sum += u128::from(billed(day.bytes?));
+            }
+            let mean = (sum / past as u128) as u64;
+            Some(
+                used.saturating_add(mean.saturating_sub(today))
+                    .saturating_add(mean.saturating_mul(u64::from(days_left - 1))),
+            )
+        })();
         let pct = used as f64 * 100. / self.limit() as f64;
         let tier = if pct >= 95. {
             95
@@ -190,6 +210,7 @@ impl Quota {
             start,
             used,
             tier,
+            projected,
             pct,
             days_left,
             partial,
@@ -221,6 +242,23 @@ impl Quota {
             .into();
             card.percent = format!("{}%", u.pct.floor() as u64).into();
             let remaining = self.limit().abs_diff(u.used);
+            if !u.partial && !u.legacy {
+                let per_day =
+                    traffic::amount(self.limit().saturating_sub(u.used) / u64::from(u.days_left));
+                card.forecast = match u.projected {
+                    Some(bytes) => {
+                        let over = bytes > self.limit();
+                        card.over = over;
+                        format!(
+                            "预计{} {}  ·  每日可用 {per_day}",
+                            if over { "超出" } else { "本期" },
+                            traffic::amount(if over { bytes - self.limit() } else { bytes })
+                        )
+                    }
+                    None => format!("每日可用 {per_day}  ·  需 3 个完整日预测"),
+                }
+                .into();
+            }
             let state = if u.used > self.limit() {
                 "已超"
             } else {
@@ -298,6 +336,27 @@ mod tests {
         ] {
             assert!(Quota::parse(gb, d, how).is_err());
         }
+    }
+
+    #[test]
+    fn projection_excludes_partial_today_and_missing_days_uses_server_direction() {
+        let q = Quota::parse("100", "2", 1).unwrap().unwrap();
+        let mut history = [
+            day(20260405, 2),
+            day(20260404, 3),
+            day(20260403, 4),
+            day(20260402, 5),
+        ];
+        let usage = |d: &[Daily]| q.usage(Some(Totals::default()), d, 0).unwrap();
+        let u = usage(&history);
+        assert_eq!(u.used, 14_000_000_000);
+        assert_eq!(u.projected, Some(120_000_000_000));
+        let card = q.card(Some(u), false);
+        assert!(card.over && card.forecast.contains("每日可用"));
+        history[1].bytes = None;
+        assert_eq!(usage(&history).projected, None);
+        assert!(q.card(Some(usage(&history)), false).forecast.is_empty());
+        assert_eq!(usage(&history[2..]).projected, None);
     }
 
     #[test]

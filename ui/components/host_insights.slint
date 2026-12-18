@@ -167,13 +167,15 @@ export component HostTraffic inherits Rectangle {
         }
         Rectangle { x: 11px; y: 47px; width: parent.width - 22px; height: 1px; background: Theme.divider; }
         if root.budget.gb > 0: Rectangle {
-            x: 12px; y: 51px; width: parent.width - 24px; height: 60px;
+            x: 12px; y: 51px; width: parent.width - 24px; height: root.budget.forecast == "" ? 60px : 82px;
             Label { x: 0px; y: 0px; width: 210px; height: 23px; text: root.budget.label; color: Theme.text; }
             Label { x: 211px; y: 0px; width: 65px; height: 23px; text: root.budget.percent; color: root.accent; horizontal-alignment: right; }
             Rectangle {
                 x: 0px; y: 27px; height: 4px; width: parent.width; border-radius: 2px; background: Theme.edge;
                 Rectangle { x: 0px; width: parent.width * root.budget.fraction; height: parent.height; border-radius: 2px; background: root.accent; }
             }
+            if root.budget.forecast != "": Label { x: 0px; y: 55px; width: parent.width; height: 22px;
+                text: root.budget.forecast; color: root.budget.over ? Theme.amber : Theme.label; font-size: 11px; }
             Label { x: 0px; y: 34px; width: parent.width; height: 22px; text: root.budget.note; font-size: 11px; }
         }
         Tool { x: 5px; y: root.height - 29px; width: 67px; label: "近 7 天"; triggered => { root.action("week"); } }

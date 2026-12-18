@@ -7,50 +7,122 @@ use std::{
 };
 impl Session {
     pub(super) fn start_desktop(self: &Rc<Self>, ui: &App) {
-        *self.desktop.borrow_mut() = Some(crate::desktop::Desktop::new(ui.as_weak()));
-        if ui.get_masked() {
-            if let Some(d) = self.desktop.borrow().as_ref() {
-                d.set_clipboard_paused(true);
-            }
-        }
-        let weak = Rc::downgrade(self);
-        let mut poll = 0u8;
-        let mut last_minute = 0;
         self.sync_privacy(ui, crate::memo::now());
-        self.check_due(ui, crate::memo::now());
-        self.desktop_clock
-            .start(TimerMode::Repeated, Duration::from_millis(500), move || {
-                let Some(s) = weak.upgrade() else { return };
-                let Some(ui) = s.ui.upgrade() else { return };
-                let toggle = s.instance.borrow().as_ref().is_some_and(|i| i.toggled());
-                if toggle {
-                    s.toggle_visible(&ui);
+        let d = crate::desktop::Desktop::new(ui.as_weak());
+        d.set_clipboard_paused(ui.get_masked() || ui.get_privacy_minutes() > 0);
+        *self.desktop.borrow_mut() = Some(d);
+        self.housekeeping(ui);
+        #[cfg(target_os = "macos")]
+        self.schedule_pasteboard(ui, false);
+    }
+
+    pub(super) fn read_clipboard(&self, ui: &App, generation: i32) {
+        let text = if !self.locked.get() && !ui.get_masked() && ui.get_privacy_minutes() == 0 {
+            self.desktop
+                .borrow()
+                .as_ref()
+                .and_then(|d| d.clipboard(generation))
+        } else {
+            None
+        };
+        if let Some(text) = text.as_ref() {
+            self.record_clipboard(ui, text);
+        }
+        #[cfg(target_os = "macos")]
+        self.schedule_pasteboard(ui, text.is_some());
+    }
+
+    // AppKit supplies a generation counter. Fast polls are confined to the
+    // clipboard view and short bursts following a copy.
+    #[cfg(target_os = "macos")]
+    fn schedule_pasteboard(&self, ui: &App, changed: bool) {
+        if changed {
+            self.pasteboard_fast
+                .set(Some(Instant::now() + Duration::from_secs(4)));
+        }
+        if ui.get_masked() || ui.get_privacy_minutes() != 0 || self.locked.get() {
+            self.pasteboard_timer.stop();
+            return;
+        }
+        let fast = self
+            .pasteboard_fast
+            .get()
+            .is_some_and(|until| Instant::now() < until)
+            || (ui.get_pad()
+                && !ui.get_mini()
+                && !ui.get_settings()
+                && ui.get_clipboard_tab()
+                && Self::visible(ui));
+        if !fast && self.clock.interval() == Duration::from_secs(1) {
+            // Fold idle checks into the sampler. No second timer on the
+            // default dashboard or in Mini.
+            self.pasteboard_timer.stop();
+            return;
+        }
+        let delay = if fast { 140 } else { 1000 };
+        let weak = ui.as_weak();
+        self.pasteboard_timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(delay),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_clip_ready(0);
                 }
-                poll = poll.wrapping_add(1);
-                if poll % 2 == 0 {
-                    let now = crate::memo::now();
-                    s.check_due(&ui, now);
-                    if s.clipboard
-                        .borrow_mut()
-                        .expire(now, s.cfg.borrow().clip_minutes)
-                    {
-                        s.publish_clipboard(&ui);
+            },
+        );
+    }
+
+    // The regular monitor clock handles suspend and wall-clock jumps. Only
+    // arm an extra wake if a deadline falls before the next regular sample.
+    pub(super) fn arm_deadline(&self, ui: &App, now: u64) {
+        if self.desktop.borrow().is_none() {
+            return;
+        }
+        let cfg = self.cfg.borrow();
+        let expiration = matches!(cfg.clip_minutes, 10 | 60)
+            .then(|| {
+                self.clipboard
+                    .borrow()
+                    .0
+                    .iter()
+                    .map(|(_, t)| t.saturating_add(cfg.clip_minutes * 60_000))
+                    .min()
+            })
+            .flatten();
+        let wake = [self.next_due.get(), expiration, cfg.clipboard_pause_until]
+            .into_iter()
+            .flatten()
+            .min();
+        let delay = wake.map(|at| Duration::from_millis(at.saturating_sub(now)));
+        if let Some(delay) = delay.filter(|d| *d < self.clock.interval()) {
+            let weak = ui.as_weak();
+            self.deadline_timer
+                .start(TimerMode::SingleShot, delay, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.invoke_maintenance();
                     }
-                    if last_minute != now / 60_000 {
-                        last_minute = now / 60_000;
-                        if ui.get_task_clock().today > 0 {
-                            s.publish_task_clock(&ui, &s.memo.borrow());
-                        }
-                    }
-                    s.sync_privacy(&ui, now);
-                    if !ui.get_masked() && ui.get_privacy_minutes() == 0 {
-                        let text = s.desktop.borrow().as_ref().and_then(|d| d.clipboard());
-                        if let Some(text) = text {
-                            s.record_clipboard(&ui, &text);
-                        }
-                    }
-                }
-            });
+                });
+        } else {
+            self.deadline_timer.stop();
+        }
+    }
+    pub(super) fn housekeeping(&self, ui: &App) {
+        let now = crate::memo::now();
+        self.check_due(ui, now);
+        let minutes = self.cfg.borrow().clip_minutes;
+        if self.clipboard.borrow_mut().expire(now, minutes) {
+            self.publish_clipboard(ui);
+        }
+        let day = crate::collectors::traffic::date(now / 1000);
+        if self.last_day.replace(day) != day {
+            self.publish_task_clock(ui, &self.memo.borrow());
+        }
+        self.sync_privacy(ui, now);
+        self.arm_deadline(ui, now);
+        #[cfg(target_os = "macos")]
+        if !self.pasteboard_timer.running() {
+            self.read_clipboard(ui, 0);
+        }
     }
     fn visible(ui: &App) -> bool {
         ui.window().is_visible()
@@ -59,7 +131,14 @@ impl Session {
                 .with_winit_window(|w| w.is_visible().unwrap_or(true))
                 .unwrap_or(true)
     }
-    fn toggle_visible(&self, ui: &App) {
+    fn toggle_visible(self: &Rc<Self>, ui: &App) {
+        if ui.get_passthrough() {
+            self.set_passthrough(ui, false);
+            if Self::visible(ui) {
+                ui.window().with_winit_window(|w| w.focus_window());
+                return;
+            }
+        }
         if self.position.is_tucked() && Self::visible(ui) {
             self.edge_enter();
             ui.window().with_winit_window(|w| w.focus_window());
@@ -110,13 +189,33 @@ impl Session {
                         [z.width, z.height],
                         [size.width, size.height],
                     );
-                    w.set_outer_position(crate::winit::dpi::PhysicalPosition::new(pos[0], pos[1]));
+                    self.restore_anchor(saved, pos, [p.x, p.y], [z.width, z.height]);
+                    self.move_transient(w, pos);
                 }
             });
         }
     }
     pub(super) fn desktop_action(self: &Rc<Self>, ui: &App, action: &str) {
         match action {
+            "instance" => {
+                if self.instance.borrow().as_ref().is_some_and(|i| i.toggled()) {
+                    self.toggle_visible(ui);
+                }
+            }
+            "lock" | "unlock" => {
+                let locked = action == "lock";
+                if self.locked.replace(locked) != locked {
+                    if let Some(d) = self.desktop.borrow().as_ref() {
+                        d.set_clipboard_paused(
+                            locked || ui.get_masked() || ui.get_privacy_minutes() != 0,
+                        );
+                    }
+                    #[cfg(target_os = "macos")]
+                    self.schedule_pasteboard(ui, false);
+                    self.refresh(ui, Refresh::View);
+                }
+            }
+            "passthrough" => self.set_passthrough(ui, !ui.get_passthrough()),
             "toggle" => self.toggle_visible(ui),
             "mini" => {
                 self.clear_trend(ui);
@@ -229,19 +328,20 @@ impl Session {
         }
     }
     pub(super) fn remind(&self, ui: &App, text: &str, always_notify: bool) {
-        if always_notify || ui.get_mini() || !Self::visible(ui) {
+        let visible = Self::visible(ui)
+            && !self.position.is_tucked()
+            && !self.locked.get()
+            && !self.occluded.get();
+        if always_notify || ui.get_mini() || !visible {
             if let Some(d) = self.desktop.borrow().as_ref() {
-                d.notify(if ui.get_masked() {
+                d.notify(if ui.get_masked() || self.locked.get() {
                     "有新的提醒，内容已遮罩"
                 } else {
                     text
                 });
             }
         }
-        if self.position.is_tucked() && Self::visible(ui) {
-            self.edge_enter();
-            ui.window().with_winit_window(|w| w.focus_window());
-        } else if Self::visible(ui) {
+        if visible {
             ui.set_alert_pulse(true);
             let weak = ui.as_weak();
             self.alert_timer

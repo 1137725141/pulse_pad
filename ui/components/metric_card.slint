@@ -4,9 +4,12 @@ import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 export component MetricCard inherits Rectangle {
     in property <bool> masked;
-    changed masked => { root.searching = false; }
+    changed masked => { root.searching = false; root.hint = -1; }
     in property <[HealthRow]> health;
     in property <string> memory-line;
+    in property <string> battery;
+    in property <string> battery-health;
+    callback copy-reading(string);
     in property <string> disk-change;
     in property <[string]> snapshots;
     in property <string> peak-label;
@@ -18,7 +21,8 @@ export component MetricCard inherits Rectangle {
     in property <string> process-query;
     callback filter-process(string);
     in property <bool> remote;
-    property <length> summary-height: root.slot.key == "memory" ? 18px : root.disk && !root.remote ? 20px :
+    property <bool> has-battery: root.slot.key == "cpu" && !root.remote && root.battery != "";
+    property <length> summary-height: root.has-battery ? 22px : root.slot.key == "memory" ? 18px : root.disk && !root.remote ? 20px :
         root.show-periods ? Theme.traffic-height : 0px;
     property <bool> can-end: root.ranked && !root.grouped && !root.remote && !root.masked;
     in property <CardSlot> slot;
@@ -128,7 +132,8 @@ export component MetricCard inherits Rectangle {
         clicked => { root.activate(); }
     }
     private property <bool> searching;
-    changed expanded => { root.searching = false; }
+    private property <int> hint: -1;
+    changed expanded => { root.searching = false; root.hint = -1; }
     if root.expanded: Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: max(0px, root.drawer-height - 1px);
         clip: root.ranked && root.drawer-height < 30px + root.summary-height + max(1, root.detail-labels.length) * root.row-pitch;
@@ -196,6 +201,20 @@ export component MetricCard inherits Rectangle {
                 source: @image-url("../assets/refresh.png"); colorize: Theme.label;
             }
         }
+        if root.has-battery: Rectangle {
+            x: 0px; y: 22px; width: parent.width; height: 20px; border-radius: 6px;
+            background: Theme.storage.with-alpha(hit-battery.has-hover ? 0.14 : 0.07);
+            property <bool> details;
+            Text { x: 5px; width: parent.width - 22px; height: parent.height;
+                text: parent.details ? root.battery-health : "电池  " + root.battery;
+                font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.storage;
+                vertical-alignment: center; overflow: elide; }
+            if root.battery-health != "": Image { x: parent.width - 14px; y: 6px; width: 8px; height: 8px;
+                source: parent.details ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
+                colorize: Theme.storage; }
+            hit-battery := TouchArea { enabled: root.battery-health != ""; mouse-cursor: pointer;
+                clicked => { parent.details = !parent.details; } accessible-role: button; accessible-label: "切换电池详情"; }
+        }
         if root.slot.key == "memory": Text {
             x: 3px; y: 22px; height: 17px; width: parent.width - 6px; text: root.memory-line; overflow: elide;
             font-size: 11px; color: Theme.label; font-family: Theme.captions; vertical-alignment: center;
@@ -223,7 +242,17 @@ export component MetricCard inherits Rectangle {
             for label[i] in root.detail-labels: Rectangle {
                 x: 0px; y: i * root.row-pitch; width: parent.width; height: root.row-pitch;
                 border-radius: 4px; background: row-hit.has-hover ? #ffffff0d : transparent;
-                row-hit := TouchArea { }
+                row-hit := TouchArea {
+                    width: parent.width - (root.can-end ? 38px : 0px);
+                    enabled: !root.masked;
+                    changed has-hover => {
+                        if self.has-hover { root.hint = i; }
+                        else if root.hint == i {root.hint = -1;}
+                    }
+                    double-clicked => {
+                        root.copy-reading(root.is-network || self.mouse-x > self.width - 80px ? root.detail-values[i] : label);
+                    }
+                }
             }
             for label[i] in root.detail-labels: Text {
                 x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 115px : 80px)) : parent.width - (root.is-network ? 185px : 76px);
@@ -243,14 +272,25 @@ export component MetricCard inherits Rectangle {
                 horizontal-alignment: right; vertical-alignment: center; color: root.data.accent; font-size: root.ranked ? 12px : 11px; font-family: Theme.numbers;
             }
         }
+        if root.hint >= 0 && root.hint < root.detail-labels.length && !root.masked && !root.show-ranks && root.detail-status == "" &&
+            (root.detail-labels[root.hint].character-count > (root.can-end ? 16 : 22) ||
+            (root.is-network && root.detail-values[root.hint].character-count > 23)): Rectangle {
+            x: 0px; y: max(1px, 23px + root.summary-height + root.hint * root.row-pitch - self.height);
+            height: min(49px, name.preferred-height + 8px); width: parent.width;
+            background: #293446; border-radius: 5px; border-width: 1px; border-color: Theme.edge;
+            name := Text { x: 6px; y: 3px; height: parent.height - 6px; width: parent.width - 12px;
+                text: root.is-network ? root.detail-values[root.hint] : root.detail-labels[root.hint];
+                font-size: 11px; color: Theme.text; wrap: char-wrap; overflow: elide;
+                font-family: Theme.label-font(self.text); vertical-alignment: center; }
+        }
         if root.slot.key == "cpu" && !root.remote && !root.masked && root.snapshots.length > 0: Rectangle {
             property <int> selected: -1;
             x: 0px; y: parent.height - self.height; width: parent.width;
             height: self.selected < 0 ? 24px : parent.height; background: #202734; border-radius: 8px;
             TouchArea {}
-            Action { height: 23px; width: parent.width; label: parent.selected < 0 ? "高负载快照 · " + root.snapshots.length : "返回实时排行";
+            Action { height: 23px; width: parent.width; label: parent.selected < 0 ? "异常回看 · " + root.snapshots.length : "返回实时排行";
                 family: Theme.label-font(self.label); ink: Theme.cpu; triggered => {parent.selected = parent.selected < 0 ? 0 : -1;} }
-            if self.selected >= 0: Text { x: 12px; y: 32px; height: 86px; width: parent.width - 24px; text: root.snapshots[parent.selected];
+            if self.selected >= 0: Text { x: 12px; y: 26px; height: 94px; width: parent.width - 24px; text: root.snapshots[parent.selected];
                 color: Theme.text; font-family: Theme.label-font(self.text); font-size: 12px; overflow: elide; }
             for item[i] in root.snapshots: Action { visible: parent.selected >= 0; x: 6px + 52px * i; y: 121px; width: 48px; height: 25px;
                 selected: parent.selected == i; label: "#" + (i + 1); triggered => { parent.selected = i; } }

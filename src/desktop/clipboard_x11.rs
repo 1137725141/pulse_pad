@@ -9,16 +9,15 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 pub struct Reader {
+    watch: Option<super::readable::Readable>,
     c: RustConnection,
     window: u32,
     selection: u32,
     target: u32,
     property: u32,
-    changed: bool,
-    pending: Option<std::time::Instant>,
 }
 impl Reader {
-    pub fn new() -> Option<Self> {
+    pub fn new(ui: slint::Weak<crate::App>, generation: i32) -> Option<Self> {
         let (c, screen) = x11rb::connect(None).ok()?;
         let root = c.setup().roots.get(screen)?.root;
         let window = c.generate_id().ok()?;
@@ -58,28 +57,37 @@ impl Reader {
         )
         .ok()?;
         c.flush().ok()?;
+        // The descriptor only signals readability. All X11 interaction,
+        // including cancellation, happens on the UI thread.
+        let watch = super::readable::Readable::listen(c.stream(), move || {
+            ui.upgrade_in_event_loop(move |w| w.invoke_clip_ready(generation))
+                .is_ok()
+        })
+        .ok()?;
         Some(Self {
+            watch: Some(watch),
             c,
             window,
             selection,
             target,
             property,
-            // Only new owners after subscription may be read, never an item
-            // copied while PulsePad was paused or not running.
-            changed: false,
-            pending: None,
         })
     }
-    pub fn poll(&mut self) -> Option<String> {
+    pub fn poll(&mut self) -> (Option<String>, bool) {
         let mut result = None;
+        let mut changed = false;
+        let mut drained = false;
         for _ in 0..32 {
             let Some(event) = self.c.poll_for_event().ok().flatten() else {
+                drained = true;
                 break;
             };
             match event {
-                Event::XfixesSelectionNotify(_) => self.changed = true,
+                Event::XfixesSelectionNotify(e) => {
+                    // Never request a pre-existing owner on subscription.
+                    changed = e.owner != 0;
+                }
                 Event::SelectionNotify(e) => {
-                    self.pending = None;
                     if e.property != self.property {
                         continue;
                     }
@@ -102,12 +110,7 @@ impl Reader {
                 _ => {}
             }
         }
-        if self.pending.is_some_and(|t| t.elapsed().as_secs() >= 2) {
-            self.pending = None;
-        }
-        if self.changed && self.pending.is_none() {
-            self.changed = false;
-            self.pending = Some(std::time::Instant::now());
+        if changed {
             let _ = self.c.convert_selection(
                 self.window,
                 self.selection,
@@ -117,11 +120,17 @@ impl Reader {
             );
             let _ = self.c.flush();
         }
-        result
+        if let Some(watch) = &self.watch {
+            if drained {
+                watch.rearm();
+            }
+        }
+        (result, !drained)
     }
 }
 impl Drop for Reader {
     fn drop(&mut self) {
+        self.watch.take();
         let _ = self.c.destroy_window(self.window);
         let _ = self.c.flush();
     }

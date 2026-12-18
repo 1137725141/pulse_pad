@@ -45,11 +45,11 @@ export struct LinkChart {
 }
 export struct HostEvent { stamp: string, title: string, detail: string, level: int }
 export struct Budget {
-    gb: int, reset: int, direction: int, label: string, percent: string, note: string, fraction: float, level: int,
+    gb: int, reset: int, direction: int, label: string, percent: string, note: string, forecast: string, over: bool, fraction: float, level: int,
 }
 export enum AgentTraffic { waiting, unavailable, missing, no-adapter, totals, daily }
 export enum TrafficView { totals, week, budget, upgrade }
-export struct ServerRow { delay: int, recovery: bool, quiet: bool,
+export struct ServerRow { delay: int, recovery: bool, quiet: bool, resources: bool, traffic-alerts: bool,
     name: string, url: string, level: int, age: string, metrics: bool, route: string,
     ping: LinkReading, public-address: string, public-ping: LinkReading,
     paused: bool, uptime: string, today: string, month: string, saved: bool,
@@ -84,9 +84,11 @@ export struct AppTraffic {
     speeds: [SpeedRow], week: WeekUsage,
 }
 export struct InterfaceRow { name: string, label: string, shown: bool }
+export struct PreviewLine { style: int, body: string }
+export struct FocusDay { date: int, rounds: int, minutes: int, fraction: float }
 export struct NoteRow { index-key: int, title: string, preview: string, stamp: string, pinned: bool }
 export struct TaskRow { index-key: int, title: string, done: bool, starred: bool, due: string, minutes: int }
-export struct TaskClock { task: int, title: string, work: int, rest: bool, finished: bool, rounds: int, today: int }
+export struct TaskClock { task: int, title: string, work: int, rest: bool, finished: bool, rounds: int, today: int, week-rounds: int, week-minutes: int }
 export struct ReminderDraft { recurrence: int, date: string, time: string }
 export enum HitType { task, note, clip }
 export struct SearchHit { kind: HitType, key: int, preview: string }

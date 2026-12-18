@@ -11,7 +11,7 @@ impl Session {
         });
         if !ui.get_masked() && (minutes > 0) != (ui.get_privacy_minutes() > 0) {
             if let Some(d) = self.desktop.borrow().as_ref() {
-                d.set_clipboard_paused(minutes > 0);
+                d.set_clipboard_paused(self.locked.get() || minutes > 0);
             }
         }
         if ui.get_privacy_minutes() != minutes {
@@ -25,6 +25,9 @@ impl Session {
 
     pub(super) fn record_clipboard(&self, ui: &App, text: &str) {
         if ui.get_masked()
+            || self.locked.get()
+            || text.len() > 8192
+            || (self.cfg.borrow().filter_sensitive && crate::desktop_state::sensitive(text))
             || ui.get_privacy_minutes() > 0
             || ui.get_vps_setup()
             || text.trim() == crate::remote::SETUP.trim()
@@ -55,6 +58,7 @@ impl Session {
 
     pub(super) fn publish_clipboard(&self, ui: &App) {
         let memo = self.memo.borrow();
+        ui.set_clip_cursor(-1);
         ui.set_saved_count(memo.saved_clips.len() as i32);
         let ephemeral = self.clipboard.borrow();
         ui.set_clips(model(
@@ -71,6 +75,9 @@ impl Session {
                 })
                 .collect(),
         ));
+        drop(ephemeral);
+        drop(memo);
+        self.arm_deadline(ui, memo::now());
         if ui.get_search_open() {
             self.search(ui, &ui.get_search_query());
         }
@@ -107,12 +114,16 @@ impl Session {
             self.cfg.borrow_mut().clipboard_pause_until =
                 (ui.get_privacy_minutes() == 0).then_some(t + 600_000);
             self.sync_privacy(ui, t);
+            self.arm_deadline(ui, t);
             self.save_config(ui);
             return;
         }
         if action == "clear" {
             self.clipboard.borrow_mut().0.clear();
             self.publish_clipboard(ui);
+            return;
+        }
+        if ui.get_masked() || self.locked.get() {
             return;
         }
         let index = index as usize;
@@ -125,7 +136,11 @@ impl Session {
                 let saved = memo.saved_clips.len();
                 if index < saved {
                     memo.saved_clips.remove(index);
-                    recent.record(&text);
+                    if !self.cfg.borrow().filter_sensitive
+                        || !crate::desktop_state::sensitive(&text)
+                    {
+                        recent.record(&text);
+                    }
                 } else if saved < 25 {
                     recent.0.remove(index - saved);
                     memo.saved_clips.insert(0, text);
@@ -204,7 +219,7 @@ impl Session {
                 .borrow()
                 .tasks
                 .get(index as usize)
-                .and_then(|t| t.remind_at)
+                .and_then(|t| t.remind_at.or(t.snooze_at))
                 .unwrap_or_else(|| (now + 1_800_000).div_ceil(300_000) * 300_000),
         };
         let mut draft = memo::reminder::draft(at, day == 1);

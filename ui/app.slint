@@ -5,7 +5,7 @@ import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage } from "theme.sl
 export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
 import { Budget, HostEvent, TaskClock, Action, AgentTraffic, TrafficView } from "theme.slint";
 export { Budget, HostEvent, TaskClock, AgentTraffic, TrafficView }
-import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow } from "theme.slint";
+import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
@@ -15,7 +15,7 @@ import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow }
+export { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
 
 export component App inherits Window {
     // The software backend embeds glyphs encountered in Slint literals.
@@ -29,7 +29,7 @@ export component App inherits Window {
     property <bool> vps-overview: root.vps && !root.mini && !root.settings && root.active-host == 0;
     in property <LinkChart> link-chart;
     in property <int> trend-host;
-    in property <string> quality; in property <bool> trend-public;
+    in property <string> quality; in property <string> public-quality; in property <bool> trend-public;
     in-out property <int> host-menu;
     in-out property <bool> show-traffic;
     in property <TrafficView> traffic-mode;
@@ -47,6 +47,8 @@ export component App inherits Window {
     in-out property <int> policy-delay: -1;
     in-out property <bool> policy-recovery;
     in-out property <bool> policy-quiet;
+    in-out property <bool> policy-resources: true;
+    in-out property <bool> policy-traffic: true;
     callback configure-host(int,string,string,bool,string,string,bool) -> string;
     callback copy-setup();
     in property <int> active-host;
@@ -55,6 +57,12 @@ export component App inherits Window {
     in property <string> memory-line;
     in property <string> focus-label;
     in property <TaskClock> task-clock;
+    in property <[FocusDay]> focus-week;
+    in property <[PreviewLine]> note-preview;
+    in property <[string]> history-entries;
+    callback memo-history(int);
+    callback move-task(int,int);
+    in-out property <int> clip-cursor: -1;
     in property <bool> masked;
     callback toggle-mask();
     changed masked => { if root.masked { keys.focus(); } }
@@ -66,12 +74,18 @@ export component App inherits Window {
     pure callback focus-ring(float, float) -> image;
     callback focus-action(string);
     in property <bool> mini;
+    in property <bool> passthrough;
+    in property <bool> mini-pressed;
+    in property <float> press-x;
     in property <string> mini-cpu;
     in property <string> mini-memory;
     in property <string> mini-up;
     in property <string> mini-down;
     in property <MiniLayout> mini-layout;
     callback change-mini(string);
+    in property <string> battery;
+    in property <string> battery-health;
+    callback copy-reading(string);
     in property <string> disk-change;
     in property <[string]> snapshots;
     in property <string> peak-label;
@@ -162,6 +176,7 @@ export component App inherits Window {
     callback refresh(); callback interface-toggle(string);
     callback add(string); callback task-action(int, string); callback clear-done();
     callback changed-text(string); callback rename-task(int, string);
+    callback clip-ready(int); callback maintenance();
     callback worker-ready(); callback update-ready();
     callback resize-frame(float);
 
@@ -169,7 +184,9 @@ export component App inherits Window {
     // stops as soon as a drawer closes, independently of the short transition.
     property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
     in property <bool> animate-drawer: true;
-    property <length> cpu-target: root.drawer-key == "cpu" ? (!root.vps && !root.masked && root.snapshots.length > 0 ? max(156px, root.ranked-height + 24px) : root.ranked-height) : 0px;
+    property <length> battery-height: !root.vps && root.battery != "" ? 22px : 0px;
+    property <length> cpu-target: root.drawer-key == "cpu" ? root.battery-height +
+        (!root.vps && !root.masked && root.snapshots.length > 0 ? max(156px, root.ranked-height + 24px) : root.ranked-height) : 0px;
     property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height + 18px : 0px;
     property <length> animated-cpu: root.cpu-target;
     property <length> animated-memory: root.memory-target;
@@ -179,7 +196,7 @@ export component App inherits Window {
     property <length> host-height: root.vps && root.active-host > 0 ? 60px +
         (root.show-traffic ? root.traffic-mode == TrafficView.week ? 222px :
             root.traffic-mode == TrafficView.upgrade || root.traffic-mode == TrafficView.budget ? 202px :
-            root.hosts[root.active-host - 1].budget.gb > 0 ? 150px : 86px
+            root.hosts[root.active-host - 1].budget.forecast != "" ? 172px : root.hosts[root.active-host - 1].budget.gb > 0 ? 150px : 86px
             : root.trend-host > 0 || root.event-host > 0 ? 146px : 0px) : 0px;
     property <length> network-height: max(Theme.drawer-height, 32px
         + (root.vps || root.app-traffic.today-up == "" ? 0px : Theme.traffic-height)
@@ -208,6 +225,16 @@ export component App inherits Window {
     keys := FocusScope {
         width: parent.width; height: parent.height;
         key-pressed(e) => {
+            if root.pad && root.clipboard-tab && !root.masked && !root.mini && !root.settings && !root.search-open && root.clips.length > 0 {
+                if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                    root.clip-cursor = clamp(root.clip-cursor + (e.text == Key.DownArrow ? 1 : -1), 0, root.clips.length - 1);
+                    return accept;
+                }
+                if e.text == Key.Return && root.clip-cursor >= 0 {
+                    root.clipboard-action(root.clip-cursor,"copy"); return accept;
+                }
+                if e.text == Key.Escape { root.clip-cursor = -1; return accept; }
+            }
             if e.modifiers.control && e.modifiers.shift && (e.text == "p" || e.text == "P") { root.toggle-mask(); return accept; }
             if e.modifiers.control && (e.text == "f" || e.text == "F") { root.open-search(); return accept; }
             if e.modifiers.control && e.text == "1" { root.page(false); return accept; }
@@ -245,15 +272,24 @@ export component App inherits Window {
             ring: root.focus-ring(root.focus-remaining, 1px / 1phx);
             action(a) => { root.focus-action(a); }
         }
+        if root.mini && root.mini-pressed && root.task-clock.task == 0: Rectangle {
+            x: clamp(root.press-x * 1px - 38px, 5px, root.mini-layout.timer ? 132px : 239px);
+            y: 4px; width: 76px; height: 28px; border-radius: 12px;
+            background: Theme.cpu.with-alpha(0.13);
+        }
+        if root.passthrough && root.feedback == "" && !root.mini: Text {
+            x: 156px; y: 8px; width: 70px; height: 22px; font-size: 11px;
+            font-family: Theme.label-font(self.text); text: "穿透中"; color: Theme.cpu; vertical-alignment: center;
+        }
         if root.feedback != "" && !root.mini && !root.config-error && root.status != "保存失败": Text {x: 156px; y: 8px; width: 70px; height: 22px; text: root.feedback;
-            overflow: elide; color: Theme.amber; font-family: Theme.captions; font-size: 11px; vertical-alignment: center;}
+            overflow: elide; color: Theme.amber; font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;}
         toolbar := TopBar { visible: !root.mini; vps: root.vps; open-vps => { root.open-vps(); }
             x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
             page(p) => { root.page(p); } pin => { root.pin(); }
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
         }
-        if root.masked && !root.mini && root.feedback == "" && !root.config-error && root.status != "保存失败": Text {
+        if root.masked && !root.passthrough && !root.mini && root.feedback == "" && !root.config-error && root.status != "保存失败": Text {
             x: 156px; y: 8px; width: 70px; height: 22px; text: "已遮罩"; color: Theme.memory;
             vertical-alignment: center; horizontal-alignment: center; font-family: Theme.label-font(self.text); font-size: 11px;
         }
@@ -266,12 +302,13 @@ export component App inherits Window {
             event-host: root.event-host; events: root.host-events; history-saved: root.history-saved;
             expanded(b) => { root.vps-setup = b; }
             x: 10px; y: 42px; width: 300px; height: root.content-height;
-            quality: root.quality; chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
+            quality: root.quality; public-quality: root.public-quality; chart: root.link-chart; trend-host: root.trend-host; public-link: root.trend-public;
             menu <=> root.host-menu; host-action(i,k) => { root.host-action(i,k); }
             hosts: root.hosts; copy-status: root.copy-status;
             select-host(i) => { root.select-host(i); }
             copy-setup => { root.copy-setup(); }
             policy-delay <=> root.policy-delay; policy-recovery <=> root.policy-recovery; policy-quiet <=> root.policy-quiet;
+            policy-resources <=> root.policy-resources; policy-traffic <=> root.policy-traffic;
             configure-host(i,n,u,m,k,p,d) => { return root.configure-host(i,n,u,m,k,p,d); }
         }
         if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
@@ -281,14 +318,15 @@ export component App inherits Window {
             save-budget(g,d,m) => { return root.save-budget(g,d,m); }
             x: 10px; y: 42px; width: 300px; height: root.host-height;
             server: root.hosts[root.active-host - 1];
-            quality: root.quality; chart: root.link-chart; expanded: root.trend-host == root.active-host;
+            quality: root.quality; public-quality: root.public-quality; chart: root.link-chart; expanded: root.trend-host == root.active-host;
             traffic: root.show-traffic; public-link: root.trend-public; action(kind) => { root.host-action(root.active-host,kind); }
             back => { root.select-host(0); }
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
             masked: root.masked;
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
-            disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
+            battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
+        disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
             app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
             process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
             network-height: root.network-height; memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
@@ -312,6 +350,8 @@ export component App inherits Window {
             clock: root.task-clock; timer-busy: root.focusing || root.focus-paused || root.task-clock.task > 0;
             remaining: root.focus-label;
             link-task(i,m,r) => { root.link-task(i,m,r); }
+            focus-week: root.focus-week; note-preview: root.note-preview; clip-cursor: root.clip-cursor;
+            move-task(a,b) => {root.move-task(a,b);}
             saved-count: root.saved-count; privacy-minutes: root.privacy-minutes;
             can-undo: root.can-undo; undo-note => { root.undo-note(); }
             clip-minutes: root.clip-minutes; quick-task: root.quick-task; focus-task: root.focus-task; open-search => { root.open-search(); }
@@ -345,6 +385,8 @@ export component App inherits Window {
         }
         if !root.mini && root.settings: SettingsPage {
             masked: root.masked; toggle-mask => { root.toggle-mask(); }
+            passthrough: root.passthrough; pass => { root.desktop-action("passthrough"); }
+            history-entries: root.history-entries; memo-history(i) => { root.memo-history(i); }
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
             ui-scale-percent: root.ui-scale-percent; change-scale(p) => { root.change-scale(p); }
             mini-layout: root.mini-layout; change-mini(k) => { root.change-mini(k); }

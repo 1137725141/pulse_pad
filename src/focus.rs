@@ -99,25 +99,74 @@ impl Focus {
     }
 }
 
-fn today() -> u32 {
-    crate::collectors::traffic::date(memo::now() / 1000).unwrap_or_default()
+fn recent_days(mut at: u64) -> [u32; 7] {
+    use crate::collectors::traffic::{date, periods};
+    let mut dates = [0; 7];
+    for slot in dates.iter_mut().rev() {
+        *slot = date(at).unwrap_or_default();
+        let Some((midnight, _)) = periods(at) else {
+            break;
+        };
+        at = midnight.saturating_sub(1);
+    }
+    dates
+}
+
+impl memo::Memo {
+    fn day_focus(&self, date: u32) -> (u32, u32) {
+        self.focus_days.get(&date).copied().unwrap_or_else(|| {
+            self.today_focus
+                .filter(|&(day, _)| day == date)
+                .map_or((0, 0), |(_, n)| (self.rounds, n))
+        })
+    }
+
+    fn complete_focus(&mut self, minutes: u32, at: u64) {
+        let days = recent_days(at);
+        let date = days[6];
+        if let Some((d, m)) = self.today_focus {
+            self.focus_days.entry(d).or_insert((self.rounds, m));
+        }
+        self.focus_days.retain(|day, _| days.contains(day));
+        let row = self.focus_days.entry(date).or_default();
+        row.0 = row.0.saturating_add(1);
+        row.1 = row.1.saturating_add(minutes);
+        self.rounds = row.0;
+        self.today_focus = Some((date, row.1));
+    }
 }
 
 impl Session {
     pub(super) fn publish_task_clock(&self, ui: &App, memo: &memo::Memo) {
         let mut f = self.focus.borrow_mut();
+        use slint::Model;
+        let days = recent_days(memo::now() / 1000);
+        let counts = days.map(|d| memo.day_focus(d));
+        let total = counts.iter().fold((0u32, 0u32), |(sr, sm), &(r, m)| {
+            (sr.saturating_add(r), sm.saturating_add(m))
+        });
+        let limit = |v: u32| v.min(i32::MAX as u32) as i32;
         let mut clock = TaskClock {
-            rounds: if memo.today_focus.is_some_and(|(day, _)| day == today()) {
-                memo.rounds.min(i32::MAX as u32) as i32
-            } else {
-                0
-            },
-            today: memo
-                .today_focus
-                .filter(|(d, _)| *d == today())
-                .map_or(0, |(_, n)| n.min(i32::MAX as u32) as i32),
+            rounds: limit(counts[6].0),
+            today: limit(counts[6].1),
+            week_rounds: limit(total.0),
+            week_minutes: limit(total.1),
             ..Default::default()
         };
+        let peak = counts.iter().map(|&(_, m)| m).max().unwrap_or(0).max(1);
+        let rows = days
+            .iter()
+            .zip(counts)
+            .map(|(day, (rounds, minutes))| crate::FocusDay {
+                date: (day % 100) as i32,
+                rounds: limit(rounds),
+                minutes: limit(minutes),
+                fraction: minutes as f32 / peak as f32,
+            })
+            .collect::<Vec<_>>();
+        if !ui.get_focus_week().iter().eq(rows.iter().cloned()) {
+            ui.set_focus_week(crate::model(rows));
+        }
         if let Some(link) = f.link {
             if let Some((i, task)) = memo
                 .tasks
@@ -236,10 +285,7 @@ impl Session {
                         t.focused_minutes = t.focused_minutes.saturating_add(minutes);
                     }
                 }
-                let date = today();
-                let prev = memo.today_focus.filter(|(d, _)| *d == date);
-                memo.rounds = prev.map_or(1, |_| memo.rounds.saturating_add(1));
-                memo.today_focus = Some((date, prev.map_or(0, |(_, n)| n).saturating_add(minutes)));
+                memo.complete_focus(minutes, memo::now() / 1000);
                 drop(memo);
                 self.render_tasks(ui);
                 self.schedule_save(ui);
@@ -263,6 +309,26 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn week_includes_previous_version_today_and_expires_older_calendar_days() {
+        let current = memo::now() / 1000;
+        let days = recent_days(current);
+        let mut m = memo::Memo {
+            today_focus: Some((days[5], 50)),
+            rounds: 2,
+            ..Default::default()
+        };
+        m.focus_days.insert(20000101, (10, 250));
+        m.complete_focus(25, current);
+        m.complete_focus(45, current);
+        assert_eq!(m.day_focus(days[6]), (2, 70));
+        assert_eq!(m.day_focus(days[5]), (2, 50));
+        assert_eq!(m.focus_days.len(), 2);
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("memos.json");
+        m.save(&p).unwrap();
+        assert_eq!(memo::Memo::load(&p).unwrap(), m);
+    }
     #[test]
     fn ring_freezes_on_pause_and_refills_at_expiry() {
         let t = now();

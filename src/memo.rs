@@ -1,3 +1,5 @@
+pub mod backups;
+pub mod preview;
 pub mod reminder;
 use crate::config::{atomic_write, invalid, read};
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,8 @@ pub struct Memo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_focus: Option<(u32, u32)>,
     pub rounds: u32,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub focus_days: std::collections::BTreeMap<u32, (u32, u32)>,
 }
 
 #[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +30,8 @@ pub struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remind_at: Option<u64>,
     pub recurrence: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snooze_at: Option<u64>,
     // A running timer belongs to this exact row, independent of sorting,
     // duplicate titles, renames or removals before it. Never resume on boot.
     #[serde(skip)]
@@ -100,6 +106,7 @@ impl Memo {
             saved_clips: Vec<String>,
             today_focus: Option<(u32, u32)>,
             rounds: u32,
+            focus_days: std::collections::BTreeMap<u32, (u32, u32)>,
             scratch: Option<String>,
             scratchpad: Option<String>,
         }
@@ -121,6 +128,7 @@ impl Memo {
                 saved_clips: file.saved_clips,
                 today_focus: file.today_focus,
                 rounds: file.rounds,
+                focus_days: file.focus_days,
             };
             if migrate {
                 for body in [file.scratchpad, file.scratch].into_iter().flatten() {
@@ -155,6 +163,38 @@ impl Memo {
             return false;
         }
         task.text = text.into();
+        true
+    }
+
+    pub fn move_task(&mut self, source: usize, destination: usize) -> bool {
+        let (Some(a), Some(b)) = (self.tasks.get(source), self.tasks.get(destination)) else {
+            return false;
+        };
+        if a.done || b.done || a.starred != b.starred || source == destination {
+            return false;
+        }
+        // Move whole rows, including link identity, schedule and focus time.
+        // Other sections retain both their order and their underlying slots.
+        let order: Vec<_> = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| {
+                !t.done
+                    && t.starred == a.starred
+                    && (source.min(destination)..=source.max(destination)).contains(i)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if source < destination {
+            for pair in order.windows(2) {
+                self.tasks.swap(pair[0], pair[1]);
+            }
+        } else {
+            for pair in order.windows(2).rev() {
+                self.tasks.swap(pair[0], pair[1]);
+            }
+        }
         true
     }
 
@@ -222,6 +262,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), broken);
     }
 
+    #[test]
+    fn task_reorder_stays_in_section_and_carries_active_identity() {
+        let mut m = Memo::default();
+        for name in ["a", "b", "a", "c", "done"] {
+            m.add(name);
+        }
+        m.tasks[0].linked = true;
+        m.tasks[0].focused_minutes = 45;
+        m.tasks[0].remind_at = Some(100);
+        m.tasks[1].starred = true;
+        m.tasks[4].done = true;
+        assert!(!m.move_task(0, 1) && !m.move_task(0, 4) && !m.move_task(0, 999));
+        assert!(m.move_task(0, 3));
+        assert!(m.tasks[3].linked && m.tasks[1].starred);
+        assert_eq!(m.tasks[3].remind_at, Some(100));
+        assert!(m.move_task(3, 0));
+        assert_eq!(m.tasks[0].focused_minutes, 45);
+    }
     #[test]
     fn note_order_summary_and_atomic_round_trip() {
         let mut m = Memo::default();

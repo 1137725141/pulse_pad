@@ -67,6 +67,77 @@ const CHECK_ADDRESS: &str = "请检查采集地址";
 const CHECK_TOKEN: &str = "请检查令牌";
 const PRIVATE_ONLY: &str = "请用私网采集";
 const TIMEOUT: &str = "请求超时";
+const LOCAL_DOWN: &str = "本机无网络";
+const WARMING: &str = "等待采样";
+const AUTH_FAILED: &str = "令牌无效";
+
+fn usable_address(name: &str, addr: std::net::IpAddr) -> bool {
+    // Tunnel addresses can survive a Wi-Fi disconnect. Only infer a local
+    // outage when the OS can enumerate interfaces and none has a usable IP.
+    ![
+        "utun",
+        "tun",
+        "tailscale",
+        "veth",
+        "docker",
+        "br-",
+        "virbr",
+        "awdl",
+        "llw",
+        "bridge",
+        "wg",
+    ]
+    .iter()
+    .any(|prefix| name.starts_with(prefix))
+        && !addr.is_loopback()
+        && !addr.is_unspecified()
+        && !addr.is_multicast()
+        && match addr {
+            std::net::IpAddr::V4(v) => !v.is_link_local() && !v.is_broadcast(),
+            std::net::IpAddr::V6(v) => !v.is_unicast_link_local(),
+        }
+}
+fn local_outage(target: &str) -> bool {
+    let Ok((base, _)) = endpoint(target) else {
+        return false;
+    };
+    if base.parse::<ureq::http::Uri>().ok().is_some_and(|uri| {
+        uri.host().is_some_and(|name| {
+            name.eq_ignore_ascii_case("localhost")
+                || name
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.to_canonical().is_loopback())
+        })
+    }) {
+        return false;
+    }
+    let mut connected = false;
+    crate::collectors::summary::for_each_address(|name, addr| {
+        connected |= usable_address(name, addr)
+    }) && !connected
+}
+#[derive(PartialEq, Eq, Debug)]
+enum Outcome {
+    Ignore,
+    Api,
+    Online,
+    Failed,
+}
+fn outcome(problem: &str, connected: bool) -> Outcome {
+    if problem.is_empty() {
+        Outcome::Online
+    } else if matches!(
+        problem,
+        LOCAL_DOWN | CHECK_ADDRESS | CHECK_TOKEN | PRIVATE_ONLY
+    ) {
+        Outcome::Ignore
+    } else if connected {
+        Outcome::Api
+    } else {
+        Outcome::Failed
+    }
+}
 
 struct Client {
     http: ureq::Agent,
@@ -104,7 +175,7 @@ impl Client {
             .header("Authorization", format!("Bearer {}", self.key))
             .call()
             .map_err(|err| match err {
-                ureq::Error::StatusCode(401 | 403) => "令牌无效",
+                ureq::Error::StatusCode(401 | 403) => AUTH_FAILED,
                 ureq::Error::Timeout(_) => TIMEOUT,
                 ureq::Error::Other(e) if e.is::<transport::PublicTarget>() => PRIVATE_ONLY,
                 _ => "请检查采集端",
@@ -174,7 +245,13 @@ impl Reply {
             detail: None,
         };
         if let Err(problem) = reply.fetch(cfg, kind, grouped, refresh) {
-            reply.problem = problem;
+            reply.problem = if outcome(problem, reply.ping.is_some()) == Outcome::Failed
+                && local_outage(&cfg.url)
+            {
+                LOCAL_DOWN
+            } else {
+                problem
+            };
         } else if reply.summary.is_some() {
             reply.route = reply
                 .ping
@@ -204,7 +281,7 @@ impl Reply {
         let client = Client::new(cfg)?;
         let response = client.get::<Summary>("/v1/summary");
         self.ping = client.handshake.get().copied();
-        let s = response?.ok_or("等待采样")?;
+        let s = response?.ok_or(WARMING)?;
         if !quota::valid_days(&s.daily)
             || s.network.len() > 256
             || s.network
@@ -232,6 +309,10 @@ pub struct Host {
     latency: probes::Median,
     primary: trend::Trend,
     comparison: trend::Trend,
+    primary_stats: history::Line,
+    public_stats: history::Line,
+    last_comparison: Option<Instant>,
+    last_service_event: Option<history::Event>,
     watch: alerts::Watch,
     uptime: Option<u64>,
     traffic: Option<crate::collectors::traffic::Totals>,
@@ -380,10 +461,28 @@ impl Host {
                 .unwrap_or_default()
                 .into()
         };
+        let problem = if outcome(self.problem, self.ping.is_some()) == Outcome::Failed {
+            if self.last_comparison.is_some_and(|last| {
+                t.duration_since(last) <= self.request_interval + Duration::from_secs(3)
+            }) && matches!(public_ping.status, LinkState::Connected | LinkState::Slow)
+            {
+                "内网未连通"
+            } else if self.problem == TIMEOUT {
+                "建连超时"
+            } else {
+                "连接失败"
+            }
+        } else if self.problem == TIMEOUT && self.ping.is_some() {
+            "服务响应超时"
+        } else {
+            self.problem
+        };
         ServerRow {
             delay: cfg.policy.delay() as i32,
             recovery: cfg.policy.recovery,
             quiet: cfg.policy.quiet,
+            resources: cfg.policy.resources,
+            traffic_alerts: cfg.policy.traffic,
             budget,
             traffic: self.traffic_state(cfg),
             name: cfg.name.as_str().into(),
@@ -413,7 +512,7 @@ impl Host {
             route: self.route.as_ref().map_or("", routes::Route::code).into(),
             public_address,
             public_ping,
-            problem: self.problem.into(),
+            problem: problem.into(),
             age: age.into(),
             level,
         }
@@ -445,10 +544,25 @@ impl Host {
         }
     }
 
-    fn collect_public(&mut self, t: Instant, interval: Duration) {
-        if let Some((_, check)) = &mut self.public {
+    fn collect_public(&mut self, t: Instant, interval: Duration, journal: &mut Journal) {
+        if let Some((address, check)) = &mut self.public {
             if let Some(result) = check.measurement() {
+                self.last_comparison = Some(t);
+                if result.is_none() && local_outage(address) {
+                    self.public_stats = Default::default();
+                    self.comparison.pause();
+                    return;
+                }
                 self.comparison.push(t, interval, result, None);
+                let measurement = self
+                    .public_stats
+                    .sample(t, interval, result.and_then(|s| s.ms));
+                journal.measure(
+                    &self.key,
+                    crate::memo::now() / 1000,
+                    Some(address),
+                    measurement,
+                );
             }
         }
     }
@@ -456,6 +570,9 @@ impl Host {
     fn set_paused(&mut self, cfg: &HostConfig) {
         self.pause();
         self.watch.pause();
+        self.last_comparison = None;
+        self.primary_stats = Default::default();
+        self.public_stats = Default::default();
         self.primary.pause();
         self.comparison.pause();
         self.pending = None;
@@ -615,12 +732,14 @@ impl Session {
         let Some(host) = hosts.get_mut(i) else {
             return;
         };
-        ui.set_quality(
-            self.journal
-                .borrow()
-                .quality(&host.key, crate::memo::now() / 1000)
-                .into(),
-        );
+        let at = crate::memo::now() / 1000;
+        let journal = self.journal.borrow();
+        ui.set_quality(journal.quality(&host.key, at, false).into());
+        ui.set_public_quality(if host.public.is_some() {
+            journal.quality(&host.key, at, true).into()
+        } else {
+            Default::default()
+        });
         let series = if ui.get_trend_public() {
             &mut host.comparison
         } else {
@@ -762,22 +881,41 @@ impl Session {
         host: &mut Host,
         conf: &HostConfig,
         t: Instant,
-        success: bool,
         summary: Option<&Summary>,
     ) {
-        let mut events = host
-            .watch
-            .sample(t, host.request_interval, success, summary);
+        let state = outcome(host.problem, host.ping.is_some());
+        if state == Outcome::Ignore {
+            host.watch.pause();
+            host.primary_stats = Default::default();
+            host.primary.pause();
+            return;
+        }
+        let at = crate::memo::now() / 1000;
+        // The connection can be healthy during a 202 warm-up, a protocol
+        // error, or a rejected credential. Preserve the measured handshake.
+        let observation = host
+            .primary_stats
+            .sample(t, host.request_interval, host.last_latency);
+        self.journal
+            .borrow_mut()
+            .measure(&host.key, at, None, observation);
+        let mut events = if state == Outcome::Api {
+            host.watch.pause();
+            let event = match host.problem {
+                AUTH_FAILED => Some(history::Event::Auth),
+                WARMING => None,
+                _ => Some(history::Event::Service),
+            };
+            let changed = event != host.last_service_event;
+            host.last_service_event = event;
+            event.filter(|_| changed).into_iter().collect()
+        } else {
+            host.last_service_event = None;
+            host.watch
+                .sample(t, host.request_interval, state == Outcome::Online, summary)
+        };
         events.extend(host.route_event.take());
         let budget = summary.and_then(|_| host.budget(conf));
-        self.journal.borrow_mut().measure(
-            &host.key,
-            crate::memo::now() / 1000,
-            success,
-            host.last_latency,
-            &events,
-            host.watch.outage(t),
-        );
         self.journal.borrow_mut().observe(
             &host.key,
             crate::memo::now() / 1000,
@@ -785,11 +923,12 @@ impl Session {
             budget,
         );
         let hour = crate::memo::local_date(crate::memo::now()).map_or(12, |t| t.tm_hour);
-        let enabled = self.cfg.borrow().alerts_enabled && conf.policy.enabled(hour);
-        let connection = host.watch.connection_notice(t, enabled, conf.policy);
-        if enabled {
+        let enabled = self.cfg.borrow().alerts_enabled;
+        let connection = host.watch.connection_notice(t, enabled, conf.policy, hour);
+        if enabled && conf.policy.enabled(hour) {
             for text in events
                 .into_iter()
+                .filter(|event| conf.policy.allows(event))
                 .filter_map(history::Event::notice)
                 .chain(connection)
             {
@@ -818,7 +957,17 @@ impl Session {
         for (i, (host, conf)) in hosts.iter_mut().zip(&cfg.remote_hosts).enumerate() {
             let active = foreground && i + 1 == selected;
             let fast = foreground && (active || selected == 0);
+            if !foreground || selected != 0 {
+                if let Some((_, check)) = &mut host.public {
+                    check.pause();
+                }
+                host.public_stats = Default::default();
+                host.comparison.pause();
+            }
             let Some(delay) = conf.period(fast, cfg.vps_background) else {
+                host.primary_stats = Default::default();
+                host.primary.pause();
+                host.watch.pause();
                 continue;
             };
             if fast && force && host.pending.is_none() {
@@ -829,7 +978,7 @@ impl Session {
             }
             // Background checks never dial the comparison port or request a ranking.
             if foreground && selected == 0 {
-                host.collect_public(t, delay);
+                host.collect_public(t, delay, &mut self.journal.borrow_mut());
                 if let Some((address, check)) = &mut host.public {
                     check.start(ui, address, delay);
                 }
@@ -841,10 +990,14 @@ impl Session {
                         .is_some_and(|start| t.duration_since(start) > Duration::from_secs(8))
                 {
                     host.timed_out = true;
-                    host.problem = TIMEOUT;
+                    host.problem = if local_outage(&conf.url) {
+                        LOCAL_DOWN
+                    } else {
+                        TIMEOUT
+                    };
                     host.record_ping(None, None, t, host.request_interval);
                     host.record(t, None);
-                    self.host_alerts(ui, host, conf, t, false, None);
+                    self.host_alerts(ui, host, conf, t, None);
                 }
                 continue;
             }
@@ -886,7 +1039,13 @@ impl Session {
                 continue;
             }
             let interval = conf.poll_interval_secs.clamp(1, 3600);
-            h.collect_public(t, Duration::from_secs(interval));
+            if foreground && selected == 0 {
+                h.collect_public(
+                    t,
+                    Duration::from_secs(interval),
+                    &mut self.journal.borrow_mut(),
+                );
+            }
             let Some(rx) = &h.pending else {
                 continue;
             };
@@ -920,7 +1079,13 @@ impl Session {
                 }
             }
             h.problem = reply.problem;
-            h.record_ping(reply.ping, reply.route, t, h.request_interval);
+            if outcome(reply.problem, reply.ping.is_some()) == Outcome::Ignore {
+                h.ping = None;
+                h.last_latency = None;
+                h.route_event = None;
+            } else {
+                h.record_ping(reply.ping, reply.route, t, h.request_interval);
+            }
             if reply.summary.is_none() && reply.problem.is_empty() {
                 h.last_seen = Some(t);
                 h.failed = None;
@@ -931,14 +1096,7 @@ impl Session {
             } else {
                 h.record(t, reply.summary.as_ref());
             }
-            self.host_alerts(
-                ui,
-                h,
-                conf,
-                t,
-                reply.problem.is_empty(),
-                reply.summary.as_ref(),
-            );
+            self.host_alerts(ui, h, conf, t, reply.summary.as_ref());
             if !active {
                 continue;
             }
@@ -987,6 +1145,46 @@ impl Session {
 mod tests {
     use super::*;
 
+    #[test]
+    fn local_addresses_and_api_errors_do_not_count_as_link_failures() {
+        use std::net::Ipv4Addr;
+        let ip = Ipv4Addr::new(192, 0, 2, 1).into();
+        assert!(usable_address("en0", ip));
+        assert!(!usable_address("utun1", ip) && !usable_address("tailscale0", ip));
+        assert!(!usable_address("lo", Ipv4Addr::LOCALHOST.into()));
+        assert!(!local_outage("localhost:42"));
+        assert_eq!(outcome(LOCAL_DOWN, false), Outcome::Ignore);
+        assert_eq!(outcome(CHECK_TOKEN, false), Outcome::Ignore);
+        assert_eq!(outcome(TIMEOUT, false), Outcome::Failed);
+        assert_eq!(outcome(TIMEOUT, true), Outcome::Api);
+        assert_eq!(outcome(AUTH_FAILED, true), Outcome::Api);
+        assert_eq!(outcome(WARMING, true), Outcome::Api);
+    }
+    #[test]
+    fn accepted_summary_is_a_warmup_with_a_successful_handshake() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut cfg: HostConfig = toml::from_str("name='test'\nurl='localhost'").unwrap();
+        cfg.url = addr.to_string();
+        cfg.inline_key = Some(format!("test-{}", addr.port()));
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let _ = stream.read(&mut [0; 1024]).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let reply = Reply::read(&cfg, None, 1, false, false, &routes::Batch::default());
+        server.join().unwrap();
+        assert_eq!(reply.problem, WARMING);
+        assert_eq!(outcome(reply.problem, reply.ping.is_some()), Outcome::Api);
+    }
     #[test]
     fn traffic_help_only_describes_missing_data_on_a_successful_summary() {
         use crate::collectors::traffic::{Daily, Totals};

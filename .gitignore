@@ -13,6 +13,8 @@
 *.pfx
 /config.toml
 memos.json
+memo-history-*.json
 traffic.json
 agent-traffic.json
+disk-history.json
 vps-history.json

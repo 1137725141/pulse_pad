@@ -53,11 +53,14 @@ component LiveList inherits Rectangle {
         vertical-alignment: center; horizontal-alignment: center;
     }
     Rectangle { x: 3px; y: 133px; width: parent.width - 6px; height: 1px; background: Theme.divider; }
+    property <bool> explain;
     Text {
         x: 4px; y: 137px; width: parent.width - 8px; height: 28px;
-        text: root.info.caption + " · 近 5 秒均速" + (root.info.speeds.length == 0 || root.info.speeds[0].today == "" ? "" : " · 点应用看累计");
+        text: root.explain ? "仅含可识别连接，代理可能单独计入" : root.info.caption + " · 近 5 秒均速  ·  统计范围 ›";
         font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.label; vertical-alignment: center;
     }
+    TouchArea { x: 3px; y: 137px; width: parent.width - 6px; height: 28px; mouse-cursor: pointer;
+        clicked => { root.explain = !root.explain; } accessible-role: button; accessible-label: "查看网速统计范围"; }
     for row[i] in root.info.speeds: Rectangle {
         x: 0px; y: 24px + i * 22px; height: 20px; width: parent.width;
         background: hit.has-hover || root.selected == row.label ? Theme.hover : transparent; border-radius: 5px;
@@ -96,6 +99,7 @@ component FlowList inherits Rectangle {
     in property <bool> upload;
     in property <[DetailRow]> rows;
     in property <string> caption;
+    private property <bool> explain;
     property <color> accent: root.upload ? Theme.upload : Theme.download;
     height: Theme.flow-height(root.rows.length);
     Text {
@@ -103,6 +107,18 @@ component FlowList inherits Rectangle {
         font-family: Theme.captions; font-size: 11px; vertical-alignment: center;
         text: root.upload ? "↑  应用上传  /  TOP 5" : "↓  应用下载  /  TOP 5";
     }
+    if !root.upload: Text {
+        x: 123px; y: 0px; width: parent.width - 126px; height: 22px; color: Theme.label;
+        text: "部分连接  ·  统计范围 ›"; font-family: Theme.label-font(self.text); font-size: 10px;
+        horizontal-alignment: right; vertical-alignment: center;
+    }
+    if !root.upload && root.explain: Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: 22px; background: #283444; border-radius: 5px;
+        Text { width: parent.width; height: parent.height; text: "代理可能单列，应用合计与网卡总量会有差异";
+            horizontal-alignment: center; vertical-alignment: center; font-size: 11px; color: Theme.text;
+            font-family: Theme.label-font(self.text); }
+    }
+    if !root.upload: TouchArea {height: 22px; mouse-cursor: pointer; clicked => {root.explain = !root.explain;}}
     if root.caption != "": Text {
         x: 123px; y: 0px; width: parent.width - 126px; height: 22px; color: Theme.label;
         text: root.caption; font-family: Theme.captions; font-size: 10px;

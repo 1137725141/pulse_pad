@@ -36,10 +36,17 @@ pub fn sample(net: &mut Network, now: Instant) -> Vec<Rate> {
             .totals
             .get(name)
             .map_or((rx as u64, tx as u64), |&(r, t)| {
-                (
-                    r + rx.wrapping_sub(r as u32) as u64,
-                    t + tx.wrapping_sub(t as u32) as u64,
-                )
+                // Treat a small backwards step as an interface reset, not a
+                // multi-gigabyte transfer. The same rule is used on restart.
+                let next = |old: u64, new: u32| {
+                    let before = old as u32;
+                    if before > new && before - new <= i32::MAX as u32 {
+                        new as u64
+                    } else {
+                        old.saturating_add(new.wrapping_sub(before) as u64)
+                    }
+                };
+                (next(r, rx), next(t, tx))
             });
         current.insert(name.to_owned(), sum);
     }

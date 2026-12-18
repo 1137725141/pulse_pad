@@ -252,6 +252,8 @@ pub struct Tracker {
     dirty: bool,
     cached_periods: Option<(u64, u64, u64)>,
     desktop: Option<Worker>,
+    checkpoint: Option<std::sync::mpsc::Receiver<bool>>,
+    checkpoint_secs: u64,
 }
 
 impl Tracker {
@@ -272,6 +274,8 @@ impl Tracker {
             dirty: false,
             cached_periods: None,
             desktop: None,
+            checkpoint: None,
+            checkpoint_secs: 60,
         }
     }
 
@@ -282,6 +286,13 @@ impl Tracker {
     }
 
     pub fn set_app_cadence(&mut self, mini: bool, hidden: bool) {
+        self.checkpoint_secs = if hidden {
+            180
+        } else if mini {
+            120
+        } else {
+            60
+        };
         if let Some(worker) = &mut self.desktop {
             worker.set_cadence(mini, hidden);
         }
@@ -335,8 +346,33 @@ impl Tracker {
             worker.collect(&mut self.ledger.apps, now, day, month);
         }
         self.dirty = true;
-        if rollover || self.attempted.is_none_or(|at| now.abs_diff(at) >= 60) {
-            self.save(now);
+        if let Some(reply) = &self.checkpoint {
+            match reply.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                result => {
+                    self.persistent = result.unwrap_or(false);
+                    self.checkpoint = None;
+                }
+            }
+        }
+        if (rollover
+            || self
+                .attempted
+                .is_none_or(|at| now.abs_diff(at) >= self.checkpoint_secs))
+            && self.checkpoint.is_none()
+        {
+            // Reuse the desktop accounting worker for fsync. A busy queue
+            // defers a checkpoint to the next sample without blocking input.
+            if let (Some(worker), Some(path)) = (&self.desktop, &self.path) {
+                if let Ok(bytes) = serde_json::to_vec(&self.ledger) {
+                    self.checkpoint = worker.checkpoint(path, bytes);
+                    if self.checkpoint.is_some() {
+                        self.attempted = Some(now);
+                    }
+                }
+            } else {
+                self.save(now);
+            }
         }
         (!self.ledger.last.is_empty()).then_some(Totals {
             today: self.ledger.today,
@@ -407,6 +443,24 @@ mod tests {
         assert_eq!(byte_delta(7, wrap + 20, true), 7);
         assert_eq!(byte_delta(2 * wrap + 60, 45, false), 2 * wrap + 15);
         assert_eq!(byte_delta(10, 3 * wrap, false), 10);
+    }
+
+    #[test]
+    fn desktop_checkpoint_finishes_before_last_exit_save() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("traffic.json");
+        let t = 1800000000;
+        {
+            let mut tracker = Tracker::open(Some(file.clone()));
+            tracker.start_desktop();
+            tracker.set_app_cadence(true, true);
+            tracker.update(t, &[rate("eth0", 100)]);
+            tracker.update(t + 1, &[rate("eth0", 240)]);
+            tracker.update(t + 2, &[rate("eth0", 520)]);
+            assert!(tracker.attempted.is_some());
+        }
+        let check: Ledger = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        assert_eq!(check.last["eth0"].0, t + 2);
     }
 
     #[test]
