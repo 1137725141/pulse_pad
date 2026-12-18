@@ -321,6 +321,30 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
 }
 
 #[test]
+fn quit_commits_the_latest_traffic_before_the_session_drops() {
+    let d = Desktop::new();
+    let t = memo::now() / 1000;
+    let sample = collectors::network::Rate {
+        name: "enFixture".into(),
+        sent: 4321,
+        ..Default::default()
+    };
+    d.session
+        .sampler
+        .borrow_mut()
+        .traffic
+        .as_mut()
+        .unwrap()
+        .update(t, &[sample]);
+    d.ui.invoke_desktop_action("quit".into());
+    assert!(!d.session.clock.running());
+    assert!(d.session.sampler.borrow().traffic.is_none());
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(d.dir.join("traffic.json")).unwrap()).unwrap();
+    assert_eq!(saved["last"]["enFixture"][1]["up"], 4321);
+}
+
+#[test]
 fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     let d = Desktop::new();
     d.click(81., 18.);

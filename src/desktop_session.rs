@@ -242,9 +242,20 @@ impl Session {
             let _ = ui.hide();
             self.refresh(ui, Refresh::View);
         } else {
-            let _ = slint::quit_event_loop();
+            self.quit();
         }
     }
+
+    pub(super) fn quit(&self) {
+        self.clock.stop();
+        // The session can outlive the window (including during an update).
+        // Join the ledger writer, drain its final samples and save the latest
+        // totals before handing off the event loop and the singleton lock.
+        let traffic = self.sampler.borrow_mut().traffic.take();
+        drop(traffic);
+        let _ = slint::quit_event_loop();
+    }
+
     pub(super) fn reset_confirmation(&self, ui: &App) {
         self.confirmation.borrow_mut().clear();
         self.confirm_timer.stop();
