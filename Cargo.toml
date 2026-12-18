@@ -38,6 +38,11 @@ softbuffer = { path = "crates/softbuffer" }
 [build-dependencies]
 slint-build = "=1.12.1"
 
+# Keep failure locations without emitting full debug types for generated Slint
+# delegates in the test harness. Production and interactive debug builds are unchanged.
+[profile.test.package.pulse_pad]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = "s"
 lto = "thin"

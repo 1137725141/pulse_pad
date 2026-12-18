@@ -90,10 +90,10 @@ impl Addresses {
 }
 
 // Both the address drawer and VPS probes need the interface that owns an IP.
-pub(crate) fn for_each_address(mut visit: impl FnMut(&str, IpAddr)) {
+pub(crate) fn for_each_address(mut visit: impl FnMut(&str, IpAddr)) -> bool {
     let mut head = std::ptr::null_mut();
     if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return;
+        return false;
     }
     let mut p = head;
     // The list owns the names and address structures until freeifaddrs.
@@ -123,6 +123,7 @@ pub(crate) fn for_each_address(mut visit: impl FnMut(&str, IpAddr)) {
         }
     }
     unsafe { libc::freeifaddrs(head) };
+    true
 }
 
 #[derive(Default, Serialize, Deserialize, Clone)]

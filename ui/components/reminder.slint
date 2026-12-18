@@ -28,7 +28,7 @@ export component Reminder inherits Rectangle {
     in property <bool> scheduled;
     callback draft(int) -> ReminderDraft;
     private property <int> recurrence; callback save(string,string,int) -> string;
-    callback dismiss();
+    callback dismiss(); callback later(string);
     in property <bool> linked;
     in property <int> current-work;
     in property <bool> finished;
@@ -138,11 +138,17 @@ export component Reminder inherits Rectangle {
             text: root.problem == "" ? "按本地时间提醒，关闭后下次启动补发" : root.problem;
             color: root.problem == "" ? Theme.muted : Theme.amber; }
 
+        for delay[i] in ["10 分钟后","1 小时后"]: Action {
+            x: 14px + i * 139px; y: 269px; height: 26px; width: 133px;
+            label: delay + " 再提醒"; family: Theme.label-font(self.label); type-size: 11px;
+            ink: Theme.cpu; background: self.hovered ? Theme.hover : Theme.field;
+            triggered => { root.later(i == 0 ? "later10" : "later60"); root.dismiss(); }
+        }
         if root.scheduled: Action {
-            x: 10px; y: 240px; width: 91px; height: 31px; label: "移除提醒"; family: Theme.captions;
+            x: 10px; y: 232px; width: 91px; height: 31px; label: "移除提醒"; family: Theme.captions;
             ink: Theme.red; triggered => { root.apply("",""); }
         }
-        Action { x: 189px; y: 240px; width: 97px; height: 31px; label: "保存提醒"; family: Theme.captions;
+        Action { x: 189px; y: 232px; width: 97px; height: 31px; label: "保存提醒"; family: Theme.captions;
             ink: Theme.cpu; background: Theme.cpu.with-alpha(0.15); triggered => { root.apply(date.value,clock.value); } }
     }
     init => {

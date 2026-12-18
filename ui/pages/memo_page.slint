@@ -1,10 +1,14 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, NoteRow, TaskRow, TaskClock, ReminderDraft, SearchButton, Action } from "../theme.slint";
+import { Theme, PreviewLine, FocusDay, NoteRow, TaskRow, TaskClock, ReminderDraft, SearchButton, Action } from "../theme.slint";
 import { Tasks } from "tasks.slint";
 import { NoteEditor } from "note_editor.slint";
 
 export component MemoPage inherits Rectangle {
     in property <TaskClock> clock;
+    in property <[FocusDay]> focus-week;
+    in property <[PreviewLine]> note-preview;
+    in property <int> clip-cursor;
+    callback move-task(int,int);
     in property <string> remaining;
     in property <bool> timer-busy;
     callback link-task(int,int,bool);
@@ -43,7 +47,8 @@ export component MemoPage inherits Rectangle {
         }
     }
     if !root.clipboard-tab && !root.notes-tab: Tasks {
-        clock: root.clock; timer-busy: root.timer-busy; remaining: root.remaining;
+        move-task(a,b) => { root.move-task(a,b); }
+        focus-week: root.focus-week; clock: root.clock; timer-busy: root.timer-busy; remaining: root.remaining;
         link-task(i,m,r) => { root.link-task(i,m,r); }
         y: 38px; width: parent.width; height: parent.height - self.y;
         quick-task: root.quick-task; focus-task: root.focus-task; open-search => { root.open-search(); }
@@ -55,7 +60,7 @@ export component MemoPage inherits Rectangle {
     }
     if !root.clipboard-tab && root.notes-tab && root.editing-note: NoteEditor {
         y: 38px; width: parent.width; height: parent.height - self.y;
-        body <=> root.note-body; status: root.copy-status != "" ? root.copy-status : root.note-status; pinned: root.note-pinned;
+        preview: root.note-preview; body <=> root.note-body; status: root.copy-status != "" ? root.copy-status : root.note-status; pinned: root.note-pinned;
         back => { root.memo-tab(true); } action(a) => {root.note-action(-1, a);}
         changed-text(s) => {root.changed-text(s);}
     }
@@ -119,10 +124,18 @@ export component MemoPage inherits Rectangle {
             text: root.privacy-minutes > 0 ? "已暂停，不记录新内容" : "复制文本后显示在这里，重启即清空";
             font-size: 12px; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
         clip-list := ListView {
+            property <int> selection: root.clip-cursor;
+            changed selection => {
+                if self.selection >= 0 {
+                    self.viewport-y = clamp(self.viewport-y, -64px*self.selection, self.visible-height - 64px*(self.selection+1));
+                }
+            }
             y: 34px; width: parent.width; height: parent.height - self.y;
             for text[i] in root.clips: Rectangle {
                 width: clip-list.visible-width; height: 64px;
-                Rectangle { height: 58px; width: parent.width; border-radius: 10px; background: Theme.card;
+                Rectangle { height: 58px; width: parent.width; border-radius: 10px;
+                    border-width: 1px; border-color: root.clip-cursor == i ? Theme.cpu : Theme.divider;
+                    background: root.clip-cursor == i ? Theme.cpu.with-alpha(0.14) : Theme.card;
                     Text {x: 10px; y: 6px; width: parent.width - 20px; height: 22px; text: text;
                         overflow: elide; color: Theme.text; font-family: Theme.label-font(self.text); font-size: 12px;}
                     TouchArea {x: 0px; y: 0px; width: parent.width; height: 30px; mouse-cursor: pointer; clicked => {root.clipboard-action(i,"copy");}}

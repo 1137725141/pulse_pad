@@ -1,14 +1,22 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, Action } from "../theme.slint";
+import { Theme, Action, PreviewLine } from "../theme.slint";
 
 export component NoteEditor inherits Rectangle {
     in-out property <string> body;
     in property <string> status;
+    in property <[PreviewLine]> preview;
+    private property <bool> reading: root.preview.length > 0;
+    changed reading => { if self.reading {reader.focus();} else {field.focus();} }
     in property <bool> pinned;
     callback back(); callback action(string); callback changed-text(string);
 
     Action { x: 0px; y: 0px; width: 64px; height: 26px; label: "← 返回"; family: Theme.captions; ink: Theme.label;
         triggered => { root.back(); } }
+    Action { x: 80px; y: 0px; width: 80px; height: 26px; label: root.reading ? "继续编辑" : "预览";
+        description: "Markdown 预览"; family: Theme.label-font(self.label); type-size: 12px;
+        available: root.body != ""; selected: root.reading; ink: Theme.cpu;
+        background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.10);
+        triggered => { root.action("preview"); } }
     Action { x: parent.width - 108px; y: 0px; width: 30px; height: 26px; selected: root.pinned;
         use-icon: true; icon: @image-url("../assets/pin.png"); description: "置顶笔记";
         triggered => { root.action("pin"); } }
@@ -24,7 +32,31 @@ export component NoteEditor inherits Rectangle {
             font-family: Theme.captions; color: Theme.muted;
             text: "第一行自动作为标题，随手记录想法、命令或片段…";
         }
+        reader := FocusScope {
+            visible: root.reading;
+            key-pressed(e) => { if e.text == Key.Escape {root.action("preview"); return accept;} return reject; }
+            if root.reading: reading-view := ScrollView {
+                x: 12px; y: 10px; width: parent.width - 24px; height: parent.height - 47px;
+                viewport-width: self.visible-width;
+                VerticalLayout {
+                    width: reading-view.visible-width; alignment: start;
+                    for line in root.preview: Rectangle {
+                        height: line.body == "" ? 9px : paragraph.preferred-height + (line.style == 1 ? 11px : line.style == 4 ? 4px : 6px);
+                        background: line.style == 4 ? Theme.field : transparent;
+                        if line.style == 3: Rectangle { x: 0px; width: 2px; height: parent.height; background: Theme.memory; }
+                        if line.style == 5: Rectangle { x: 2px; y: 10px; width: 4px; height: 4px; border-radius: 2px; background: Theme.cpu; }
+                        paragraph := Text {
+                            x: line.style < 3 ? 0px : 10px; width: parent.width - self.x - 4px;
+                            text: line.body; font-size: line.style == 1 ? 18px : line.style == 2 ? 15px : line.style == 4 ? 12px : 13px;
+                            color: line.style == 2 ? Theme.cpu : line.style == 3 ? Theme.label : line.style == 4 ? Theme.storage : Theme.text;
+                            wrap: word-wrap; font-family: Theme.label-font(self.text); vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
         view := ScrollView {
+            visible: !root.reading;
             x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 50px;
             viewport-width: self.visible-width; viewport-height: max(self.visible-height, field.preferred-height);
             field := TextInput {

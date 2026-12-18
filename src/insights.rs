@@ -86,6 +86,12 @@ impl Disk {
             change(prior as u64)
         )
     }
+    pub fn original<'a>(&self, label: &'a str) -> &'a str {
+        label
+            .rsplit_once("   ")
+            .filter(|(path, _)| !self.dirs.contains_key(label) && self.dirs.contains_key(*path))
+            .map_or(label, |(path, _)| path)
+    }
     pub fn compare(&mut self, rows: &mut [(String, f64)]) {
         let previous = std::mem::replace(&mut self.dirs, rows.iter().cloned().collect());
         for (name, value) in rows {
@@ -99,13 +105,97 @@ impl Disk {
 #[derive(Default)]
 pub struct Snapshots {
     trigger: Alarm,
+    pressure: Alarm,
+    samples: std::collections::VecDeque<(Instant, Option<u64>, Option<f64>)>,
+    swap_since: Option<Instant>,
+    disk_since: Option<Instant>,
     pending: Option<Arc<AtomicBool>>,
     last: Option<Instant>,
     pub items: Vec<String>,
 }
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Detail {
+    Cpu,
+    Memory,
+    Summary,
+}
+fn at(ms: u64) -> String {
+    memo::local_date(ms).map_or_else(String::new, |t| {
+        format!("{:02}:{:02}:{:02}", t.tm_hour, t.tm_min, t.tm_sec)
+    })
+}
 impl Snapshots {
+    fn detect(
+        &mut self,
+        now: Instant,
+        sample: &crate::collectors::summary::Summary,
+    ) -> Vec<(Detail, String)> {
+        if self
+            .last
+            .is_some_and(|old| now.duration_since(old) > Duration::from_secs(6))
+        {
+            self.cancel();
+        }
+        self.last = Some(now);
+        let mut items = Vec::new();
+        let cpu = sample.cpu.unwrap_or_default();
+        if self.trigger.sample(cpu > 90., cpu < 80., 10, now) {
+            items.push((Detail::Cpu, format!("CPU {cpu:.0}%  ·  持续 10 秒")));
+        }
+        let critical = sample
+            .memory
+            .is_some_and(|m| m.pressure == crate::collectors::memory::Pressure::Critical);
+        if self.pressure.sample(critical, !critical, 10, now) {
+            items.push((Detail::Memory, "内存压力紧绷  ·  持续 10 秒".into()));
+        }
+        let swap = sample
+            .memory
+            .filter(|m| m.swap_total.is_some())
+            .map(|m| m.swap_used);
+        let disk = sample.storage.map(|d| d.available);
+        while self.samples.len() >= 64
+            || self
+                .samples
+                .front()
+                .is_some_and(|(t, _, _)| now.duration_since(*t).as_secs() > 60)
+        {
+            self.samples.pop_front();
+        }
+        let cooled =
+            |last: Option<Instant>| last.is_none_or(|at| now.duration_since(at).as_secs() >= 600);
+        if let Some(delta) = swap
+            .zip(self.samples.iter().filter_map(|v| v.1).min())
+            .map(|(v, base)| v.saturating_sub(base))
+        {
+            if delta >= 256 * 1024 * 1024 && cooled(self.swap_since) {
+                self.swap_since = Some(now);
+                items.push((
+                    Detail::Summary,
+                    format!("Swap +{} MiB  ·  近 1 分钟", delta / 1048576),
+                ));
+            }
+        }
+        if let Some(change) = disk
+            .zip(self.samples.iter().filter_map(|v| v.2).reduce(f64::max))
+            .map(|(v, base)| v - base)
+        {
+            if change <= -crate::collectors::memory::GIB && cooled(self.disk_since) {
+                self.disk_since = Some(now);
+                items.push((
+                    Detail::Summary,
+                    format!("可用空间 {}  ·  近 1 分钟", delta(change, 0.)),
+                ));
+            }
+        }
+        self.samples.push_back((now, swap, disk));
+        items
+    }
+
     pub fn cancel(&mut self) {
         self.trigger.interrupt();
+        self.pressure.interrupt();
+        self.samples.clear();
+        self.last = None;
         if let Some(cancel) = self.pending.take() {
             cancel.store(true, Ordering::Release);
         }
@@ -132,52 +222,139 @@ impl Session {
             snapshots.cancel();
             return;
         }
-        if snapshots
-            .last
-            .replace(now)
-            .is_some_and(|old| now.duration_since(old) > Duration::from_secs(6))
-        {
-            snapshots.trigger.interrupt();
-        }
-        let cpu = sample.cpu.unwrap_or_default();
-        if !snapshots.trigger.sample(cpu > 90., cpu < 80., 10, now) {
+        let events = snapshots.detect(now, sample);
+        if events.is_empty() {
             return;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        snapshots.pending = Some(cancel.clone());
-        let stamp = memo::timestamp(memo::now(), false);
-        let weak = ui.as_weak();
-        let _ = std::thread::Builder::new()
-            .name("pulse-snapshot".into())
-            .stack_size(384 * 1024)
-            .spawn(move || {
-                let mut proc = Processes::default();
-                let cancelled = || cancel.load(Ordering::Acquire);
-                if proc.sample(true, true, cancelled).is_none() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_secs(1));
-                let Some(rows) = proc.sample(true, true, cancelled) else {
-                    return;
-                };
-                let mut text = format!("{stamp}    CPU {cpu:.0}%");
-                for (name, usage) in rows.into_iter().take(3) {
-                    text.push_str(&format!(
-                        "\n{}    {usage:.1}%",
-                        name.chars().take(24).collect::<String>()
-                    ));
-                }
-                let _ = weak.upgrade_in_event_loop(move |ui| {
-                    if !cancel.load(Ordering::Acquire) {
-                        ui.invoke_snapshot_ready(text.into());
+        let percent = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.0}%"));
+        let context = format!(
+            "CPU {}  ·  内存 {}  ·  磁盘 {}",
+            percent(sample.cpu),
+            percent(sample.memory.map(|m| m.percent())),
+            percent(sample.storage.map(|d| d.used_percent))
+        );
+        let stamp = at(sample.sampled_at.saturating_mul(1000));
+        drop(monitor);
+        drop(snapshots);
+        for (kind, reason) in events {
+            let headline = format!("{stamp}   {reason}");
+            let mut snapshots = self.snapshots.borrow_mut();
+            // Never overlap two optional process walks. For simultaneous
+            // incidents keep the other readings as summary-only entries.
+            if kind == Detail::Summary
+                || snapshots
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| !p.load(Ordering::Acquire))
+            {
+                drop(snapshots);
+                ui.invoke_snapshot_ready(format!("{headline}\n{context}\n仅记录摘要").into());
+                continue;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            snapshots.pending = Some(cancel.clone());
+            drop(snapshots);
+            let weak = ui.as_weak();
+            let failed = headline.clone();
+            let completion = cancel.clone();
+            if std::thread::Builder::new()
+                .name("pulse-snapshot".into())
+                .stack_size(384 * 1024)
+                .spawn(move || {
+                    let mut proc = Processes::default();
+                    let cancelled = || cancel.load(Ordering::Acquire);
+                    let cpu = kind == Detail::Cpu;
+                    if cpu {
+                        let _ = proc.sample(true, true, cancelled);
+                        if cancelled() {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
                     }
-                });
-            });
+                    if cancelled() {
+                        return;
+                    }
+                    let rows = proc.sample(cpu, true, cancelled).unwrap_or_default();
+                    let mut text = format!(
+                        "{headline}\n{}   {}排行",
+                        at(memo::now()),
+                        if cpu { "CPU" } else { "内存" }
+                    );
+                    if rows.is_empty() {
+                        text.push_str("暂不可用");
+                    }
+                    for (name, usage) in rows.into_iter().take(3) {
+                        let value = if cpu {
+                            format!("{usage:.1}%")
+                        } else {
+                            format!("{:.0} MiB", usage / 1048576.)
+                        };
+                        text.push_str(&format!(
+                            "\n{}    {value}",
+                            name.chars().take(23).collect::<String>()
+                        ));
+                    }
+                    let _ = weak.upgrade_in_event_loop(move |ui| {
+                        if !cancel.swap(true, Ordering::AcqRel) {
+                            ui.invoke_snapshot_ready(text.into());
+                        }
+                    });
+                })
+                .is_err()
+            {
+                completion.store(true, Ordering::Release);
+                ui.invoke_snapshot_ready(format!("{failed}\n{context}").into());
+            }
+        }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pressure_sustained_swap_spike_and_drop_have_separate_cooldowns_and_ignore_gaps() {
+        use crate::collectors::{
+            memory::{Memory, Pressure, GIB},
+            storage::Capacity,
+            summary::Summary,
+        };
+        let mut d = Snapshots::default();
+        let t = Instant::now();
+        let sample = |high: bool| Summary {
+            cpu: Some(94.),
+            memory: Some(Memory {
+                used: 1,
+                total: 2,
+                pressure: Pressure::Critical,
+                swap_total: Some(1 << 30),
+                swap_used: if high { 1 << 29 } else { 0 },
+                psi: None,
+            }),
+            storage: Some(Capacity {
+                available: if high { GIB } else { 3. * GIB },
+                free_percent: 42.,
+                used_percent: 58.,
+            }),
+            ..Default::default()
+        };
+        assert!(d.detect(t, &sample(false)).is_empty());
+        assert_eq!(d.detect(t + Duration::from_secs(5), &sample(true)).len(), 2);
+        let events = d.detect(t + Duration::from_secs(10), &sample(true));
+        assert_eq!(
+            events.iter().map(|e| e.0).collect::<Vec<_>>(),
+            [Detail::Cpu, Detail::Memory]
+        );
+        assert!(d
+            .detect(t + Duration::from_secs(12), &sample(true))
+            .is_empty());
+        assert!(d
+            .detect(t + Duration::from_secs(900), &sample(false))
+            .is_empty());
+        assert!(d
+            .detect(t + Duration::from_secs(930), &sample(true))
+            .is_empty());
+    }
+
     #[test]
     fn disk_only_compares_matching_directories_and_exact_days() {
         let d = tempfile::tempdir().unwrap();

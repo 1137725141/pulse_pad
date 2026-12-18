@@ -7,6 +7,22 @@ use objc2::{
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
 use std::cell::Cell;
 
+// NSWorkspace delivers display sleep/wake and fast user switching on its
+// workspace notification center. Keep independent causes so a screen wake
+// cannot resume a different, still inactive session.
+#[link(name = "AppKit", kind = "framework")]
+extern "C" {
+    static NSWorkspaceScreensDidSleepNotification: &'static NSString;
+    static NSWorkspaceScreensDidWakeNotification: &'static NSString;
+    static NSWorkspaceSessionDidResignActiveNotification: &'static NSString;
+    static NSWorkspaceSessionDidBecomeActiveNotification: &'static NSString;
+}
+
+struct TargetState {
+    ui: slint::Weak<crate::App>,
+    inactive: Cell<u8>,
+}
+
 declare_class!(
     struct MenuTarget;
     unsafe impl ClassType for MenuTarget {
@@ -14,13 +30,31 @@ declare_class!(
         type Mutability = mutability::MainThreadOnly;
         const NAME: &'static str = "PulsePadMenuTarget";
     }
-    impl DeclaredClass for MenuTarget { type Ivars = slint::Weak<crate::App>; }
+    impl DeclaredClass for MenuTarget { type Ivars = TargetState; }
     unsafe impl NSObjectProtocol for MenuTarget {}
     unsafe impl MenuTarget {
+        #[method(activityChanged:)]
+        fn activity_changed(&self, note: &AnyObject) {
+            let state = self.ivars();
+            let name: Retained<NSString> = unsafe { msg_send_id![note, name] };
+            let old = state.inactive.get();
+            let next = unsafe {
+                if &*name == NSWorkspaceScreensDidSleepNotification { old | 1 }
+                else if &*name == NSWorkspaceScreensDidWakeNotification { old & !1 }
+                else if &*name == NSWorkspaceSessionDidResignActiveNotification { old | 2 }
+                else { old & !2 }
+            };
+            state.inactive.set(next);
+            if (old == 0) != (next == 0) {
+                let _ = state.ui.upgrade_in_event_loop(move |ui| {
+                    ui.invoke_desktop_action(if next == 0 { "unlock" } else { "lock" }.into());
+                });
+            }
+        }
         #[method(perform:)]
         fn perform(&self, sender: &AnyObject) {
             let tag:isize=unsafe {msg_send![sender, tag]};
-            if let Some(ui)=self.ivars().upgrade() {
+            if let Some(ui)=self.ivars().ui.upgrade() {
                 ui.invoke_desktop_action(match tag {1=>"mini",2=>"quit",_=>"toggle"}.into());
             }
         }
@@ -28,7 +62,8 @@ declare_class!(
 );
 pub struct Desktop {
     item: Retained<AnyObject>,
-    _target: Retained<MenuTarget>,
+    target: Retained<MenuTarget>,
+    center: Retained<AnyObject>,
     count: Cell<isize>,
 }
 impl Desktop {
@@ -37,8 +72,21 @@ impl Desktop {
             // Created from the AppKit event thread after the production window.
             assert_ne!(libc::pthread_main_np(), 0);
             let mtm = MainThreadMarker::new_unchecked();
-            let target = mtm.alloc::<MenuTarget>().set_ivars(ui);
+            let target = mtm.alloc::<MenuTarget>().set_ivars(TargetState {
+                ui,
+                inactive: Cell::new(0),
+            });
             let target: Retained<MenuTarget> = msg_send_id![super(target), init];
+            let ws: Retained<AnyObject> = msg_send_id![class!(NSWorkspace), sharedWorkspace];
+            let center: Retained<AnyObject> = msg_send_id![&*ws, notificationCenter];
+            for name in [
+                NSWorkspaceScreensDidSleepNotification,
+                NSWorkspaceScreensDidWakeNotification,
+                NSWorkspaceSessionDidResignActiveNotification,
+                NSWorkspaceSessionDidBecomeActiveNotification,
+            ] {
+                let _: () = msg_send![&*center,addObserver:&*target selector:sel!(activityChanged:) name:name object:std::ptr::null::<AnyObject>()];
+            }
             let bar: Retained<AnyObject> = msg_send_id![class!(NSStatusBar), systemStatusBar];
             let item: Retained<AnyObject> = msg_send_id![&*bar,statusItemWithLength:28f64];
             let button: *mut AnyObject = msg_send![&*item, button];
@@ -54,7 +102,8 @@ impl Desktop {
             let _: () = msg_send![&*item,setMenu:&*menu];
             Self {
                 item,
-                _target: target,
+                target,
+                center,
                 count: Cell::new({
                     let board: Retained<AnyObject> =
                         msg_send_id![class!(NSPasteboard), generalPasteboard];
@@ -85,7 +134,7 @@ impl Desktop {
             });
         }
     }
-    pub fn clipboard(&self) -> Option<String> {
+    pub fn clipboard(&self, _generation: i32) -> Option<String> {
         autoreleasepool(|_| unsafe {
             let board: Retained<AnyObject> = msg_send_id![class!(NSPasteboard), generalPasteboard];
             let count: isize = msg_send![&*board, changeCount];
@@ -118,6 +167,7 @@ impl Drop for Desktop {
     fn drop(&mut self) {
         autoreleasepool(|_| unsafe {
             let bar: Retained<AnyObject> = msg_send_id![class!(NSStatusBar), systemStatusBar];
+            let _: () = msg_send![&*self.center, removeObserver:&*self.target];
             let _: () = msg_send![&*bar,removeStatusItem:&*self.item];
         });
     }

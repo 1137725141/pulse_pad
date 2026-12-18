@@ -1,3 +1,4 @@
+mod build_support;
 #[path = "src/repository.rs"]
 mod repository;
 
@@ -82,4 +83,18 @@ fn main() {
         .with_style("fluent-dark".into())
         .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
     slint_build::compile_with_config("ui/app.slint", style).expect("compile PulsePad UI");
+    println!("cargo:rerun-if-changed=build_support.rs");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let source = out.join("app.rs");
+    let packed = out.join("app-packed.rs");
+    let bytes = build_support::pack_font_literals(
+        std::io::BufReader::new(std::fs::File::open(&source).expect("Slint output")),
+        std::io::BufWriter::new(std::fs::File::create(&packed).expect("write compact UI")),
+    )
+    .expect("compact software fonts");
+    if bytes > 0 {
+        std::fs::rename(packed, source).expect("install compact UI in build directory");
+    } else {
+        std::fs::remove_file(packed).expect("remove unused UI copy");
+    }
 }

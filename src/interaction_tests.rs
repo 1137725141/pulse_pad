@@ -168,9 +168,10 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     d.click(268., 19.);
     assert!(d.ui.get_settings());
     assert_eq!(d.ui.get_drawer_key(), "");
-    d.click(128., 246.);
+    d.click(130., 143.);
+    d.click(128., 191.);
     assert_eq!(d.config().hidden, ["cpu"]);
-    d.click(278., 246.);
+    d.click(278., 191.);
     assert_eq!(d.config().order[..2], ["memory", "cpu"]);
     d.click(268., 19.);
     assert_eq!(d.ui.get_cards().row_count(), 3);
@@ -223,7 +224,8 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     d.click(239., 19.);
     assert!(!d.config().always_on_top);
     d.ui.invoke_open_settings();
-    d.click(284., 140.);
+    d.click(130., 95.);
+    d.click(284., 185.);
     assert!(d.ui.get_pinned() && d.config().always_on_top);
     d.ui.invoke_opacity_change(0.72);
     assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.72);
@@ -310,6 +312,8 @@ fn memo_callbacks_debounce_order_edit_delete_and_flush_on_close() {
         [
             "config.toml",
             "disk-history.json",
+            "memo-history-0.json",
+            "memo-history-1.json",
             "memos.json",
             "traffic.json"
         ]
@@ -533,7 +537,21 @@ fn native_drawer_resize_uses_only_the_target_height() {
     d.session.update_rows(vec![DetailRow::default(); 10]);
     d.advance(1);
     d.advance(1); // Dispatch the queued frame-height change.
-    assert_eq!(d.ui.window().size().height, 530);
+    let h = if d.ui.get_battery().is_empty() {
+        530
+    } else {
+        552
+    };
+    assert_eq!(d.ui.window().size().height, h);
+    // Both laptop and desktop geometries are exercised on every runner.
+    d.ui.set_battery("30%  ·  充电中".into());
+    d.ui.set_battery_health("健康 95%".into());
+    d.advance(2);
+    d.draw();
+    assert_eq!(d.ui.get_frame_height(), 552.);
+    d.ui.set_battery(Default::default());
+    d.advance(2);
+    assert_eq!(d.ui.get_frame_height(), 530.);
     d.ui.invoke_activate("cpu".into());
     d.advance(1);
     d.advance(1); // Dispatch the queued frame-height change.
@@ -979,7 +997,12 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
         value: "1.0%".into(),
     }]);
     d.advance(200);
-    d.click(280., 136.);
+    let offset = if d.ui.get_battery().is_empty() {
+        0.
+    } else {
+        22.
+    };
+    d.click(280., 136. + offset);
     assert_eq!(d.ui.get_confirm_pid(), i32::MAX);
     d.advance(3001);
     assert_eq!(d.ui.get_confirm_pid(), 0);
@@ -2128,4 +2151,132 @@ fn temporary_clips_expire_without_removing_favorites() {
     assert!(!history.expire(at + 599999, 10));
     assert!(history.expire(at + 600000, 10));
     assert_eq!(d.session.memo.borrow().saved_clips, ["keep"]);
+}
+
+#[test]
+fn note_preview_week_and_private_history_are_reachable_and_restore_only_after_confirmation() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.draw();
+    d.click(235., 367.);
+    d.draw();
+    assert_eq!(d.ui.get_focus_week().row_count(), 7);
+    d.click(50., 101.);
+    d.click(160., 54.);
+    d.click(280., 94.);
+    d.draw();
+    let body = "# Plan\n- item\n> quote";
+    d.ui.set_note_body(body.into());
+    d.ui.invoke_changed_text(body.into());
+    d.click(128., 94.);
+    d.draw();
+    assert_eq!(d.ui.get_note_preview().row_count(), 3);
+    d.ui.invoke_changed_text("ignored".into());
+    d.key(platform::Key::Escape);
+    d.draw();
+    assert_eq!(d.ui.get_note_preview().row_count(), 0);
+    assert_eq!(d.ui.get_note_body(), body);
+    d.click(43., 95.);
+    d.click(289., 144.);
+    d.advance(401);
+    assert!(load(&d.dir).unwrap().1.notes.is_empty());
+    d.ui.invoke_open_settings();
+    d.draw();
+    d.click(130., 335.);
+    d.draw();
+    assert_eq!(d.ui.get_history_entries().row_count(), 1);
+    d.click(247., 220.);
+    assert!(load(&d.dir).unwrap().1.notes.is_empty());
+    d.click(247., 220.);
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, body);
+    assert!(!d.ui.get_can_undo());
+    d.ui.invoke_toggle_mask();
+    d.ui.invoke_memo_history(0);
+    d.ui.invoke_memo_history(-2);
+    assert_eq!(d.session.memo.borrow().notes[0].content, body);
+    assert_eq!(d.ui.get_history_entries().row_count(), 2);
+    d.ui.invoke_toggle_mask();
+    d.draw();
+    d.click(264., 194.);
+    d.draw();
+    assert_eq!(d.ui.get_history_entries().row_count(), 2);
+    d.click(264., 194.);
+    assert_eq!(d.ui.get_history_entries().row_count(), 0);
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, body);
+}
+
+#[test]
+fn keyboard_clipboard_navigation_filter_and_privacy_are_coherent() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_select_clipboard();
+    assert!(d.session.cfg.borrow().filter_sensitive);
+    d.session.record_clipboard(&d.ui, "123456");
+    assert_eq!(d.ui.get_clips().row_count(), 0);
+    d.ui.invoke_preference(4);
+    d.session.record_clipboard(&d.ui, "123456");
+    assert_eq!(d.ui.get_clips().row_count(), 1);
+    d.ui.invoke_preference(4);
+    assert_eq!(d.ui.get_clips().row_count(), 0);
+    for i in 0..12 {
+        d.session.record_clipboard(&d.ui, &format!("item {i}"));
+    }
+    d.draw();
+    for _ in 0..13 {
+        d.key(platform::Key::DownArrow);
+    }
+    d.draw();
+    assert_eq!(d.ui.get_clip_cursor(), 11);
+    d.key(platform::Key::UpArrow);
+    assert_eq!(d.ui.get_clip_cursor(), 10);
+    d.key(platform::Key::Return);
+    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    d.session.record_clipboard(&d.ui, "another");
+    assert_eq!(d.ui.get_clip_cursor(), -1);
+    d.ui.invoke_clipboard_action(-1, "privacy".into());
+    d.ui.invoke_clipboard_action(0, "copy".into());
+    assert_eq!(d.ui.get_copy_status(), "已请求复制");
+    d.ui.invoke_toggle_mask();
+    d.key(platform::Key::DownArrow);
+    assert_eq!(d.ui.get_clip_cursor(), -1);
+    d.ui.invoke_clipboard_action(0, "save".into());
+    assert!(d.session.memo.borrow().saved_clips.is_empty());
+}
+
+#[test]
+fn task_drag_and_snooze_survive_restart_without_moving_another_row() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    for title in ["A", "B", "C"] {
+        d.ui.invoke_add(title.into());
+    }
+    d.draw();
+    let button = PointerEventButton::Left;
+    let start = slint::LogicalPosition::new(90., 142.);
+    let end = slint::LogicalPosition::new(90., 208.);
+    for e in [
+        WindowEvent::PointerMoved { position: start },
+        WindowEvent::PointerPressed {
+            position: start,
+            button,
+        },
+        WindowEvent::PointerMoved { position: end },
+        WindowEvent::PointerReleased {
+            position: end,
+            button,
+        },
+    ] {
+        d.ui.window().dispatch_event(e);
+    }
+    d.draw();
+    assert_eq!(d.ui.get_tasks().row_data(2).unwrap().title, "A");
+    d.click(222., 208.);
+    d.draw();
+    d.click(95., 360.);
+    let tasks = load(&d.dir).unwrap().1.tasks;
+    assert_eq!(tasks[2].text, "A");
+    assert!(tasks[2].snooze_at.unwrap() >= memo::now() + 590_000);
+    assert!(tasks[0].deadline().is_none());
+    d.ui.invoke_task_action(2, "done".into());
+    assert!(d.session.memo.borrow().tasks[2].deadline().is_none());
 }

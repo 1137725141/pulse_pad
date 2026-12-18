@@ -83,6 +83,7 @@ pub struct Config {
     pub edge_hide: bool,
     pub snap: bool,
     pub tray_cpu: bool,
+    pub filter_sensitive: bool,
     pub displays: std::collections::BTreeMap<String, [i32; 2]>,
     pub clipboard_pause_until: Option<u64>,
     pub alerts_enabled: bool,
@@ -116,6 +117,7 @@ impl Default for Config {
             edge_hide: false,
             snap: true,
             tray_cpu: false,
+            filter_sensitive: true,
             displays: Default::default(),
             clipboard_pause_until: None,
             alerts_enabled: true,
@@ -143,6 +145,7 @@ impl Config {
             self.snap,
             self.edge_hide,
             self.tray_cpu,
+            self.filter_sensitive,
         ])
     }
     pub fn normalize(&mut self) {

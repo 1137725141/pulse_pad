@@ -8,7 +8,7 @@ component Caption inherits Text {
 // Only the selected link owns an image. A host's normal sampling cadence
 // drives this drawer, including while switching between the two measurements.
 export component LinkHistory inherits Rectangle {
-    in property <string> quality;
+    in property <string> quality; in property <string> public-quality;
     private property <bool> full-day;
     in property <LinkChart> chart;
     in property <bool> dual;
@@ -51,16 +51,25 @@ export component LinkHistory inherits Rectangle {
         text: root.chart.changes.length > 0 ? root.chart.changes[root.current] +
             (root.chart.changes.length > 1 ? "   " + (root.current+1) + "/" + root.chart.changes.length + " ›" : "") :
             root.chart.count + " 次采样  ·  缺测留白"; }
-    if root.chart.changes.length > 1: TouchArea {
+    if !root.full-day && root.chart.changes.length > 1: TouchArea {
         x: 9px; y: 118px; width: 223px; height: 26px; mouse-cursor: pointer;
         clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
     }
-    Action { x: 245px; y: 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.cpu; type-size: 11px;
-        triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
     if root.full-day: Rectangle {
-        x: 0px; y: 29px; width: parent.width; height: 89px; background: #202734; border-radius: 8px;
-        Caption {x: 12px; height: 25px; text: "主线路 · 最近 24 小时（按小时）"; font-family: Theme.label-font(self.text);}
-        Text { x: 12px; y: 26px; width: parent.width - 20px; height: 56px; font-size: 12px;
-            text: root.quality; font-family: Theme.label-font(self.text); color: Theme.text; }
+        x: 0px; y: 29px; width: parent.width; height: 115px; background: #202734; border-radius: 8px;
+        for external[i] in [false,true]: Rectangle {
+            x: 7px + i * 143px; y: 0px; width: root.dual ? 141px : parent.width - 14px; height: 112px;
+            visible: !external || root.dual;
+            border-radius: 7px;
+            background: root.public-link == external ? #89bdff0a : transparent;
+            Caption {x: 6px; y: 2px; height: 20px; width: parent.width - 14px; color: external ? Theme.memory : Theme.cpu;
+                text: (root.dual ? (external ? "公网" : "内网") : "主线路") + "  ·  24h"; font-family: Theme.label-font(self.text);}
+            Text { x: 6px; y: 24px; width: parent.width - 9px; height: 84px; font-size: 11px;
+                text: external ? root.public-quality : root.quality; font-family: Theme.label-font(self.text); color: Theme.text;
+                wrap: no-wrap; overflow: elide; }
+        }
     }
+    Action { x: 245px; y: root.full-day ? 30px : 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.cpu; type-size: 11px;
+        triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
+
 }

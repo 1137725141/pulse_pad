@@ -10,60 +10,13 @@ use std::{
 };
 
 #[derive(Default)]
-pub struct Power(Option<(Instant, bool)>);
-impl Power {
-    pub fn battery(&mut self, now: Instant) -> bool {
-        if let Some((at, battery)) = self.0 {
-            if now.duration_since(at).as_secs() < 60 {
-                return battery;
-            }
-        }
-        #[cfg(target_os = "linux")]
-        let battery = std::fs::read_dir("/sys/class/power_supply")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|e| {
-                std::fs::read_to_string(e.path().join("status"))
-                    .is_ok_and(|s| s.trim() == "Discharging")
-            });
-        #[cfg(target_os = "macos")]
-        let battery = on_battery();
-        self.0 = Some((now, battery));
-        battery
-    }
-}
-#[cfg(target_os = "macos")]
-fn on_battery() -> bool {
-    type Object = *const std::ffi::c_void;
-    #[link(name = "IOKit", kind = "framework")]
-    extern "C" {
-        fn IOPSCopyPowerSourcesInfo() -> Object;
-        fn IOPSGetProvidingPowerSourceType(info: Object) -> Object;
-    }
-    #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" {
-        fn CFRelease(info: Object);
-        fn CFStringGetCString(s: Object, bytes: *mut i8, len: isize, encoding: u32) -> u8;
-    }
-    unsafe {
-        let info = IOPSCopyPowerSourcesInfo();
-        if info.is_null() {
-            return false;
-        }
-        let source = IOPSGetProvidingPowerSourceType(info);
-        let mut buf = [0i8; 64];
-        let result = !source.is_null()
-            && CFStringGetCString(source, buf.as_mut_ptr(), 64, 0x08000100) != 0
-            && std::ffi::CStr::from_ptr(buf.as_ptr()).to_bytes() == b"Battery Power";
-        CFRelease(info);
-        result
-    }
-}
-#[derive(Default)]
 pub struct Position {
     settle: Timer,
     hide: Timer,
+    slide: Timer,
+    auto_position: Cell<Option<[i32; 2]>>,
+    anchor: Cell<Option<[i32; 2]>>,
+    pub input_changed: Cell<bool>,
     tucked: Cell<Option<[i32; 2]>>,
     inside: Cell<bool>,
 }
@@ -95,15 +48,36 @@ fn snap(pos: i32, start: i32, end: i32, d: i32) -> i32 {
 }
 impl Session {
     pub fn saved_position(&self, ui: &App) -> Option<[i32; 2]> {
+        self.position.slide.stop();
+        self.position.hide.stop();
         self.position.tucked.set(None);
+        self.position.anchor.set(None);
         let cfg = self.cfg.borrow();
         ui.window()
             .with_winit_window(|w| cfg.displays.get(&layout(w)).copied())
             .flatten()
             .or(cfg.window_position)
     }
+    pub fn restore_anchor(
+        &self,
+        saved: [i32; 2],
+        applied: [i32; 2],
+        screen: [i32; 2],
+        dimensions: [u32; 2],
+    ) {
+        // Restore the pre-drawer anchor only on the same display. A detached
+        // display must not pull a newly placed window back out of view.
+        let inside =
+            (0..2).all(|i| saved[i] >= screen[i] && saved[i].abs_diff(screen[i]) < dimensions[i]);
+        self.position
+            .anchor
+            .set((inside && saved != applied).then_some(saved));
+    }
     pub fn remember(self: &Rc<Self>, pos: [i32; 2]) {
-        if self.position.tucked.get().is_some() {
+        if self.position.is_tucked()
+            || self.position.slide.running()
+            || self.position.auto_position.get() == Some(pos)
+        {
             return;
         }
         let weak = Rc::downgrade(self);
@@ -117,6 +91,14 @@ impl Session {
                     return;
                 }
                 ui.window().with_winit_window(|w| {
+                    if s.position.auto_position.get() == Some(pos)
+                        || s.position.slide.running()
+                        || w.outer_position().is_ok_and(|p| [p.x, p.y] != pos)
+                    {
+                        return;
+                    }
+                    s.position.auto_position.set(None);
+                    s.position.anchor.set(None);
                     let Some(m) = w.current_monitor() else { return };
                     let p = m.position();
                     let z = m.size();
@@ -149,13 +131,86 @@ impl Session {
             },
         );
     }
-    pub fn edge_enter(&self) {
+    pub fn fit_frame(&self, ui: &App, size: slint::PhysicalSize) {
+        if self.position.is_tucked() || self.position.slide.running() || !ui.window().is_visible() {
+            return;
+        }
+        ui.window().with_winit_window(|w| {
+            let (Some(m), Ok(p)) = (w.current_monitor(), w.outer_position()) else {
+                return;
+            };
+            let (origin, screen) = (m.position(), m.size());
+            let here = [p.x, p.y];
+            // Some X11 window managers report the last drag only on the
+            // next resize. Detect the new origin before the debounce fires.
+            // A move on both axes cannot be a vertical drawer adjustment.
+            let moved = self
+                .position
+                .auto_position
+                .get()
+                .is_some_and(|last| last[0] != here[0] && last[1] != here[1]);
+            let anchor = self
+                .position
+                .anchor
+                .get()
+                .filter(|_| !moved)
+                .unwrap_or(here);
+            let target = crate::desktop_state::clamp_position(
+                anchor,
+                [origin.x, origin.y],
+                [screen.width, screen.height],
+                [size.width, size.height],
+            );
+            // A tall drawer can push the panel up. Preserve the user's drag
+            // anchor, even through intermediate frames of the resize.
+            // An intermediate off-screen frame from a just-finished edge
+            // slide must never become the anchor for future resizes.
+            self.restore_anchor(
+                anchor,
+                target,
+                [origin.x, origin.y],
+                [screen.width, screen.height],
+            );
+            if [p.x, p.y] != target {
+                self.move_transient(w, target);
+            }
+        });
+    }
+    pub fn move_transient(&self, w: &Window, pos: [i32; 2]) {
+        self.position.auto_position.set(Some(pos));
+        w.set_outer_position(PhysicalPosition::new(pos[0], pos[1]));
+    }
+    fn slide(self: &Rc<Self>, from: i32, dest: [i32; 2]) {
+        self.position.settle.stop();
+        let start = Instant::now();
+        let weak = Rc::downgrade(self);
+        self.position
+            .slide
+            .start(TimerMode::Repeated, Duration::from_millis(16), move || {
+                let Some(s) = weak.upgrade() else { return };
+                let Some(ui) = s.ui.upgrade() else { return };
+                let t = (start.elapsed().as_secs_f64() / 0.12).min(1.);
+                let x = dest[0] as f64 + (from - dest[0]) as f64 * (1. - t).powi(3);
+                ui.window()
+                    .with_winit_window(|w| s.move_transient(w, [x.round() as i32, dest[1]]));
+                if t >= 1. {
+                    s.position.slide.stop();
+                }
+            });
+    }
+    pub fn edge_enter(self: &Rc<Self>) {
         self.position.inside.set(true);
         self.position.hide.stop();
         if let Some(p) = self.position.tucked.take() {
             if let Some(ui) = self.ui.upgrade() {
-                ui.window()
-                    .with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(p[0], p[1])));
+                ui.window().with_winit_window(|w| {
+                    if let Ok(current) = w.outer_position() {
+                        self.slide(current.x, p);
+                    } else {
+                        self.move_transient(w, p);
+                    }
+                });
+                self.refresh(&ui, crate::Refresh::View);
             }
         }
     }
@@ -174,6 +229,8 @@ impl Session {
                 if s.position.inside.get()
                     || !ui.window().is_visible()
                     || !s.cfg.borrow().edge_hide
+                    || ui.get_passthrough()
+                    || s.position.is_tucked()
                     || ui.get_settings()
                     || ui.get_pad()
                 {
@@ -201,10 +258,35 @@ impl Session {
                         return;
                     };
                     s.position.tucked.set(Some([p.x, p.y]));
-                    w.set_outer_position(PhysicalPosition::new(x, p.y));
+                    s.slide(p.x, [x, p.y]);
                 });
+                if s.position.is_tucked() {
+                    s.refresh(&ui, crate::Refresh::View);
+                }
             },
         );
+    }
+    // Click-through is session-only. A second launch must always regain
+    // pointer input, including when no tray host is present.
+    pub fn set_passthrough(self: &Rc<Self>, ui: &App, enabled: bool) {
+        if enabled && self.instance.borrow().is_none() {
+            return;
+        }
+        self.edge_enter();
+        if ui
+            .window()
+            .with_winit_window(|w| w.set_cursor_hittest(!enabled).is_ok())
+            != Some(true)
+        {
+            self.feedback(ui, "暂不支持");
+            return;
+        }
+        self.position.input_changed.set(true);
+        ui.set_passthrough(enabled);
+        if enabled && ui.get_settings() {
+            self.toggle_settings(ui);
+        }
+        self.feedback(ui, if enabled { "已穿透" } else { "已恢复" });
     }
     pub fn mini_jump(self: &Rc<Self>, ui: &App, x: f32) {
         if !ui.get_mini() || ui.get_task_clock().task > 0 {

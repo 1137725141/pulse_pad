@@ -226,6 +226,8 @@ impl Session {
                 new.policy.minutes = ui.get_policy_delay() as u64;
                 new.policy.recovery = ui.get_policy_recovery();
                 new.policy.quiet = ui.get_policy_quiet();
+                new.policy.resources = ui.get_policy_resources();
+                new.policy.traffic = ui.get_policy_traffic();
             }
             if next.iter().enumerate().any(|(idx, c)| {
                 idx + 1 != i && endpoint(&c.url).is_ok_and(|(url, _)| url == new.url)
@@ -259,6 +261,8 @@ impl Session {
                 if prev.public_address != next.public_address {
                     hosts[i - 1].public = Host::public_probe(next);
                     hosts[i - 1].comparison = Default::default();
+                    hosts[i - 1].public_stats = Default::default();
+                    hosts[i - 1].last_comparison = None;
                 }
             } else {
                 hosts[i - 1] = Host::new(next);

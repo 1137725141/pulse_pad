@@ -4,6 +4,69 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Best-effort hints only. Never log the candidate or retain a match.
+pub fn sensitive(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.len() > 8192 {
+        return true;
+    }
+    let digits = text.bytes().filter(u8::is_ascii_digit).count();
+    if (4..=8).contains(&digits)
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-'))
+    {
+        return true;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("private key-----")
+        || lower.contains("验证码")
+        || lower.contains("one-time code")
+        || lower.contains("otpauth:")
+    {
+        return true;
+    }
+    if lower
+        .split(|c: char| c.is_whitespace() || "=:,;\"'".contains(c))
+        .any(|part| {
+            part.len() >= 12
+                && [
+                    "ghp_",
+                    "gho_",
+                    "ghs_",
+                    "ghr_",
+                    "ghu_",
+                    "github_pat_",
+                    "sk-",
+                    "aiza",
+                    "akia",
+                    "xoxb-",
+                    "xoxp-",
+                    "eyj",
+                ]
+                .iter()
+                .any(|prefix| part.starts_with(prefix))
+        })
+    {
+        return true;
+    }
+    lower.lines().any(|line| {
+        if line.contains("bearer ") || line.contains("authorization:") {
+            return true;
+        }
+        let Some((lhs, rhs)) = line.split_once(['=', ':']) else {
+            return false;
+        };
+        !rhs.trim().is_empty()
+            && [
+                "password", "passwd", "secret", "token", "api_key", "apikey", "api-key", "cookie",
+                "密码", "口令",
+            ]
+            .iter()
+            .any(|key| lhs.trim_end_matches([' ', '\t', '"', '\'']).ends_with(key))
+    })
+}
+
 #[derive(Default)]
 pub struct ClipboardHistory(pub VecDeque<(String, u64)>);
 impl ClipboardHistory {
@@ -20,6 +83,9 @@ impl ClipboardHistory {
         self.0.push_front((text.into(), now));
         self.0.truncate(25);
         true
+    }
+    pub fn remove_sensitive(&mut self) {
+        self.0.retain(|(s, _)| !sensitive(s));
     }
     pub fn expire(&mut self, now: u64, minutes: u64) -> bool {
         if !matches!(minutes, 10 | 60) {
@@ -148,6 +214,31 @@ impl Alerts {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn filter_is_local_and_recognizes_codes_and_labelled_values() {
+        for text in [
+            "123 456",
+            "0000",
+            "验证码 123456",
+            "one-time code 012345",
+            "PRIVATE KEY-----",
+        ] {
+            assert!(super::sensitive(text));
+        }
+        for lhs in ["password", "api-key", "app_token", "Cookie"] {
+            assert!(super::sensitive(&format!("{lhs} = {}", 123)));
+        }
+        for text in [
+            "查看密码管理工具",
+            "do homework",
+            "12345 notebooks",
+            "git status",
+            "cargo test",
+        ] {
+            assert!(!super::sensitive(text));
+        }
+    }
+
     use super::*;
     #[test]
     fn clipboard_limits_dedup_and_memory_bound() {

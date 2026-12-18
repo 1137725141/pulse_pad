@@ -1,16 +1,20 @@
 import { ListView } from "std-widgets.slint";
 import { Reminder } from "../components/reminder.slint";
-import { Theme, TaskRow, TaskClock, ReminderDraft, SearchButton, Action } from "../theme.slint";
+import { Theme, FocusDay, TaskRow, TaskClock, ReminderDraft, SearchButton, Action } from "../theme.slint";
 
 export component Tasks inherits Rectangle {
     in property <TaskClock> clock;
+    in property <[FocusDay]> focus-week;
+    private property <bool> weekly;
+    private property <int> drop-row: -1;
+    callback move-task(int,int);
     in property <string> remaining;
     in property <bool> timer-busy;
     callback link-task(int,int,bool);
     in property <[TaskRow]> tasks;
     in property <int> completed;
     in property <int> quick-task;
-    changed quick-task => { root.selected-task = -1; root.editing-key = -1; }
+    changed quick-task => { root.weekly = false; root.selected-task = -1; root.editing-key = -1; }
     in property <int> focus-task;
     private property <int> selected-task: -1;
     private property <int> selected-row;
@@ -24,7 +28,7 @@ export component Tasks inherits Rectangle {
     callback add(string); callback task-action(int, string);
     callback rename-task(int, string); callback clear-done();
 
-    if root.selected-task == -1: Rectangle {
+    if root.selected-task == -1 && !root.weekly: Rectangle {
         Rectangle {
             x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 8px; background: Theme.card;
             border-width: 1px; border-color: input.has-focus ? Theme.cpu.with-alpha(0.5) : Theme.frame;
@@ -61,7 +65,7 @@ export component Tasks inherits Rectangle {
                     width: list.visible-width; height: 33px; border-radius: 6px;
                     property <bool> linked: root.clock.task == task.index-key + 1;
                     property <length> clock-width: self.linked ? 63px : task.due == "" ? 27px : 85px;
-                    background: self.linked ? Theme.memory.with-alpha(0.13) : root.focus-task == i ? Theme.cpu.with-alpha(0.15) : task.starred && !task.done ? Theme.cpu.with-alpha(0.045) : transparent;
+                    background: root.drop-row == i ? Theme.cpu.with-alpha(0.22) : self.linked ? Theme.memory.with-alpha(0.13) : root.focus-task == i ? Theme.cpu.with-alpha(0.15) : task.starred && !task.done ? Theme.cpu.with-alpha(0.045) : transparent;
                     Rectangle { x: 27px; y: 32px; width: parent.width - 30px; height: 1px; background: Theme.divider; }
                     Rectangle {
                         // The software renderer truncates subpixel borders at 85% scale.
@@ -91,7 +95,23 @@ export component Tasks inherits Rectangle {
                         function begin() {
                             root.editing-key = task.index-key; editor.text = task.title; editor.focus(); editor.select-all();
                         }
-                        clicked => { self.begin(); } accessible-action-default => { self.begin(); }
+                        property <bool> dragging;
+                        moved => {
+                            if self.pressed && abs(self.mouse-y - self.pressed-y) >= 9px {
+                                self.dragging = true;
+                                root.drop-row = clamp(i + round((self.mouse-y - self.pressed-y) / 33px), 0, root.tasks.length - 1);
+                                if root.tasks[root.drop-row].done || root.tasks[root.drop-row].starred != task.starred {root.drop-row = -1;}
+                            }
+                        }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.up && self.dragging && root.drop-row >= 0 && root.drop-row != i {
+                                root.move-task(task.index-key,root.tasks[root.drop-row].index-key);
+                            }
+                            if e.kind != PointerEventKind.move {
+                                root.drop-row = -1; self.dragging = false;
+                            }
+                        }
+                        clicked => { if !self.dragging { self.begin(); } } accessible-action-default => { self.begin(); }
                     }
                     editor := TextInput {
                         x: label.x; width: label.width; height: parent.height; visible: !label.visible;
@@ -136,11 +156,13 @@ export component Tasks inherits Rectangle {
         Text { x: 8px; y: parent.height - 27px; height: 26px; color: Theme.label;
             font-family: Theme.ui-font; font-size: 11px; vertical-alignment: center;
             text: (root.tasks.length - root.completed) + " 项未完成"; }
-        SearchButton { x: root.completed > 0 && root.clock.today > 0 ? 74px : 132px; y: parent.height - 26px; description: "搜索全部备忘"; triggered => {root.open-search();} }
-        if root.clock.today > 0: Text {
-            x: root.completed > 0 ? 100px : 161px; y: parent.height - 27px; width: root.completed > 0 ? 105px : 132px; height: 26px;
-            text: root.completed > 0 ? "今日 " + root.clock.rounds + "轮 · " + root.clock.today + "m" : "今日 " + root.clock.rounds + " 轮 · " + root.clock.today + " 分钟"; overflow: elide; font-family: Theme.label-font(self.text);
-            horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.memory;
+        SearchButton { x: root.completed > 0 ? 77px : 132px; y: parent.height - 26px; description: "搜索全部备忘"; triggered => {root.open-search();} }
+        Action {
+            x: root.completed > 0 ? 105px : 161px; y: parent.height - 26px; width: root.completed > 0 ? 102px : 137px; height: 24px;
+            label: root.clock.today == 0 ? "专注统计  ›" : root.completed > 0 ? root.clock.rounds + "轮 · " + root.clock.today + "m  ›" : "今日 " + root.clock.rounds + " 轮 · " + root.clock.today + "m  ›";
+            description: "最近七天专注"; family: Theme.label-font(self.label); type-size: 11px; ink: Theme.memory;
+            background: self.hovered ? Theme.hover : Theme.memory.with-alpha(0.08);
+            triggered => {root.weekly = true;}
         }
         if root.completed > 0: Action {
             x: parent.width - 86px; y: parent.height - 27px; width: 84px; height: 26px; label: "清理已完成";
@@ -148,7 +170,35 @@ export component Tasks inherits Rectangle {
             triggered => { root.editing-key = -1; root.clear-done(); }
         }
     }
+    if root.weekly: Rectangle {
+        border-radius: 12px; background: Theme.card;
+        Action { x: 6px; y: 8px; width: 62px; height: 26px; label: "← 返回"; family: Theme.captions; ink: Theme.label;
+            triggered => { root.weekly = false; } }
+        Text { x: 83px; y: 9px; width: 133px; height: 24px; font-size: 13px;
+            horizontal-alignment: center; vertical-alignment: center; color: Theme.text;
+            text: "最近 7 天专注"; font-family: Theme.label-font(self.text); }
+        Text { x: 17px; y: 50px; height: 33px; font-size: 20px; color: Theme.memory;
+            text: root.clock.week-minutes + " 分钟"; font-family: Theme.label-font(self.text); }
+        Text { x: 165px; y: 57px; width: 116px; height: 23px; font-size: 12px;
+            text: "共 " + root.clock.week-rounds + " 轮"; horizontal-alignment: right;
+            color: Theme.label; font-family: Theme.label-font(self.text); }
+        for day[i] in root.focus-week: Rectangle {
+            x: 10px + i*40px; y: 96px; width: 40px; height: 144px;
+            Rectangle { x: 12px; y: 22px; width: 16px; height: 94px; border-radius: 5px; background: Theme.field; }
+            if day.minutes > 0: Rectangle { x: 12px; y: 116px - self.height; width: 16px; height: max(4px,day.fraction*94px);
+                border-radius: 5px; background: Theme.memory.with-alpha(i == 6 ? 1 : 0.68); }
+            Text { y: 0px; width: parent.width; height: 19px; horizontal-alignment: center;
+                text: day.minutes == 0 ? "–" : day.minutes; font-size: 11px; color: Theme.text; font-family: Theme.numbers; }
+            Text { y: 122px; width: parent.width; height: 20px; horizontal-alignment: center;
+                text: i == 6 ? "今天" : day.date + "日"; font-size: 11px; color: i == 6 ? Theme.memory : Theme.label;
+                font-family: Theme.label-font(self.text); }
+        }
+        Text { x: 12px; y: 252px; width: parent.width - 24px; height: 26px; font-size: 12px;
+            text: "今日 " + root.clock.rounds + " 轮 · " + root.clock.today + " 分钟  /  仅统计完整专注";
+            horizontal-alignment: center; color: Theme.label; font-family: Theme.label-font(self.text); }
+    }
     if root.selected-task >= 0: Reminder {
+        later(a) => {root.task-action(root.selected-task,a);}
         linked: root.clock.task == root.selected-task + 1; busy: root.timer-busy;
         today: root.clock.today; prior-minutes: root.tasks[root.selected-row].minutes;
         current-work: root.clock.work; finished: root.clock.finished;

@@ -131,11 +131,14 @@ def verify(binary, temp):
         return dict(s.split("=", 1) for s in output("xdotool", "getwindowgeometry", "--shell", win).splitlines() if "=" in s)
 
     def height(px):
-        wait_for(lambda: int(geometry()["HEIGHT"]) == px, f"expected window height {px}, got {geometry()}")
+        sizes = (530, 552) if px == 530 else (px,)  # optional local laptop battery row
+        wait_for(lambda: int(geometry()["HEIGHT"]) in sizes, f"expected window height {sizes}, got {geometry()}")
 
     def tenth_row(card_center, grouped=True):
         # Sample both text columns in row ten, below the segmented control.
         y = card_center - 30 + 60 + 23 + 9 * 19 + (18 if card_center == 138 else 0)
+        if card_center == 72 and geometry()["HEIGHT"] == "552":
+            y += 22
         pixel = capture(win)
         return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
                    for x, width in [(21, 165), (233, 64) if grouped else (185, 76)])
@@ -276,75 +279,96 @@ def verify(binary, temp):
         setting("privacy_mask", "true")
         key("ctrl+shift+p")
         setting("privacy_mask", "false")
-        click(284, 140)
+        def group(i):
+            click(118, 95 + i * 48)
+
+        def toggle_option(y, name, default):
+            for state in [not default, default]:
+                click(274, y)
+                setting(name, str(state).lower())
+
+        group(0)
+        click(274, 185)
         wait_for(is_above, "settings did not restore native pin")
         setting("always_on_top", "true")
-        output("xdotool", "mousemove", "--window", win, 237, 110, "mousedown", 1,
-               "mousemove", "--window", win, 145, 110, "mouseup", 1)
+        output("xdotool", "mousemove", "--window", win, 237, 154, "mousedown", 1,
+               "mousemove", "--window", win, 145, 154, "mouseup", 1)
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "slider drag did not update window alpha")
-        click(247, 178)
-        setting("refresh_seconds", "2")
-        click(286, 178)
-        setting("refresh_seconds", "3")
-        click(213, 178)
-        setting("refresh_seconds", "1")
-        click(131, 246)
+        toggle_option(217, "snap", True)
+        toggle_option(249, "edge_hide", False)
+        # A second launch must rescue an input-transparent window without
+        # hiding it or persisting a setting that would lock the user out.
+        click(274, 281)
+        height(310)
+        click(81, 18)
+        height(310)
+        subprocess.run([binary], env=env, check=True, timeout=5)
+        win = window(app)
+        height(310)
+        click(269, 19)
+        height(428)
+        group(1)
+        for x, n in [(246, 2), (280, 3), (209, 1)]:
+            click(x, 135)
+            setting("refresh_seconds", str(n))
+        click(131, 191)
         setting("hidden", '["cpu"]')
-        click(131, 246)
+        click(131, 191)
         setting("hidden", "[]")
-        # Choose the first detected device, then return to automatic selection.
-        click(150, 412)
+        toggle_option(305, "snapshots", False)
+        group(0)  # The open group scrolls its heading into view.
+        group(2)
+        click(150, 181)
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
-        click(150, 392)
+        click(150, 157)
         wait_for(lambda: "selected = " not in settings.read_text(), "automatic interface selection failed")
-        # Scroll the outer settings view, clear of the nested interface list.
-        output("xdotool", "mousemove", "--window", win, 14, 205, "click", "--repeat", 18, "5")
-        time.sleep(.3)
-        for row, name in enumerate(["snapshots", "snap", "edge_hide", "tray_cpu"]):
-            default = name == "snap"
-            for state in [not default, default]:
-                click(281, 286 + 33 * row)
-                setting(name, str(state).lower())
-        # One X11 wheel notch restores 120px of the 150px preferences section.
-        output("xdotool", "mousemove", "--window", win, 14, 205, "click", 4)
-        time.sleep(.3)
-        autostart = temp / "autostart" / "pulse_pad.desktop"
-        click(281, 83)
-        wait_for(autostart.exists, "autostart toggle failed")
-        assert 'StartupWMClass=pulse_pad' in autostart.read_text()
-        click(281, 83)
-        wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
-        # Check the trailing glyphs too. The short UI font only drew 关闭 and 进.
-        pixel = capture(win)
-        for y, width in [(133, 84), (167, 48)]:
-            assert contrast_on_white(pixel, (23 + width - 20, y - 10, 20, 20)) >= 2.5, y
-        # These three toggles share a group. Exercise the actual hit areas
-        # and verify each change independently after scrolling to the end.
-        click(281, 206)
+        assert contrast_on_white(capture(win), (50, 241, 20, 20)) >= 2.5
+        click(274, 283)
         setting("vps_background", "false")
         setting("alerts_enabled", "true")
         setting("close_to_tray", "false")
-        click(281, 167)
+        click(274, 251)
         setting("alerts_enabled", "false")
-        click(281, 206)
+        click(274, 283)
         setting("vps_background", "true")
         setting("alerts_enabled", "false")
-        click(281, 167)
+        click(274, 251)
         setting("alerts_enabled", "true")
-        assert not autostart.exists()
-        click(281, 280)
-        setting("auto_check_updates", "true")
-        click(281, 280)
-        setting("auto_check_updates", "false")
-        click(105, 310)
+        group(0)
+        group(3)
+        def mini_options():
+            values = re.search(r'^mini_metrics\s*=\s*\[([^\]]+)\]', settings.read_text(), re.M)
+            return re.findall(r'"(\w+)"', values[1]) if values else []
+        click(258, 177)
+        wait_for(lambda: mini_options() == ["cpu", "memory", "network"], "Mini network layout")
+        click(204, 177)
+        wait_for(lambda: mini_options() == ["cpu", "memory", "timer"], "Mini focus layout")
+        click(112, 139)
+        group(4)
+        autostart = temp / "autostart" / "pulse_pad.desktop"
+        click(274, 203)
+        wait_for(autostart.exists, "autostart toggle failed")
+        assert 'StartupWMClass=pulse_pad' in autostart.read_text()
+        click(274, 203)
+        wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
+        assert contrast_on_white(capture(win), (87, 226, 20, 20)) >= 2.5
+        toggle_option(236, "close_to_tray", False)
+        toggle_option(269, "tray_cpu", False)
+        click(112, 161)
+        group(5)
+        toggle_option(136, "filter_sensitive", True)
+        group(0)
+        group(6)
+        toggle_option(255, "auto_check_updates", False)
+        click(105, 286)
         key("ctrl+a")
         entered("invalid-repository")
         setting("github_repo", '"invalid-repository"')
         def status_pixels():
             pixel = capture(win)
-            return tuple(pixel(x, y) for y in range(324, 344) for x in range(23, 216))
+            return tuple(pixel(x, y) for y in range(307, 359) for x in range(23, 216))
         before_check = status_pixels()
-        click(61, 359)
+        click(61, 383)
         wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
         height(310)
@@ -411,17 +435,19 @@ def verify(binary, temp):
             height(310)
         click(269, 19)
         height(428)
-        click(130, 246)
+        group(1)
+        click(130, 191)
         setting("hidden", '["cpu"]')
-        click(278, 246)
+        click(278, 191)
         # Mini metrics use the same names. Check only the actual card order.
         order = re.search(r'^order\s*=\s*\[([^\]]+)\]', settings.read_text(), re.M)
         assert order and re.findall(r'"(\w+)"', order[1]) == ["memory", "cpu", "storage", "network"]
         click(36, 19)
         height(244)
         click(269, 19)
-        click(130, 273)
-        click(250, 273)
+        group(1)
+        click(130, 218)
+        click(250, 218)
         click(36, 19)
         height(310)
         key("ctrl+t")
@@ -656,7 +682,9 @@ def verify_agent(binary, temp):
     command = [binary, "--agent", "--listen", endpoint, "--token-file", private]
     checkpoint = config / "agent-traffic.json"
     with process(command, env=headless) as agent:
+        summary = {}
         def get_summary():
+            nonlocal summary
             client = http.client.HTTPConnection(address, port, timeout=3)
             try:
                 client.request("GET", "/v1/summary", headers={"Authorization": f"Bearer {key}"})
@@ -739,6 +767,12 @@ poll_interval_secs = 1
             wait_for(lambda: both_readings(False), "public disconnect must not mark the agent offline")
             click(220, 95)
             height(362)
+            click(252, 181)
+            def both_columns():
+                pixel = capture(win)
+                return all(contrast_on_white(pixel, (x, 223, 119, 74)) >= 3 for x in (29, 169))
+            wait_for(both_columns, "missing 24h public or private observations")
+            click(252, 181)
             click(220, 114)
             height(362)
             click(220, 114)
@@ -788,7 +822,9 @@ poll_interval_secs = 1
             click(132, 155)
             output("xdotool", "type", "--clearmodifiers", "100")
             click(261, 268)
-            height(520)
+            # The current agent reports daily totals. The extra row shows
+            # the remaining daily allowance even before a forecast exists.
+            height(542 if summary.get("daily") and summary.get("traffic") else 520)
             assert "gb = 100" in settings.read_text()
             click(184, 84)
             height(516)
@@ -920,6 +956,120 @@ def verify_compact_host_menu(binary, temp):
         print("2x compact VPS menus paused and resumed the right loopback hosts.")
 
 
+def verify_desktop_events(binary, temp):
+    """Use a real XFixes selection owner and the same window for every activation."""
+    import tkinter
+    folder = temp / "events"
+    folder.mkdir()
+    settings = folder / "config.toml"
+    settings.write_text("auto_check_updates = false\nedge_hide = true\n")
+    env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(folder), XDG_CONFIG_HOME=str(folder),
+               WINIT_X11_SCALE_FACTOR="1")
+    env.pop("WAYLAND_DISPLAY", None)
+    with process([binary], env=env) as app:
+        win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid", app.pid,
+                     "--name", "^PulsePad$").splitlines()[0]
+        output("xdotool", "windowactivate", "--sync", win)
+
+        def geometry():
+            return dict(line.split("=", 1) for line in output(
+                "xdotool", "getwindowgeometry", "--shell", win).splitlines() if "=" in line)
+
+        def click(x, y):
+            output("xdotool", "mousemove", "--window", win, x, y, "click", 1)
+
+        # Measure from process launch until the X11 window is actually mapped/unmapped.
+        latencies = []
+        for turn in range(8):
+            start = time.monotonic()
+            subprocess.run([binary], env=env, check=True, timeout=4)
+            while time.monotonic() - start < 3:
+                mapped = "IsViewable" in output("xwininfo", "-id", win, "-stats")
+                if mapped == bool(turn % 2):
+                    break
+                time.sleep(.005)
+            else:
+                raise AssertionError("singleton action not delivered")
+            latencies.append(round(1000 * (time.monotonic() - start), 1))
+        print("X11 toggle latency (ms)", latencies, flush=True)
+        output("xdotool", "windowmove", "--sync", win, 0, 30)
+        click(145, 72)
+        wait_for(lambda: geometry()["HEIGHT"] in ("530", "552"), "CPU not expanded")
+        output("xdotool", "mousemove", 790, 790)
+        wait_for(lambda: int(geometry()["X"]) == -315, "left edge did not tuck")
+        time.sleep(.45)
+        assert "-315" not in settings.read_text(), "persisted the hidden position"
+        output("xdotool", "mousemove", 2, 101)
+        wait_for(lambda: geometry()["X"] == "0", "edge hover did not restore")
+        wait_for(lambda: geometry()["HEIGHT"] in ("530", "552"), "CPU did not resume after edge hover")
+        click(145, 72)
+        wait_for(lambda: geometry()["HEIGHT"] == "310", "CPU did not collapse")
+        output("xdotool", "windowmove", "--sync", win, 190, 460)
+        time.sleep(.5)
+        click(145, 72)
+        def fitted():
+            bounds = geometry()
+            return bounds["HEIGHT"] in ("530", "552") and int(bounds["Y"]) + int(bounds["HEIGHT"]) <= 800
+        wait_for(fitted, "drawer escaped the screen")
+        click(145, 72)
+        wait_for(lambda: geometry()["HEIGHT"] == "310" and geometry()["Y"] == "460",
+                 "drawer collapse lost the user's anchor")
+        output("xdotool", "windowmove", "--sync", win, 100, 100)
+        time.sleep(.4)
+        click(81, 19)
+        click(260, 54)
+        owner = tkinter.Tk()
+        owner.withdraw()
+        try:
+            def send(text):
+                # Tk's clipboard_append may mutate its own text without
+                # announcing a new selection. Explicitly publish each copy,
+                # reusing the same owner like an X11 editor.
+                owner.selection_handle(lambda offset, size: text[int(offset):int(offset) + int(size)],
+                                       selection="CLIPBOARD", type="UTF8_STRING", format="UTF8_STRING")
+                owner.selection_own(selection="CLIPBOARD")
+                stop = time.monotonic() + .24
+                while time.monotonic() < stop:
+                    owner.update()
+                    time.sleep(.004)
+
+            def received(text):
+                # Dispatch the SelectionClear from the other X11 connection
+                # before asking Tk for the newly published clipboard.
+                owner.update()
+                try:
+                    return owner.clipboard_get() == text
+                except tkinter.TclError:
+                    return False
+
+            fixtures = [f"fixture text {i}" for i in range(12)]
+            for sample in fixtures + ["123456"]:
+                send(sample)
+            click(190, 94)  # Pause so our own writes cannot reorder the fixture.
+            wait_for(lambda: "clipboard_pause_until" in settings.read_text(), "clipboard pause")
+            output("xdotool", "windowactivate", "--sync", win)
+            for sample in reversed(fixtures):
+                output("xdotool", "key", "Down", "Return")
+                wait_for(lambda: received(sample), "clipboard event missed or out of order")
+            # Repeatedly tear down and rearm the watch, including a change during pause.
+            send("while paused")
+            before = len(list(Path(f"/proc/{app.pid}/fd").iterdir()))
+            for _ in range(6):
+                click(190, 94)
+                click(190, 94)
+            time.sleep(.3)
+            after = len(list(Path(f"/proc/{app.pid}/fd").iterdir()))
+            assert after <= before + 1, f"XFixes descriptor growth {before} -> {after}"
+            output("xdotool", "key", "Escape", "Down", "Return")
+            wait_for(lambda: received(fixtures[-1]), "clipboard pause imported stale text")
+            print(f"X11 12/12 clipboard copies at 240 ms, paused FDs {before} -> {after}, edge and anchor passed.", flush=True)
+        finally:
+            owner.destroy()
+        click(298, 19)
+        assert app.wait(timeout=5) == 0
+        assert not (folder / "memos.json").exists(), "temporary text leaked into the memo store"
+
+
 def verify_retina(binary, temp):
     config = temp / "retina"
     config.mkdir()
@@ -982,3 +1132,6 @@ if __name__ == "__main__":
                 verify_compact_host_menu(binary, temp)
                 verify_retina(binary, temp)
                 verify(binary, temp)
+                # Tk can keep its X11 selection owner alive after destroy().
+                # Keep that client out of the compositor's resource measurements.
+                verify_desktop_events(binary, temp)

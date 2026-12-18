@@ -284,6 +284,14 @@ impl Check {
         self.completed.take()
     }
 
+    /// A result started in the overview must not turn into a new sample
+    /// after a pause. Keep the worker slot until the resolver actually exits.
+    pub(crate) fn pause(&mut self) {
+        self.expired = true;
+        self.completed = None;
+        self.collect();
+    }
+
     pub(crate) fn refresh(&mut self) {
         if self.receiver.is_none() {
             self.last = None;
@@ -567,6 +575,21 @@ mod tests {
             assert_eq!(b.reading(), latency(327));
             a.complete(Ok(sample(15)));
         }
+    }
+
+    #[test]
+    fn a_paused_public_comparison_keeps_the_slot_and_discards_late_data() {
+        let mut check = Check::public();
+        check.complete(Ok(sample(9)));
+        let (tx, rx) = mpsc::channel();
+        check.receiver = Some(rx);
+        check.pause();
+        assert!(check.receiver.is_some());
+        assert!(check.measurement().is_none());
+        tx.send(Ok(sample(120))).unwrap();
+        assert!(check.measurement().is_none());
+        assert!(check.receiver.is_none());
+        assert_eq!(check.reading(), latency(9));
     }
 
     #[test]

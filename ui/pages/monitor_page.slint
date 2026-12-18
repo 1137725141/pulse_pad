@@ -6,6 +6,9 @@ export component MonitorPage inherits VerticalLayout {
     in property <length> network-height;
     in property <[HealthRow]> health;
     in property <string> memory-line;
+    in property <string> battery;
+    in property <string> battery-health;
+    callback copy-reading(string);
     in property <string> disk-change;
     in property <[string]> snapshots;
     in property <string> peak-label;
@@ -36,6 +39,7 @@ export component MonitorPage inherits VerticalLayout {
     spacing: Theme.gap; alignment: start;
     for card in root.cards: MetricCard {
         masked: root.masked;
+        battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
         disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
         app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
         process-query: root.process-query; filter-process(text) => { root.filter-process(text); }

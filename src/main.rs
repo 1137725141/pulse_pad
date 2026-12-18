@@ -1,4 +1,7 @@
 mod agent;
+#[cfg(test)]
+#[path = "../build_support.rs"]
+mod build_support;
 mod collectors;
 mod config;
 mod desktop;
@@ -12,6 +15,7 @@ mod memo_tools;
 mod monitor;
 mod platform;
 mod positioning;
+mod power;
 mod probes;
 mod process_control;
 mod remote;
@@ -62,7 +66,13 @@ struct Session {
     focus_clock: Timer,
     instance: RefCell<Option<singleton::Instance>>,
     desktop: RefCell<Option<desktop::Desktop>>,
-    desktop_clock: Timer,
+    deadline_timer: Timer,
+    last_day: Cell<Option<u32>>,
+    locked: Cell<bool>,
+    #[cfg(target_os = "macos")]
+    pasteboard_timer: Timer,
+    #[cfg(target_os = "macos")]
+    pasteboard_fast: Cell<Option<Instant>>,
     clipboard: RefCell<desktop_state::ClipboardHistory>,
     next_due: Cell<Option<u64>>,
     undo: RefCell<Vec<(u64, memo::NoteItem)>>,
@@ -78,6 +88,7 @@ struct Session {
     autostart_file: PathBuf,
     cfg: RefCell<Config>,
     memo: RefCell<Memo>,
+    memo_history: RefCell<memo::backups::History>,
     monitor: RefCell<Monitor>,
     cards: Rc<VecModel<CardSlot>>,
     readings: Rc<CardRows<CardData>>,
@@ -106,7 +117,7 @@ struct Session {
     config_saver: Timer,
     tray_value: Cell<Option<u8>>,
     position: positioning::Position,
-    power: RefCell<positioning::Power>,
+    power: RefCell<power::Power>,
     clock: Timer,
     saver: Timer,
 }
@@ -177,7 +188,13 @@ impl Session {
             focus_clock: Timer::default(),
             instance: Default::default(),
             desktop: Default::default(),
-            desktop_clock: Timer::default(),
+            deadline_timer: Default::default(),
+            last_day: Default::default(),
+            locked: Default::default(),
+            #[cfg(target_os = "macos")]
+            pasteboard_timer: Default::default(),
+            #[cfg(target_os = "macos")]
+            pasteboard_fast: Default::default(),
             clipboard: Default::default(),
             next_due: Cell::new(None),
             undo: Default::default(),
@@ -193,6 +210,7 @@ impl Session {
             autostart_file,
             cfg: RefCell::new(cfg),
             memo: RefCell::new(memo),
+            memo_history: Default::default(),
             monitor: RefCell::new(Monitor::new(ui)),
             cards: Default::default(),
             readings: Default::default(),
@@ -236,6 +254,17 @@ impl Session {
             let peak = monitor.peak(drawer == "memory");
             if ui.get_peak_label().as_str() != peak {
                 ui.set_peak_label(peak.into());
+            }
+        }
+        if drawer == "cpu" || ui.get_settings() {
+            let battery = self.power.borrow();
+            for (i, label) in battery.labels.iter().enumerate() {
+                if i == 0 && ui.get_battery().as_str() != label {
+                    ui.set_battery(label.as_str().into());
+                }
+                if i == 1 && ui.get_battery_health().as_str() != label {
+                    ui.set_battery_health(label.as_str().into());
+                }
             }
         }
         if drawer == "network" {
@@ -350,7 +379,7 @@ impl Session {
                     minutes: t.focused_minutes.min(i32::MAX as u32) as i32,
                     starred: t.starred,
                     due: t
-                        .remind_at
+                        .deadline()
                         .map(memo::reminder::label)
                         .unwrap_or_default()
                         .into(),
@@ -362,9 +391,10 @@ impl Session {
             memo.tasks
                 .iter()
                 .filter(|t| !t.done)
-                .filter_map(|t| t.remind_at)
+                .filter_map(|t| t.deadline())
                 .min(),
         );
+        self.arm_deadline(ui, memo::now());
         ui.set_completed(memo.tasks.iter().filter(|t| t.done).count() as i32);
         ui.set_tasks(model(rows));
     }
@@ -527,8 +557,8 @@ impl Session {
         let links = (!hidden && ui.get_settings()) || !cfg.hidden.iter().any(|k| k == "network");
         let summary = {
             let mut sampler = self.sampler.borrow_mut();
+            let battery = self.power.borrow_mut().battery(now);
             if let Some(tracker) = &mut sampler.traffic {
-                let battery = self.power.borrow_mut().battery(now);
                 tracker.set_app_cadence(
                     ui.get_mini() || battery || ui.get_pad() || ui.get_settings() || ui.get_vps(),
                     hidden || (battery && ui.get_mini()),
@@ -563,7 +593,9 @@ impl Session {
     }
 
     fn refresh_at(&self, ui: &App, cause: Refresh, now: Instant) {
-        let hidden = self.occluded.get()
+        let hidden = self.position.is_tucked()
+            || self.locked.get()
+            || self.occluded.get()
             || !ui.window().is_visible()
             || ui
                 .window()
@@ -587,6 +619,9 @@ impl Session {
             TrafficPeriod::Closed
         });
         let sampled = self.sample_local(ui, cause, now, hidden, network);
+        if sampled && self.desktop.borrow().is_some() {
+            self.housekeeping(ui);
+        }
         self.poll_hosts(ui, resumed, false);
         if hidden {
             return;
@@ -696,6 +731,7 @@ impl Session {
         if !self.dirty.get() {
             return true;
         }
+        self.back_up(ui, false);
         let result = self.memo.borrow().save(&self.dir.join("memos.json"));
         self.dirty.set(result.is_err());
         if let Err(e) = result {
@@ -787,7 +823,7 @@ impl Session {
             self.snapshots.borrow_mut().cancel();
         }
         if let Some(d) = self.desktop.borrow().as_ref() {
-            d.set_clipboard_paused(masked || ui.get_privacy_minutes() > 0);
+            d.set_clipboard_paused(masked || self.locked.get() || ui.get_privacy_minutes() > 0);
         }
         ui.set_host_menu(0);
         self.clear_trend(ui);
@@ -862,6 +898,12 @@ impl Session {
     }
 
     fn task_action(self: &Rc<Self>, ui: &App, idx: i32, action: &str) {
+        if ui.get_masked() {
+            return;
+        }
+        if action == "delete" {
+            self.back_up(ui, true);
+        }
         ui.set_focus_task(-1);
         let mut memo = self.memo.borrow_mut();
         let Some(task) = memo.tasks.get_mut(idx as usize) else {
@@ -872,7 +914,13 @@ impl Session {
                 task.done = !task.done;
                 task.linked = false;
                 task.remind_at = None;
+                task.snooze_at = None;
                 task.recurrence = 0;
+            }
+            "later10" | "later60" if !ui.get_masked() => {
+                if !task.snooze(memo::now(), if action == "later10" { 10 } else { 60 }) {
+                    return;
+                }
             }
             "star" => task.starred = !task.starred,
             "delete" => {
@@ -882,7 +930,14 @@ impl Session {
         }
         drop(memo);
         self.render_tasks(ui);
-        self.schedule_save(ui);
+        if matches!(action, "later10" | "later60") {
+            self.dirty.set(true);
+            if self.save_memo(ui) {
+                self.feedback(ui, "已设提醒");
+            }
+        } else {
+            self.schedule_save(ui);
+        }
     }
 
     fn group(&self, ui: &App, grouped: bool) {
@@ -1027,11 +1082,9 @@ impl Session {
                 });
             }};
         }
-        let window = ui.as_weak();
-        ui.on_resize_frame(move |height| {
-            if let Some(ui) = window.upgrade() {
-                window_geometry::resize(ui.window(), height);
-            }
+        bind!(on_resize_frame, |s, w, height| {
+            let size = window_geometry::resize(w.window(), height);
+            s.fit_frame(&w, size);
         });
         bind!(on_change_scale, |s, w, percent| {
             if matches!(percent, 85 | 100) && percent != w.get_ui_scale_percent() {
@@ -1044,9 +1097,13 @@ impl Session {
                     });
                 s.cfg.borrow_mut().ui_scale_percent = percent;
                 w.set_ui_scale_percent(percent);
-                window_geometry::apply_scale(&w, base);
+                let size = window_geometry::apply_scale(&w, base);
+                s.fit_frame(&w, size);
                 s.save_config(&w);
             }
+        });
+        bind!(on_memo_history, |s, w, index| {
+            s.manage_history(&w, index);
         });
         bind!(on_preference, |s, w, i| {
             let mut cfg = s.cfg.borrow_mut();
@@ -1055,6 +1112,7 @@ impl Session {
                 1 => &mut cfg.snap,
                 2 => &mut cfg.edge_hide,
                 3 => &mut cfg.tray_cpu,
+                4 => &mut cfg.filter_sensitive,
                 _ => return,
             };
             *flag = !*flag;
@@ -1063,8 +1121,25 @@ impl Session {
                 w.set_snapshots(Default::default());
             }
             w.set_preferences(cfg.preferences());
+            let purge = i == 4 && cfg.filter_sensitive;
             drop(cfg);
+            if purge {
+                s.clipboard.borrow_mut().remove_sensitive();
+                s.publish_clipboard(&w);
+            }
             s.save_config(&w);
+        });
+        bind!(on_copy_reading, |s, w, text| {
+            if !w.get_masked() && !s.locked.get() && !text.trim().is_empty() {
+                let value = if w.get_drawer_key() == "storage" && s.selected.get() == 0 {
+                    s.disk.borrow().original(&text).to_owned()
+                } else {
+                    text.to_string()
+                };
+                s.copy_note(&w, &value);
+                let message = w.get_copy_status();
+                s.feedback(&w, &message);
+            }
         });
         bind!(on_snapshot_ready, |s, w, text| {
             if !w.get_masked() && s.cfg.borrow().snapshots {
@@ -1154,6 +1229,12 @@ impl Session {
                 .err()
                 .unwrap_or_default()
                 .into()
+        });
+        bind!(on_clip_ready, |s, w, generation| {
+            s.read_clipboard(&w, generation);
+        });
+        bind!(on_maintenance, |s, w| {
+            s.housekeeping(&w);
         });
         bind!(on_select_clipboard, |s, w| {
             if s.leave_editor(&w) {
@@ -1367,11 +1448,25 @@ impl Session {
                 s.schedule_save(&w);
             }
         });
+        bind!(on_move_task, |s, w, from, to| {
+            if !w.get_masked()
+                && w.get_pad()
+                && !w.get_notes_tab()
+                && !w.get_clipboard_tab()
+                && !w.get_settings()
+                && s.memo.borrow_mut().move_task(from as usize, to as usize)
+            {
+                w.set_focus_task(-1);
+                s.render_tasks(&w);
+                s.schedule_save(&w);
+            }
+        });
         bind!(on_task_action, |s, w, i, action| {
             s.task_action(&w, i, action.as_str());
         });
         bind!(on_clear_done, |s, w| {
-            if w.get_completed() > 0 {
+            if !w.get_masked() && w.get_completed() > 0 {
+                s.back_up(&w, true);
                 s.memo.borrow_mut().tasks.retain(|t| !t.done);
                 s.render_tasks(&w);
                 s.schedule_save(&w);
@@ -1424,11 +1519,26 @@ impl Session {
                 keyboard::Key,
             };
             match event {
+                WindowEvent::Resized(_) => {
+                    if let Some(s) = weak.upgrade().filter(|s| s.position.input_changed.get()) {
+                        if let Some(ui) = s.ui.upgrade() {
+                            // X11 input regions have an explicit pixel extent.
+                            window.with_winit_window(|w| {
+                                let _ = w.set_cursor_hittest(!ui.get_passthrough());
+                            });
+                        }
+                    }
+                }
                 WindowEvent::CursorMoved { position, .. } => {
                     let p = position.to_logical::<f32>(f64::from(window.scale_factor()));
                     pointer = Some(p);
                     if mini_press.is_some_and(|(x, y)| (x - p.x).abs() + (y - p.y).abs() > 4.) {
                         mini_press = None;
+                        jump.stop();
+                        last_press = None;
+                        if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
+                            ui.set_mini_pressed(false);
+                        }
                         native_drag = window
                             .with_winit_window(|w| w.drag_window().is_ok())
                             .unwrap_or(false);
@@ -1471,11 +1581,14 @@ impl Session {
                                 if double {
                                     last_press = None;
                                     jump.stop();
+                                    ui.set_mini_pressed(false);
                                     mini_press = None;
                                     ui.invoke_desktop_action("mini".into());
                                     return EventResult::PreventDefault;
                                 }
                                 if ui.get_mini() {
+                                    ui.set_mini_pressed(true);
+                                    ui.set_press_x(pos.x);
                                     mini_press = Some((pos.x, pos.y));
                                     return EventResult::PreventDefault;
                                 }
@@ -1495,6 +1608,7 @@ impl Session {
                             move || {
                                 if let Some(s) = session.upgrade() {
                                     if let Some(ui) = s.ui.upgrade() {
+                                        ui.set_mini_pressed(false);
                                         s.mini_jump(&ui, x);
                                     }
                                 }
@@ -1553,6 +1667,12 @@ impl Session {
                     if let Key::Character(ch) = &event.logical_key {
                         if let Some(s) = weak.upgrade() {
                             if let Some(w) = s.ui.upgrade() {
+                                if shift && matches!(ch.as_str(), "x" | "X") {
+                                    if !event.repeat {
+                                        s.set_passthrough(&w, !w.get_passthrough());
+                                    }
+                                    return EventResult::PreventDefault;
+                                }
                                 if shift && matches!(ch.as_str(), "p" | "P") {
                                     if !event.repeat {
                                         w.invoke_toggle_mask();
@@ -1751,7 +1871,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _isolated_config = measure_macos::isolate()?;
     let term = platform::block_termination(&[libc::SIGTERM])?;
     let dir = config::directory()?;
-    let Some(instance) = singleton::Instance::acquire(&dir)? else {
+    let Some(mut instance) = singleton::Instance::acquire(&dir)? else {
         return Ok(());
     };
     let (cfg, memo) = load(&dir)?;
@@ -1767,6 +1887,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_animate_drawer(false);
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
+    instance.watch(ui.as_weak())?;
     *s.instance.borrow_mut() = Some(instance);
     let window = ui.as_weak();
     platform::watch_termination(term, move || {

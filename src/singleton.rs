@@ -1,4 +1,4 @@
-//! A user-private, locked Unix socket. No listener thread or unbounded messages.
+//! A user-private, locked Unix socket. At most one wakeup can be queued.
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -15,6 +15,7 @@ use std::{
 };
 
 pub struct Instance {
+    watch: Option<crate::desktop::readable::Readable>,
     listener: UnixListener,
     _lock: File,
     socket: PathBuf,
@@ -73,10 +74,21 @@ impl Instance {
         let listener = UnixListener::bind(&socket)?;
         listener.set_nonblocking(true)?;
         Ok(Some(Self {
+            watch: None,
             listener,
             _lock: lock,
             socket,
         }))
+    }
+    pub fn watch(&mut self, ui: slint::Weak<crate::App>) -> io::Result<()> {
+        self.watch = Some(crate::desktop::readable::Readable::listen(
+            &self.listener,
+            move || {
+                ui.upgrade_in_event_loop(|ui| ui.invoke_desktop_action("instance".into()))
+                    .is_ok()
+            },
+        )?);
+        Ok(())
     }
     pub fn toggled(&self) -> bool {
         let mut toggle = false;
@@ -90,6 +102,9 @@ impl Instance {
             if stream.read_exact(&mut buf).is_ok() {
                 toggle |= &buf == b"toggle\n";
             }
+        }
+        if let Some(watch) = &self.watch {
+            watch.rearm();
         }
         toggle
     }

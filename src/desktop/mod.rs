@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod linux;
+pub(crate) mod readable;
 #[cfg(target_os = "linux")]
 pub use linux::Desktop;
 #[cfg(target_os = "macos")]
