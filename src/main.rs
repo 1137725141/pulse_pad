@@ -1059,9 +1059,7 @@ impl Session {
                     return;
                 }
                 match update::replace_and_restart(tmp, &exe, &self.running_image) {
-                    Ok(()) => {
-                        let _ = slint::quit_event_loop();
-                    }
+                    Ok(()) => self.quit(),
                     Err(e) => ui.set_update_status(e.into()),
                 }
             }

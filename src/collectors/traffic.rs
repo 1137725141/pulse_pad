@@ -455,6 +455,7 @@ mod tests {
             tracker.start_desktop();
             tracker.set_app_cadence(true, true);
             tracker.update(t, &[rate("eth0", 100)]);
+            assert!(tracker.checkpoint.is_some());
             tracker.update(t + 1, &[rate("eth0", 240)]);
             tracker.update(t + 2, &[rate("eth0", 520)]);
             assert!(tracker.attempted.is_some());

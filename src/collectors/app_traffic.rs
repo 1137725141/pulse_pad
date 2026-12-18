@@ -352,7 +352,9 @@ pub(super) struct Worker {
 
 impl Worker {
     pub(super) fn start() -> Self {
-        let (send, jobs) = mpsc::sync_channel(1);
+        // The first tick submits a sample and a checkpoint back to back,
+        // possibly before the worker is scheduled. Reserve room for both.
+        let (send, jobs) = mpsc::sync_channel(2);
         let (results, receive) = mpsc::channel();
         let expanded = Arc::new(AtomicBool::new(false));
         let active = expanded.clone();
