@@ -3772,13 +3772,19 @@ dependencies = [
 name = "softbuffer"
 version = "0.4.6"
 dependencies = [
+ "as-raw-xcb-connection",
+ "bytemuck",
+ "memmap2",
  "objc2 0.6.1",
  "objc2-app-kit 0.3.1",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-quartz-core 0.3.1",
  "raw-window-handle",
+ "rustix 0.38.44",
  "softbuffer 0.4.6 (git+https://github.com/rust-windowing/softbuffer?rev=ad3bd6d2f930391e5840752a0f4514874821d5ea)",
+ "tiny-xlib",
+ "x11rb",
 ]
 
 [[package]]

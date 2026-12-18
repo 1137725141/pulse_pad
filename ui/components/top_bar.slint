@@ -1,4 +1,4 @@
-import { Theme, Action } from "../theme.slint";
+import { Theme, Action, Motion } from "../theme.slint";
 
 export component TopBar inherits Rectangle {
     in property <bool> pad;
@@ -21,10 +21,10 @@ export component TopBar inherits Rectangle {
     segments := Rectangle {
         x: 11px; y: 7px; width: 141px; height: 24px;
         border-radius: 12px; background: Theme.card; border-width: 1px; border-color: #ffffff0f;
+        selection := Motion { target: 2px + root.current * 46px; }
         if !root.settings: Rectangle {
-            x: 2px + root.current * 46px; y: 2px; width: 45px; height: 20px;
+            x: selection.value; y: 2px; width: 45px; height: 20px;
             border-radius: 10px; background: #ffffff20; border-width: 1px; border-color: #ffffff14;
-            animate x { duration: 125ms; easing: ease-out; }
         }
         for title[i] in ["监控", "备忘", "VPS"]: Action {
             x: 2px + i * 46px; y: 2px; width: 45px; height: 20px; border-radius: 10px;

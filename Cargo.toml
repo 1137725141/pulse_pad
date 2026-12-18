@@ -22,6 +22,9 @@ slint = { version = "=1.12.1", default-features = false, features = ["std", "com
 zbus = "=5.7.1"
 x11rb = { version = "0.13", default-features = false, features = ["xfixes"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+softbuffer = { path = "crates/softbuffer", features = ["x11", "x11-dlopen"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5.2"
 objc2-foundation = { version = "0.2.2", features = ["NSString", "NSUserNotification", "NSArray"] }

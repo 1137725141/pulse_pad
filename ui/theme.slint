@@ -136,6 +136,33 @@ export component Chip inherits Action {
     foreground: self.active ? #11263e : self.hovered ? Theme.text : #c3e2ff;
 }
 
+// Winit can request thousands of redraws per second during an unpaced
+// software animation. Read elapsed time only on a transition or timer tick,
+// and retire the timer as soon as the control reaches its target.
+export component Motion inherits Rectangle {
+    width: 0px; height: 0px;
+    in property <length> target;
+    in property <duration> span: 125ms;
+    out property <length> value;
+    private property <length> start-value;
+    private property <duration> started;
+    init => { root.value = root.target; }
+    changed target => {
+        root.start-value = root.value;
+        root.started = animation-tick();
+    }
+    pure function eased(remaining: float) -> length {
+        return root.target + (root.start-value - root.target) * remaining * remaining;
+    }
+    Timer {
+        running: root.value != root.target;
+        interval: 16ms;
+        triggered => {
+            root.value = root.eased(1 - clamp((animation-tick() - root.started) / root.span, 0, 1));
+        }
+    }
+}
+
 export component Toggle inherits Rectangle {
     in property <string> family: Theme.ui-font;
     in property <bool> checked;
@@ -149,9 +176,9 @@ export component Toggle inherits Rectangle {
         x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
         background: root.checked ? (hit.pressed ? Theme.cpu.darker(0.15) : Theme.cpu) : hit.has-hover ? Theme.edge : Theme.open;
         border-width: 1px; border-color: hit.has-hover ? Theme.label : Theme.frame;
-        Rectangle { x: root.checked ? 16px : 2px; y: 2px; width: 14px; height: 14px;
-            border-radius: 7px; background: hit.pressed ? Theme.label : Theme.text;
-            animate x { duration: 90ms; } }
+        thumb := Motion { target: root.checked ? 16px : 2px; span: 90ms; }
+        Rectangle { x: thumb.value; y: 2px; width: 14px; height: 14px;
+            border-radius: 7px; background: hit.pressed ? Theme.label : Theme.text; }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
 }
