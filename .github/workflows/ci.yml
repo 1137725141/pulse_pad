@@ -25,7 +25,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi dbus-daemon jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
       - name: Check the VPS installer with offline service fixtures
         if: runner.os == 'Linux'
         run: python3 .github/check_vps_setup.py
@@ -87,6 +87,9 @@ jobs:
         run: |
           PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
             cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1
+      - name: Verify automatic appearance with isolated XDG portals
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py
       - name: Exercise X11 desktop and measure CPU and RSS
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py

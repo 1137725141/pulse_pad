@@ -7,7 +7,7 @@ export component MemoSearch inherits Rectangle {
     callback search(string); callback dismiss(); callback select-result(int);
     Rectangle {
         x: 0px; y: 0px; width: 249px; height: 33px; border-radius: 9px; background: Theme.card;
-        border-width: 1px; border-color: field.has-focus ? Theme.cpu.with-alpha(0.6) : Theme.frame;
+        border-width: 1px; border-color: field.has-focus ? Theme.accent.with-alpha(0.6) : Theme.frame;
         if field.text == "": Text {
             x: 11px; height: parent.height; vertical-alignment: center; color: Theme.muted;
             font-family: Theme.captions; font-size: 12px; text: "搜索待办、笔记和剪贴板…";
@@ -27,7 +27,7 @@ export component MemoSearch inherits Rectangle {
         }
     }
     Action { x: 254px; y: 3px; width: 46px; height: 27px; label: "取消"; family: Theme.captions;
-        ink: Theme.cpu; triggered => { root.dismiss(); } }
+        ink: Theme.accent; triggered => { root.dismiss(); } }
     if root.results.length == 0: Text {
         x: 5px; y: 48px; width: 290px; height: 243px; font-size: 12px; font-family: Theme.captions;
         vertical-alignment: center; horizontal-alignment: center; color: Theme.muted;

@@ -128,6 +128,7 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     assert!(!d.ui.invoke_drag_at(127., 18.));
     for (x, y) in [
         (81., 18.),
+        (213., 19.),
         (239., 19.),
         (268., 19.),
         (297., 19.),
@@ -144,8 +145,8 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
             d.click(268., 18.);
         }
         assert_eq!(d.ui.get_settings(), settings);
-        assert!(d.ui.invoke_drag_at(211., 19.)); // The same empty strip on all three pages.
-        for x in [239., 268., 297.] {
+        assert!(d.ui.invoke_drag_at(176., 19.)); // The same empty strip on all three pages.
+        for x in [213., 239., 268., 297.] {
             assert!(!d.ui.invoke_drag_at(x, 19.));
         }
     }
@@ -175,6 +176,301 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     assert_eq!(d.config().order[..2], ["memory", "cpu"]);
     d.click(268., 19.);
     assert_eq!(d.ui.get_cards().row_count(), 3);
+}
+
+#[test]
+fn theme_follows_desktop_until_manually_overridden_and_remembers_opacities() {
+    let d = Desktop::new();
+    let t = d.ui.global::<Theme>();
+    let legacy: Config = toml::from_str("window_opacity = 0.74").unwrap();
+    assert_eq!(legacy.theme, ThemeMode::Dark);
+    assert_eq!(legacy.opacity(false), 0.74);
+    assert_eq!(legacy.opacity(true), 0.96);
+    assert!(!legacy.high_contrast && !legacy.auto_fade);
+    assert_eq!(legacy.accent, Accent::Blue);
+    d.ui.invoke_system_theme(true);
+    assert!(!t.get_light());
+    d.ui.invoke_opacity_change(0.74);
+    d.click(213., 19.);
+    assert!(t.get_light() && d.config().theme == ThemeMode::Light);
+    assert_eq!(t.get_panel_opacity(), 0.96);
+    assert!(d.ui.get_pinned());
+    d.ui.invoke_opacity_change(0.89);
+    d.ui.invoke_change_theme(ThemeMode::System);
+    d.ui.invoke_system_theme(false);
+    assert!(!t.get_light());
+    assert_eq!(t.get_panel_opacity(), 0.74);
+    d.ui.invoke_system_theme(true);
+    assert!(t.get_light());
+    assert_eq!(t.get_panel_opacity(), 0.89);
+    let cfg = d.config();
+    assert_eq!(cfg.theme, ThemeMode::System);
+    assert_eq!((cfg.window_opacity, cfg.light_window_opacity), (0.74, 0.89));
+    d.click(213., 19.);
+    d.ui.invoke_system_theme(false);
+    d.ui.invoke_system_theme(true);
+    assert!(!t.get_light() && d.config().theme == ThemeMode::Dark);
+    d.ui.invoke_open_settings();
+    d.click(120., 95.);
+    d.click(246., 139.);
+    assert!(d.ui.get_settings() && t.get_light());
+    assert_eq!(d.config().theme, ThemeMode::System);
+    let cpu = t.get_cpu();
+    for (x, tint) in [
+        (204., Accent::Violet),
+        (238., Accent::Teal),
+        (272., Accent::Orange),
+        (170., Accent::Blue),
+    ] {
+        d.click(x, 170.);
+        assert_eq!(d.config().accent, tint);
+        assert_eq!(t.get_cpu(), cpu);
+        assert_eq!(t.get_accent(), t.invoke_swatch(tint));
+    }
+    let muted = t.get_muted();
+    d.click(274., 241.);
+    assert!(d.config().high_contrast && t.get_high_contrast());
+    assert!(t.get_muted().red() < muted.red());
+    d.click(274., 268.);
+    assert!(d.config().auto_fade);
+}
+
+#[test]
+fn custom_tint_preserves_user_rgb_and_adapts_for_contrast() {
+    use crate::appearance::{hex, readable_tint};
+    use crate::renderer::luminance;
+    for bad in [
+        "",
+        "xy3456",
+        "000",
+        "0xAABBCC",
+        "#AABBCC00",
+        "+FFFFF",
+        "绿绿",
+    ] {
+        assert!(hex(bad).is_none());
+        assert_eq!(readable_tint(bad, true, false).alpha(), 0);
+    }
+    assert_eq!(hex("  12abCe ").as_deref(), Some("#12ABCE"));
+    for shade in ["000000", "#FFFFFF", "FF0000", "00FF00", "0000FF", "909090"] {
+        for high in [false, true] {
+            let day = readable_tint(shade, true, high);
+            let night = readable_tint(shade, false, high);
+            assert_eq!((day.alpha(), night.alpha()), (255, 255));
+            assert!(luminance(day) <= if high { 0.055 } else { 0.11 });
+            assert!(luminance(night) >= if high { 0.64 } else { 0.42 });
+        }
+    }
+
+    let d = Desktop::new();
+    d.ui.invoke_open_settings();
+    d.click(120., 95.);
+    d.draw();
+    d.click(114., 170.);
+    d.key("ZZZ");
+    d.key(platform::Key::Return);
+    assert_eq!(d.config().accent, Accent::Blue);
+    d.key(platform::Key::Escape);
+    d.click(114., 170.);
+    d.key("#E7409d");
+    d.key(platform::Key::Return);
+    assert_eq!(d.config().accent, Accent::Custom);
+    assert_eq!(d.config().custom_accent, "#E7409D");
+    let theme = d.ui.global::<Theme>();
+    let night = theme.get_accent();
+    d.click(213., 19.);
+    assert!(luminance(theme.get_accent()) < luminance(night));
+    d.click(170., 170.);
+    assert_eq!(d.config().accent, Accent::Blue);
+    assert_eq!(d.config().custom_accent, "#E7409D");
+}
+
+#[test]
+fn leaving_window_does_not_dim_an_editor_alert_or_saved_preference() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    let t = d.ui.global::<Theme>();
+    d.ui.set_pointer_away(false);
+    d.ui.invoke_toggle_fade();
+    d.advance(1);
+    d.ui.set_pointer_away(true);
+    d.advance(1);
+    d.advance(400);
+    assert!(!t.get_faded());
+    d.ui.set_pointer_away(false);
+    d.advance(300);
+    assert!(!t.get_faded());
+    d.ui.set_pointer_away(true);
+    d.advance(1);
+    d.advance(510);
+    assert!(t.get_faded());
+    assert!((t.get_surface_opacity() - 0.75).abs() < 1e-5);
+    assert_eq!(d.config().window_opacity, 0.90);
+    d.ui.set_alert_pulse(true);
+    d.advance(1);
+    assert!(!t.get_faded());
+    d.ui.set_alert_pulse(false);
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    d.ui.set_note_body("unsaved".into());
+    d.ui.invoke_changed_text("unsaved".into());
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    d.advance(1);
+    d.advance(610);
+    assert!(!t.get_faded() && d.ui.get_editing_note());
+    assert_eq!(d.ui.get_note_body(), "unsaved");
+    assert_eq!(d.ui.get_note_count(), 1);
+    d.ui.invoke_open_settings();
+    d.advance(610);
+    assert!(!t.get_faded());
+    d.ui.invoke_page(false);
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(1);
+    d.advance(510);
+    assert!(d.ui.get_mini() && t.get_faded());
+    assert!((t.get_surface_opacity() - 0.81).abs() < 1e-5);
+    d.ui.set_pointer_away(false);
+    d.advance(1);
+    assert_eq!(t.get_surface_opacity(), 0.96);
+    d.ui.invoke_toggle_fade();
+    d.ui.set_pointer_away(true);
+    d.advance(610);
+    assert!(!t.get_faded());
+}
+
+#[test]
+fn live_theme_recolours_all_four_cached_charts_without_resampling() {
+    use collectors::{memory::Memory, network::Rate, storage::Capacity, summary::Summary};
+    let d = Desktop::new();
+    let s = &d.session;
+    s.clock.stop();
+    let at = Instant::now();
+    let cfg = Config::default();
+    let mut m = Monitor::new(&d.ui);
+    for n in 0..3 {
+        m.record(
+            &cfg.network,
+            at + Duration::from_secs(n),
+            Summary {
+                cpu: Some(40. + 5. * n as f64),
+                memory: Some(Memory {
+                    used: 60,
+                    total: 100,
+                    swap_total: None,
+                    swap_used: 0,
+                    psi: None,
+                    pressure: Default::default(),
+                }),
+                storage: Some(Capacity {
+                    available: 100.,
+                    used_percent: 31.,
+                    free_percent: 69.,
+                }),
+                network: vec![Rate {
+                    name: "eth0".into(),
+                    up: 2000.,
+                    down: 500.,
+                    ..Default::default()
+                }],
+                ..Summary::default()
+            },
+            1,
+        );
+    }
+    m.render(&d.ui, &cfg);
+    s.monitor.replace(m);
+    d.ui.set_drawer_key("memory".into());
+    s.render_cards(&d.ui);
+    let pixels = || {
+        d.ui.get_charts()
+            .iter()
+            .map(|image| image.to_rgba8_premultiplied().unwrap().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let dark = pixels();
+    let peak = d.ui.get_peak_label();
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        d.ui.invoke_change_theme(mode);
+        let t = d.ui.global::<Theme>();
+        for (i, colour) in [t.get_cpu(), t.get_memory(), t.get_storage(), t.get_upload()]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(d.ui.get_readings().row_data(i).unwrap().accent, colour);
+            assert_eq!(pixels()[i] == dark[i], mode == ThemeMode::Dark, "plot {i}");
+        }
+        assert_eq!(d.ui.get_drawer_key(), "memory");
+        assert_eq!(
+            s.monitor.borrow().age(at + Duration::from_secs(5)),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(d.ui.get_peak_label(), peak);
+        assert!(!s.busy.get());
+    }
+    // A disconnected host keeps the last values; repainting must not invent a new point.
+    let mut frozen = s.monitor.replace(Monitor::new(&d.ui));
+    frozen.pause();
+    d.ui.invoke_page(true);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    assert_eq!(pixels(), dark);
+    frozen.render(&d.ui, &cfg);
+    assert_ne!(
+        frozen.cards[1].accent,
+        d.ui.get_readings().row_data(1).unwrap().accent
+    );
+}
+
+#[test]
+fn day_and_night_toolbar_icons_and_reused_frames_match_at_each_scale() {
+    use RepaintBufferType::{NewBuffer, ReusedBuffer};
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_pointer_away(false);
+    for scale in [0.85, 1., 1.7, 2.] {
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        let size = window_geometry::frame_pixels(310., scale);
+        d.window.set_size(size);
+        let w = size.width as usize;
+        let mut pixels = vec![slint::Rgb8Pixel::default(); w * size.height as usize];
+        let paint = |mode, dst: &mut [slint::Rgb8Pixel]| {
+            d.ui.window().request_redraw();
+            d.window.draw_if_needed(|r| {
+                r.set_repaint_buffer_type(mode);
+                r.render(dst, w);
+            });
+        };
+        paint(NewBuffer, &mut pixels);
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            paint(ReusedBuffer, &mut pixels);
+            d.ui.invoke_change_theme(mode);
+            paint(ReusedBuffer, &mut pixels);
+            let mut reference = vec![slint::Rgb8Pixel::default(); pixels.len()];
+            paint(NewBuffer, &mut reference);
+            assert!(pixels == reference, "stale pixels in {mode:?} at {scale}x");
+            let p = |n: f32| (n * scale).round() as usize;
+            let mut ink = 0;
+            for y in p(11.)..p(27.) {
+                for x in p(205.)..p(221.) {
+                    let pixel = pixels[y * w + x];
+                    if if mode == ThemeMode::Light {
+                        pixel.r < 134
+                    } else {
+                        pixel.r > 120
+                    } {
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(
+                ink as f32 >= 13. * scale * scale,
+                "missing switch {mode:?} at {scale}x ({ink} pixels)"
+            );
+        }
+    }
 }
 
 #[test]
@@ -225,7 +521,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert!(!d.config().always_on_top);
     d.ui.invoke_open_settings();
     d.click(130., 95.);
-    d.click(284., 185.);
+    d.click(284., 295.);
     assert!(d.ui.get_pinned() && d.config().always_on_top);
     d.ui.invoke_opacity_change(0.72);
     assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.72);

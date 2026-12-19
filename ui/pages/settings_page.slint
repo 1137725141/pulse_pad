@@ -1,5 +1,6 @@
-import { Slider, ScrollView } from "std-widgets.slint";
-import { Theme, MiniLayout, Action, Toggle, CardSlot, InterfaceRow } from "../theme.slint";
+import { Appearance } from "../components/appearance.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Theme, ThemeMode, Accent, MiniLayout, Action, Toggle, CardSlot, InterfaceRow } from "../theme.slint";
 
 component Group inherits Rectangle {
     border-radius: 12px; border-width: 1px; border-color: Theme.divider; background: Theme.card;
@@ -18,7 +19,7 @@ component InterfaceChoice inherits Rectangle {
     accessible-action-default => { root.triggered(); }
     Text { x: 4px; width: parent.width - 32px; text: root.label; font-family: Theme.label-font(self.text);
         font-size: 12px; color: Theme.text; vertical-alignment: center; overflow: elide; }
-    if root.selected: Text { x: parent.width - 22px; width: 18px; text: "✓"; color: Theme.cpu;
+    if root.selected: Text { x: parent.width - 22px; width: 18px; text: "✓"; color: Theme.accent;
         horizontal-alignment: center; vertical-alignment: center; }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
 }
@@ -27,13 +28,18 @@ export component SettingsPage inherits Rectangle {
     in property <[bool]> preferences;
     in property <bool> passthrough;
     callback pass();
+    callback change-theme(ThemeMode);
+    callback change-accent(Accent);
+    callback custom-accent(string);
+    callback toggle-contrast();
+    callback toggle-fade();
     in property <[string]> history-entries;
     callback memo-history(int);
     private property <int> confirm: -1;
     private property <int> section: -1;
     changed masked => { root.confirm = -1; if !root.masked && root.section == 5 {root.memo-history(-1);} }
     private property <length> extra: root.section < 0 ? 0px :
-        [206px,246px,210px,108px,134px,254px,178px][root.section];
+        [298px,246px,210px,108px,134px,254px,178px][root.section];
     private property <length> origin: 48px * root.section + 42px;
     function show(index: int) {
         root.confirm = -1;
@@ -92,7 +98,7 @@ export component SettingsPage inherits Rectangle {
             width: outer.visible-width; height: 336px + root.extra;
             for title[i] in ["外观与窗口","监控与采样","网络与预警","Mini 胶囊","启动与托盘","备忘与隐私","版本与更新"]: Group {
                 property <bool> opened: i == root.section;
-                property <color> accent: [Theme.cpu,Theme.storage,Theme.download,Theme.memory,Theme.cpu,Theme.amber,Theme.storage][i];
+                property <color> accent: [Theme.accent,Theme.storage,Theme.download,Theme.memory,Theme.accent,Theme.amber,Theme.storage][i];
                 x: 0px; y: 48px * i + (root.section < i ? root.extra : 0px);
                 width: parent.width; height: 42px + (self.opened ? root.extra : 0px);
                 border-color: self.opened ? self.accent.with-alpha(0.34) : Theme.divider;
@@ -101,7 +107,7 @@ export component SettingsPage inherits Rectangle {
                 Caption { x: 25px; y: 0px; height: 42px; text: title; color: Theme.text; font-size: 13px; }
                 Caption {
                     x: 124px; y: 0px; height: 42px; width: parent.width - 164px; horizontal-alignment: right;
-                    text: [round(100 * Theme.panel-opacity) + "%" + (root.pinned ? "  ·  置顶" : ""),
+                    text: [(Theme.mode == ThemeMode.system ? "跟随系统" : Theme.light ? "日间" : "深色") + "  ·  " + round(100 * Theme.panel-opacity) + "%",
                         root.interval + "s  ·  " + (root.preferences[0] ? "快照已开" : "监控卡片"),
                         root.alerts-enabled ? "预警已开" : "预警已关",
                         "自定义指标", root.autostart ? "登录时启动" : "手动启动",
@@ -117,30 +123,14 @@ export component SettingsPage inherits Rectangle {
                     accessible-role: button; accessible-label: title; clicked => {root.show(i);} accessible-action-default => {root.show(i);} }
             }
 
-            if root.section == 0: Rectangle {
+            if root.section == 0: Appearance {
                 x: 0px; y: root.origin; width: parent.width; height: root.extra;
-                Caption { x: 12px; y: 6px; height: 22px; text: "窗口不透明度"; }
-                Text { x: parent.width - 62px; y: 6px; width: 50px; height: 22px; color: Theme.text;
-                    font-family: Theme.numbers; font-size: 12px; horizontal-alignment: right;
-                    vertical-alignment: center; text: round(100 * Theme.panel-opacity) + "%"; }
-                Slider {
-                    x: 12px; y: 27px; width: parent.width - 24px; height: 22px;
-                    minimum: 50; maximum: 100; step: 1; value: round(100 * Theme.panel-opacity);
-                    accessible-label: "窗口不透明度";
-                    changed(v) => { root.opacity-change(round(v) / 100); }
-                }
-                Toggle { x: 12px; y: 53px; width: parent.width - 24px; height: 32px; label: "始终置顶";
-                    checked: root.pinned; triggered => { root.pin(); } }
-                for label[i] in ["窗口边缘磁吸","左右贴边自动隐藏"]: Toggle {
-                    x: 12px; y: 85px + 32px * i; width: parent.width - 24px; height: 32px;
-                    label: label; family: Theme.label-font(label); checked: root.preferences[i+1];
-                    triggered => {root.preference(i+1);}
-                }
-                Toggle { x: 12px; y: 149px; width: parent.width - 24px; height: 32px;
-                    label: "鼠标穿透  ·  仅本次"; family: Theme.label-font(self.label);
-                    checked: root.passthrough; triggered => {root.pass();} }
-                Caption { x: 12px; y: 181px; height: 18px; font-size: 11px; color: Theme.muted;
-                    text: "再次启动恢复操作  ·  Ctrl / Cmd + Shift + X"; }
+                pinned: root.pinned; passthrough: root.passthrough; snap: root.preferences[1]; edge-hide: root.preferences[2];
+                change-theme(mode) => { root.change-theme(mode); } change-accent(tint) => { root.change-accent(tint); }
+                custom-accent(text) => { root.custom-accent(text); }
+                toggle-contrast => { root.toggle-contrast(); } toggle-fade => { root.toggle-fade(); }
+                opacity-change(v) => { root.opacity-change(v); } pin => { root.pin(); } pass => { root.pass(); }
+                toggle-snap => { root.preference(1); } toggle-edge => { root.preference(2); }
             }
             if root.section == 1: Rectangle {
                 x: 0px; y: root.origin; width: parent.width; height: root.extra;
@@ -217,7 +207,7 @@ export component SettingsPage inherits Rectangle {
                     x: 9px + (parent.width - 18px)/4*i; y: 37px; height: 25px; width: (parent.width - 18px)/4 - 3px;
                     family: Theme.captions; type-size: 12px; label: name;
                     selected: [root.mini-layout.cpu,root.mini-layout.memory,root.mini-layout.network,root.mini-layout.timer][i];
-                    background: self.selected ? Theme.cpu.with-alpha(0.14) : Theme.field;
+                    background: self.selected ? Theme.accent.with-alpha(0.14) : Theme.field;
                     triggered => { root.change-mini(["cpu","memory","network","timer"][i]); }
                 }
                 Caption { x: 12px; y: 73px; height: 22px; font-size: 11px; color: Theme.muted;
@@ -266,7 +256,7 @@ export component SettingsPage inherits Rectangle {
                             triggered => {root.confirm = -1;} }
                         Action { x: parent.width - 78px; y: 0px; width: 78px; height: 24px;
                             family: Theme.label-font(self.label); type-size: 12px;
-                            label: root.confirm == i ? "确认替换" : "恢复"; ink: root.confirm == i ? Theme.amber : Theme.cpu;
+                            label: root.confirm == i ? "确认替换" : "恢复"; ink: root.confirm == i ? Theme.amber : Theme.accent;
                             background: self.hovered ? Theme.hover : self.ink.with-alpha(0.08);
                             triggered => { if root.confirm != i {root.confirm = i;} else {root.confirm = -1; root.memo-history(i);} } }
                     }
@@ -280,7 +270,7 @@ export component SettingsPage inherits Rectangle {
                     family: Theme.captions; checked: root.auto-check; triggered => { root.toggle-auto-check(); } }
                 Rectangle {
                     x: 12px; y: 40px; width: parent.width - 24px; height: 25px; border-radius: 6px;
-                    background: Theme.field; border-width: 1px; border-color: editor.has-focus ? Theme.cpu : Theme.divider;
+                    background: Theme.field; border-width: 1px; border-color: editor.has-focus ? Theme.accent : Theme.divider;
                     if !root.masked && editor.text == "": Text { x: 7px; text: "GitHub · owner/repo"; color: Theme.muted; vertical-alignment: center; }
                     if root.masked: Caption { x: 7px; height: parent.height; text: "GitHub  ·  已遮罩"; font-family: Theme.label-font(self.text); }
                     editor := TextInput { x: 7px; width: parent.width - 14px; height: parent.height; single-line: true;

@@ -81,13 +81,13 @@ def alpha(win, x, y):
     return capture(win)(x, y) >> 24
 
 
-def contrast_on_white(pixel, bounds):
-    # X11 ARGB is premultiplied. Composite the captured widget on pure white
-    # and compare the brightest glyph interior with its adjacent card surface.
+def contrast(pixel, bounds, background=255):
+    # X11 ARGB is premultiplied. Test the glyph on a contrasting desktop
+    # (white behind dark mode, black behind the light glass).
     def luminance(x, y):
         argb = pixel(x, y)
-        white = 255 - (argb >> 24)
-        rgb = [min(255, ((argb >> shift) & 255) + white) / 255 for shift in (16, 8, 0)]
+        backdrop = (255 - (argb >> 24)) * background / 255
+        rgb = [min(255, ((argb >> shift) & 255) + backdrop) / 255 for shift in (16, 8, 0)]
         linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
         return sum(v * weight for v, weight in zip(linear, (.2126, .7152, .0722)))
 
@@ -140,7 +140,7 @@ def verify(binary, temp):
         if card_center == 72 and geometry()["HEIGHT"] == "552":
             y += 22
         pixel = capture(win)
-        return all(contrast_on_white(pixel, (x, y, width, 18)) >= 2.5
+        return all(contrast(pixel, (x, y, width, 18)) >= 2.5
                    for x, width in [(21, 165), (233, 64) if grouped else (185, 76)])
 
     def click(x, y):
@@ -207,7 +207,7 @@ def verify(binary, temp):
         height(36)
         def mini_readable():
             pixel = capture(win)
-            return all(contrast_on_white(pixel, (x, 8, width, 20)) >= 4.5
+            return all(contrast(pixel, (x, 8, width, 20)) >= 4.5
                        for x, width in [(47, 39), (145, 43), (245, 41)])
 
         def paused_ring():
@@ -240,12 +240,30 @@ def verify(binary, temp):
         height(310)
         wait_for(is_above, "window manager did not apply default pin")
         wait_for(lambda: abs(alpha(win, 170, 8) - 230) <= 2, "default glass opacity")
-        cpu_contrast = contrast_on_white(capture(win), (110, 47, 31, 17))
+        # The new button must never initiate a move or change the pin.
+        click(213, 19)
+        setting("theme", '"light"')
+        wait_for(lambda: abs(alpha(win, 170, 8) - 245) <= 2, "day opacity")
+        assert is_above() and int(geometry()["WIDTH"]) == 320
+        day = capture(win)
+        assert (day(100, 72) & 255) > 200
+        assert contrast(day, (110, 47, 31, 17), 0) >= 4.5
+        click(81, 19)
+        height(391)
+        day = capture(win)
+        assert contrast(day, (22, 84, 175, 26), 0) >= 4.5
+        assert contrast(day, (18, 352, 96, 27), 0) >= 4.5
+        click(213, 19)
+        setting("theme", '"dark"')
+        height(391)
+        click(36, 19)
+        height(310)
+        cpu_contrast = contrast(capture(win), (110, 47, 31, 17))
         click(81, 19)
         height(391)
         pad = capture(win)
-        hint_contrast = contrast_on_white(pad, (22, 84, 175, 26))
-        count_contrast = contrast_on_white(pad, (18, 352, 96, 27))
+        hint_contrast = contrast(pad, (22, 84, 175, 26))
+        count_contrast = contrast(pad, (18, 352, 96, 27))
         print(f"Contrast over white: CPU {cpu_contrast:.1f}, input {hint_contrast:.1f}, task count {count_contrast:.1f}", flush=True)
         assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
         click(36, 19)
@@ -255,7 +273,7 @@ def verify(binary, temp):
         initial_card = alpha(win, *card_pixel)
         output("xdotool", "windowmove", "--sync", win, 40, 40)
         before = geometry()
-        output("xdotool", "mousemove", "--window", win, 211, 19, "mousedown", 1, "sleep", ".2",
+        output("xdotool", "mousemove", "--window", win, 176, 19, "mousedown", 1, "sleep", ".2",
                "mousemove_relative", "--", 55, 35, "sleep", ".2", "mouseup", 1)
         wait_for(lambda: int(geometry()["X"]) >= int(before["X"]) + 40, "native toolbar drag failed")
         click(240, 19)
@@ -267,6 +285,12 @@ def verify(binary, temp):
         setting("ui_scale_percent", "85")
         height(364)
         assert int(geometry()["WIDTH"]) == 272
+        click(181, 16)
+        setting("theme", '"light"')
+        height(364)
+        click(181, 16)
+        setting("theme", '"dark"')
+        assert not is_above()
         click(30, 16)
         height(264)
         click(228, 16)
@@ -288,17 +312,66 @@ def verify(binary, temp):
                 setting(name, str(state).lower())
 
         group(0)
-        click(274, 185)
+        click(252, 138)
+        setting("theme", '"system"')
+        click(58, 138)
+        setting("theme", '"light"')
+        click(190, 215)
+        wait_for(lambda: 193 <= alpha(win, 170, 8) <= 223, "day slider")
+        day_alpha = alpha(win, 170, 8)
+        click(154, 138)
+        setting("theme", '"dark"')
+        wait_for(lambda: abs(alpha(win, 170, 8) - 230) <= 2, "night opacity changed")
+        click(114, 170)
+        entered("f85093")
+        key("Return")
+        setting("accent", '"custom"')
+        setting("custom_accent", '"#F85093"')
+        click(114, 170)
+        entered("123")
+        key("Escape")
+        for x, name in [(204, "violet"), (238, "teal"), (272, "orange"), (170, "blue")]:
+            click(x, 170)
+            setting("accent", f'"{name}"')
+        setting("custom_accent", '"#F85093"')
+        click(274, 241)
+        setting("high_contrast", "true")
+        for mode, backdrop in [("light", 0), ("dark", 255)]:
+            click(213, 19)
+            setting("theme", f'"{mode}"')
+            wait_for(lambda: contrast(capture(win), (271, 239, 22, 5), backdrop) >= 5,
+                     "switch thumb disappeared in high contrast")
+        click(274, 241)
+        setting("high_contrast", "false")
+        click(274, 268)
+        setting("auto_fade", "true")
+        click(36, 19)
+        height(310)
+        output("xdotool", "mousemove", 795, 795)
+        wait_for(lambda: abs(alpha(win, 170, 8) - 191) <= 3, "fade after leaving dashboard")
+        output("xdotool", "mousemove", "--window", win, 175, 20)
+        wait_for(lambda: abs(alpha(win, 170, 8) - 230) <= 2, "restore on entry")
+        click(269, 19)
+        height(428)
+        group(0)
+        click(274, 268)
+        setting("auto_fade", "false")
+        click(274, 295)
         wait_for(is_above, "settings did not restore native pin")
         setting("always_on_top", "true")
-        output("xdotool", "mousemove", "--window", win, 237, 154, "mousedown", 1,
-               "mousemove", "--window", win, 145, 154, "mouseup", 1)
+        output("xdotool", "mousemove", "--window", win, 237, 215, "mousedown", 1,
+               "mousemove", "--window", win, 145, 215, "mouseup", 1)
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "slider drag did not update window alpha")
-        toggle_option(217, "snap", True)
-        toggle_option(249, "edge_hide", False)
+        toggle_option(322, "snap", True)
+        toggle_option(349, "edge_hide", False)
+        click(213, 19)
+        wait_for(lambda: abs(alpha(win, 170, 8) - day_alpha) <= 2, "day opacity lost")
+        click(213, 19)
+        wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "night opacity lost")
+        print("Day/night, compact toolbar, independent opacity, accents, contrast and pointer fade passed.", flush=True)
         # A second launch must rescue an input-transparent window without
         # hiding it or persisting a setting that would lock the user out.
-        click(274, 281)
+        click(274, 376)
         height(310)
         click(81, 18)
         height(310)
@@ -322,7 +395,7 @@ def verify(binary, temp):
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
         click(150, 157)
         wait_for(lambda: "selected = " not in settings.read_text(), "automatic interface selection failed")
-        assert contrast_on_white(capture(win), (50, 241, 20, 20)) >= 2.5
+        assert contrast(capture(win), (50, 241, 20, 20)) >= 2.5
         click(274, 283)
         setting("vps_background", "false")
         setting("alerts_enabled", "true")
@@ -351,7 +424,7 @@ def verify(binary, temp):
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
         click(274, 203)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
-        assert contrast_on_white(capture(win), (87, 226, 20, 20)) >= 2.5
+        assert contrast(capture(win), (87, 226, 20, 20)) >= 2.5
         toggle_option(236, "close_to_tray", False)
         toggle_option(269, "tray_cpu", False)
         click(112, 161)
@@ -392,10 +465,10 @@ def verify(binary, temp):
                     for top in (393, 511):
                         # Each title belongs above row one. A vertically
                         # centered title overlaps row two even at full height.
-                        if contrast_on_white(image, (24, top - 20, 102, 17)) < 2:
+                        if contrast(image, (24, top - 20, 102, 17)) < 2:
                             return None
                         for left, width in ((40, 136), (216, 82)):
-                            if contrast_on_white(image, (left, top + 4 * 19, width, 18)) < 2.5:
+                            if contrast(image, (left, top + 4 * 19, width, 18)) < 2.5:
                                 return None
                     return tuple(image(x, y) for x in range(216, 298) for y in range(393, 411))
                 wait_for(rankings, "missing an upload or download heading or fifth row")
@@ -573,6 +646,10 @@ def verify(binary, temp):
         win = window(app)
         wait_for(is_above, "pin lost after restart")
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "saved opacity lost after restart")
+        click(213, 19)
+        wait_for(lambda: abs(alpha(win, 170, 8) - day_alpha) <= 2, "saved day opacity lost after restart")
+        click(213, 19)
+        setting("theme", '"dark"')
         key("ctrl+2")
         height(391)
         open_first_note()
@@ -770,7 +847,7 @@ poll_interval_secs = 1
             click(252, 181)
             def both_columns():
                 pixel = capture(win)
-                return all(contrast_on_white(pixel, (x, 223, 119, 74)) >= 3 for x in (29, 169))
+                return all(contrast(pixel, (x, 223, 119, 74)) >= 3 for x in (29, 169))
             wait_for(both_columns, "missing 24h public or private observations")
             click(252, 181)
             click(220, 114)
@@ -1092,7 +1169,7 @@ def verify_retina(binary, temp):
         def readable():
             pixels = capture(win)
             # CPU title and the NETWORK title occupy the same header column.
-            return all(contrast_on_white(pixels, (210, y, 112, 38)) >= 4.5 for y in (94, 490))
+            return all(contrast(pixels, (210, y, 112, 38)) >= 4.5 for y in (94, 490))
         wait_for(readable, "2x CPU or NETWORK heading missing")
         output("xdotool", "mousemove", "--window", win, 162, 38, "click", 1)
         wait_for(lambda: "640x782" in output("xdotool", "getwindowgeometry", win),
@@ -1101,11 +1178,11 @@ def verify_retina(binary, temp):
             # Six dynamic CJK glyphs must occupy six 26px cells at 2x.
             # A fixed 13px mask leaves the far half empty.
             image = capture(win)
-            return contrast_on_white(image, (197, 269, 47, 40)) >= 4.5
+            return contrast(image, (197, 269, 47, 40)) >= 4.5
         wait_for(task_readable, "2x task text did not scale with the window")
         # The far right of the full-width Notes segment must take the click.
         output("xdotool", "mousemove", "--window", win, 380, 112, "click", 1)
-        wait_for(lambda: contrast_on_white(capture(win), (503, 161, 106, 52)) >= 4.5,
+        wait_for(lambda: contrast(capture(win), (503, 161, 106, 52)) >= 4.5,
                  "2x notes toolbar missing its New button")
         output("xdotool", "mousemove", "--window", win, 594, 38, "click", 1)
         assert app.wait(timeout=5) == 0

@@ -189,6 +189,7 @@ impl Desktop {
             .name("pulse-desktop".into())
             .stack_size(256 * 1024)
             .spawn(move || {
+                let appearance_ui = ui.clone();
                 let callback: SendAction = Arc::new(move |action| {
                     let action = action.to_owned();
                     let _ =
@@ -206,6 +207,10 @@ impl Desktop {
                 };
                 // Use the bus connection's own executor. No polling thread or
                 // periodic round trip is needed when the session stays active.
+                let _appearance = c.inner().executor().spawn(
+                    watch_appearance(c.inner().clone(), appearance_ui),
+                    "pulse-appearance",
+                );
                 let connection = c.inner().clone();
                 let _watch = c.inner().executor().spawn(
                     async move {
@@ -344,4 +349,70 @@ fn notify(c: &Connection, text: &str) {
             ),
         );
     }
+}
+
+// Winit does not send ThemeChanged on X11 or Wayland. Use the existing
+// desktop bus, keeping a single subscription even across manual overrides.
+async fn watch_appearance(connection: zbus::Connection, ui: slint::Weak<crate::App>) {
+    use zbus::export::futures_core::Stream;
+    const KEYS: (&str, &str) = ("org.freedesktop.appearance", "color-scheme");
+    let Ok(portal) = zbus::Proxy::new(
+        &connection,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+    )
+    .await
+    else {
+        return;
+    };
+    let Ok(mut changes) = portal
+        .receive_signal_with_args("SettingChanged", &[(0, KEYS.0), (1, KEYS.1)])
+        .await
+    else {
+        return;
+    };
+    let publish = |value: OwnedValue| {
+        if let Some(light) = portal_light(&value) {
+            let _ = ui.upgrade_in_event_loop(move |w| w.invoke_system_theme(light));
+        }
+    };
+    // Older Ubuntu portals use Read and wrap the value in a second variant.
+    for method in ["ReadOne", "Read"] {
+        if let Ok(value) = portal.call::<_, _, OwnedValue>(method, &KEYS).await {
+            publish(value);
+            break;
+        }
+    }
+    while let Some(msg) =
+        std::future::poll_fn(|cx| std::pin::Pin::new(&mut changes).poll_next(cx)).await
+    {
+        if let Ok((_, _, value)) = msg.body().deserialize::<(String, String, OwnedValue)>() {
+            publish(value);
+        }
+    }
+}
+
+fn portal_light(value: &OwnedValue) -> Option<bool> {
+    match value.downcast_ref::<u32>().ok()? {
+        // GNOME's default (no preference) uses its light appearance.
+        0 | 2 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
+#[test]
+fn portal_colour_preference_handles_legacy_and_malformed_values() {
+    for (n, expected) in [
+        (0u32, Some(true)),
+        (1, Some(false)),
+        (2, Some(true)),
+        (7, None),
+    ] {
+        assert_eq!(portal_light(&OwnedValue::from(n)), expected);
+        let nested = Value::new(Value::from(n)).try_to_owned().unwrap();
+        assert_eq!(portal_light(&nested), expected);
+    }
+    assert_eq!(portal_light(&OwnedValue::from(true)), None);
 }

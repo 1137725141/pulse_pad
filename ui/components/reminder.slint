@@ -5,7 +5,7 @@ component Entry inherits Rectangle {
     in property <string> label;
     callback submit(); callback cancel(); callback edited();
     height: 36px; border-radius: 8px; background: Theme.field; border-width: 1px;
-    border-color: field.has-focus ? Theme.cpu.with-alpha(0.7) : Theme.edge;
+    border-color: field.has-focus ? Theme.accent.with-alpha(0.7) : Theme.edge;
     field := TextInput {
         single-line: true; x: 5px; width: parent.width - 10px; height: parent.height; color: Theme.text;
         horizontal-alignment: center; vertical-alignment: center; font-family: Theme.numbers; font-size: 15px;
@@ -47,7 +47,7 @@ export component Reminder inherits Rectangle {
         if root.problem == "" { root.dismiss(); }
     }
 
-    background: #202734; border-width: 1px; border-color: Theme.edge; border-radius: 11px;
+    background: Theme.popup; border-width: 1px; border-color: Theme.edge; border-radius: 11px;
     TouchArea {}
     focus-keys := FocusScope {
         key-pressed(e) => {
@@ -107,7 +107,7 @@ export component Reminder inherits Rectangle {
         for choice[i] in ["今天","明天","自定义"]: Action {
             x: 14px+92px*i; y: 73px; width: 87px; height: 28px; type-size: 12px; label: choice; family: Theme.captions;
             selected: i == root.active;
-            background: self.selected ? Theme.cpu.with-alpha(0.13) : self.hovered ? Theme.hover : Theme.field;
+            background: self.selected ? Theme.accent.with-alpha(0.13) : self.hovered ? Theme.hover : Theme.field;
             ink: Theme.label;
             triggered => {
                 root.active = i;
@@ -141,7 +141,7 @@ export component Reminder inherits Rectangle {
         for delay[i] in ["10 分钟后","1 小时后"]: Action {
             x: 14px + i * 139px; y: 269px; height: 26px; width: 133px;
             label: delay + " 再提醒"; family: Theme.label-font(self.label); type-size: 11px;
-            ink: Theme.cpu; background: self.hovered ? Theme.hover : Theme.field;
+            ink: Theme.accent; background: self.hovered ? Theme.hover : Theme.field;
             triggered => { root.later(i == 0 ? "later10" : "later60"); root.dismiss(); }
         }
         if root.scheduled: Action {
@@ -149,7 +149,7 @@ export component Reminder inherits Rectangle {
             ink: Theme.red; triggered => { root.apply("",""); }
         }
         Action { x: 189px; y: 232px; width: 97px; height: 31px; label: "保存提醒"; family: Theme.captions;
-            ink: Theme.cpu; background: Theme.cpu.with-alpha(0.15); triggered => { root.apply(date.value,clock.value); } }
+            ink: Theme.accent; background: Theme.accent.with-alpha(0.15); triggered => { root.apply(date.value,clock.value); } }
     }
     init => {
         root.focus-tab = root.linked;

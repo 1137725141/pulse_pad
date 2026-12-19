@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-from check_desktop import output, process, wait_for, compositor_ready
+from check_desktop import output, process, wait_for, compositor_ready, capture
 
 
 def read_stats(pid):
@@ -18,6 +18,7 @@ def read_stats(pid):
     status = dict(line.split(":", 1) for line in (base / "status").read_text().splitlines())
     return dict(ticks=int(fields[11]) + int(fields[12]),
                 rss=int(status["VmRSS"].split()[0]) * 1024,
+                anon=int(status["RssAnon"].split()[0]) * 1024,
                 peak=int(status["VmHWM"].split()[0]) * 1024,
                 threads=int(status["Threads"]), **descriptors(base))
 
@@ -39,7 +40,7 @@ def descriptors(base):
     return dict(fds=count, pid_files=cached, other_fds=count - cached)
 
 
-def exercise(app, agent, env, binary, seconds, segment):
+def exercise(app, agent, env, binary, seconds, segment, appearance):
     def visible():
         return subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid)],
                               stdout=subprocess.DEVNULL, timeout=4).returncode == 0
@@ -62,7 +63,9 @@ def exercise(app, agent, env, binary, seconds, segment):
     deadline = started + seconds
     baseline = {}
     cycles = 0
-    worst = dict(rss=0, threads=0, fds=0, other_fds=0)
+    light = False
+    switches = 0
+    worst = dict(rss=0, anon=0, threads=0, fds=0, other_fds=0)
     while time.monotonic() < deadline:
         for mode, size in [("dashboard", 310), ("mini", 36), ("hidden", 0), ("memo", 391),
                            ("vps", 216), ("cpu", 530), ("memory", 548)]:
@@ -81,6 +84,14 @@ def exercise(app, agent, env, binary, seconds, segment):
                 click(145, 72 if mode == "cpu" else 138)
             if size:
                 height(size)
+            if appearance and size > 36:
+                # Five changes per cycle exercise both palettes in each scenario.
+                # Read the actual glass, not just the persisted preference.
+                click(213, 19)
+                light = not light
+                wait_for(lambda: ((capture(win)(176, 8) & 255) > 128) == light, "theme change")
+                height(size)
+                switches += 1
             start = time.monotonic()
             first = read_stats(app.pid)
             stop = min(start + segment, deadline)
@@ -100,7 +111,8 @@ def exercise(app, agent, env, binary, seconds, segment):
                     for field in worst:
                         delta = last[field] - initial[field]
                         worst[field] = max(worst[field], delta)
-            print(json.dumps(dict(mode=mode, cycle=cycles, elapsed=round(elapsed, 2),
+            print(json.dumps(dict(mode=mode, cycle=cycles, light=light,
+                                  at=round(time.monotonic() - started, 2), elapsed=round(elapsed, 2),
                                   cpu=round(cpu, 3), **last)), flush=True)
             if last["peak"] >= 50_000_000 or (elapsed >= 60 and cpu >= 3):
                 raise RuntimeError(f"resource limit exceeded in {mode}")
@@ -118,7 +130,7 @@ def exercise(app, agent, env, binary, seconds, segment):
                 click(145, 72 if mode == "cpu" else 138)
                 height(310)
         cycles += 1
-    print(json.dumps(dict(max_growth=worst, baseline_modes=len(baseline),
+    print(json.dumps(dict(max_growth=worst, baseline_modes=len(baseline), switches=switches,
                           elapsed=round(time.monotonic() - started))), flush=True)
     if worst["rss"] > 4 * 1024**2 or worst["threads"] > 3 or max(worst["fds"], worst["other_fds"]) > 6:
         raise RuntimeError("inspect same-mode growth in the sample log")
@@ -128,6 +140,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=int, default=8 * 3600)
     parser.add_argument("--segment", type=int, default=120)
+    parser.add_argument("--appearance", action="store_true",
+                        help="switch palettes before each full panel and exercise pointer fade")
     args = parser.parse_args()
     if min(args.seconds, args.segment) < 1:
         parser.error("durations must be positive")
@@ -146,6 +160,7 @@ def main():
         key.write_text(secrets.token_hex(32))
         key.chmod(0o600)
         (temp / "config.toml").write_text(
+            f"auto_fade = {str(args.appearance).lower()}\n"
             'auto_check_updates = false\n[[remote_hosts]]\nname = "Fixture"\n'
             f'url = "http://{endpoint}"\ntoken_file = "{key}"\n')
         with process(["jwm", "-f", wm]):
@@ -154,7 +169,7 @@ def main():
                 wait_for(lambda: compositor_ready(compositor), "compositor")
                 with process([binary, "--agent", "--listen", endpoint, "--token-file", key], env=env) as agent:
                     with process([binary], env=env) as app:
-                        exercise(app, agent, env, binary, args.seconds, args.segment)
+                        exercise(app, agent, env, binary, args.seconds, args.segment, args.appearance)
 
 
 if __name__ == "__main__":

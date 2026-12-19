@@ -190,7 +190,7 @@ impl Trace {
         let height = pixels.len() / width;
         let tip_radius = 1.75 * scale as f32 + 0.5;
         let color = self.color;
-        let tip = Color::from_rgb_u8(255, 255, 255).mix(&color, 0.42);
+        let tip = super::highlight(color).mix(&color, 0.36);
         for y in (last.1 - tip_radius).max(0.) as usize
             ..((last.1 + tip_radius).ceil() as usize).min(height)
         {

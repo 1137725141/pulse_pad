@@ -61,7 +61,7 @@ export component MetricCard inherits Rectangle {
     property <bool> is-network: root.slot.key == "network";
     property <bool> disk: root.slot.key == "storage";
     if !root.disk: Rectangle {
-        x: 10px; y: 48px; width: 74px; height: 1px; background: #e3ecff0d;
+        x: 10px; y: 48px; width: 74px; height: 1px; background: Theme.divider;
     }
     Image { x: 7px; y: 51px - self.height; width: 80px;
         height: self.width * root.chart.height / max(1, root.chart.width); source: root.chart; }
@@ -241,7 +241,7 @@ export component MetricCard inherits Rectangle {
             x: 0px; y: 23px + root.summary-height; width: parent.width; height: root.detail-labels.length * root.row-pitch;
             for label[i] in root.detail-labels: Rectangle {
                 x: 0px; y: i * root.row-pitch; width: parent.width; height: root.row-pitch;
-                border-radius: 4px; background: row-hit.has-hover ? #ffffff0d : transparent;
+                border-radius: 4px; background: row-hit.has-hover ? Theme.row-hover : transparent;
                 row-hit := TouchArea {
                     width: parent.width - (root.can-end ? 38px : 0px);
                     enabled: !root.masked;
@@ -277,7 +277,7 @@ export component MetricCard inherits Rectangle {
             (root.is-network && root.detail-values[root.hint].character-count > 23)): Rectangle {
             x: 0px; y: max(1px, 23px + root.summary-height + root.hint * root.row-pitch - self.height);
             height: min(49px, name.preferred-height + 8px); width: parent.width;
-            background: #293446; border-radius: 5px; border-width: 1px; border-color: Theme.edge;
+            background: Theme.popup; border-radius: 5px; border-width: 1px; border-color: Theme.edge;
             name := Text { x: 6px; y: 3px; height: parent.height - 6px; width: parent.width - 12px;
                 text: root.is-network ? root.detail-values[root.hint] : root.detail-labels[root.hint];
                 font-size: 11px; color: Theme.text; wrap: char-wrap; overflow: elide;
@@ -286,10 +286,10 @@ export component MetricCard inherits Rectangle {
         if root.slot.key == "cpu" && !root.remote && !root.masked && root.snapshots.length > 0: Rectangle {
             property <int> selected: -1;
             x: 0px; y: parent.height - self.height; width: parent.width;
-            height: self.selected < 0 ? 24px : parent.height; background: #202734; border-radius: 8px;
+            height: self.selected < 0 ? 24px : parent.height; background: Theme.popup; border-radius: 8px;
             TouchArea {}
             Action { height: 23px; width: parent.width; label: parent.selected < 0 ? "异常回看 · " + root.snapshots.length : "返回实时排行";
-                family: Theme.label-font(self.label); ink: Theme.cpu; triggered => {parent.selected = parent.selected < 0 ? 0 : -1;} }
+                family: Theme.label-font(self.label); ink: Theme.accent; triggered => {parent.selected = parent.selected < 0 ? 0 : -1;} }
             if self.selected >= 0: Text { x: 12px; y: 26px; height: 94px; width: parent.width - 24px; text: root.snapshots[parent.selected];
                 color: Theme.text; font-family: Theme.label-font(self.text); font-size: 12px; overflow: elide; }
             for item[i] in root.snapshots: Action { visible: parent.selected >= 0; x: 6px + 52px * i; y: 121px; width: 48px; height: 25px;

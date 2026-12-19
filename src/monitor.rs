@@ -67,7 +67,7 @@ pub struct Monitor {
     history: [History; 2],
     plots: [Plot; 3],
     interfaces: InterfaceTraces,
-    drawn_gauge: Option<(u8, Color, usize)>,
+    drawn_gauge: Option<(u8, Color, Color, usize)>,
     pub cards: [CardData; 4],
     pub values: [CardValues; 4],
     pub charts: [slint::Image; 4],
@@ -216,7 +216,8 @@ impl Monitor {
     }
 
     pub fn pause(&mut self) {
-        self.last = None;
+        // Keep the timestamp of the frozen view for offline theme/scale changes.
+        // interrupt() marks the next measurement as a new segment.
         self.interfaces.challenger = None;
         for history in self
             .history
@@ -342,6 +343,7 @@ impl Monitor {
         }
         if show("memory") {
             let c = &mut self.cards[1];
+            c.accent = theme.get_memory();
             let values = &mut self.values[1];
             if let Some(m) = summary.memory {
                 values.level = m.percent().round() as i32;
@@ -380,11 +382,13 @@ impl Monitor {
                 values.primary = "--".into();
                 values.secondary = Default::default();
                 c.gauge_label = "--".into();
+                c.accent = theme.get_storage();
                 0
             };
-            let key = (used, c.accent, scale);
+            let track = theme.get_gauge_track();
+            let key = (used, c.accent, track, scale);
             if self.drawn_gauge != Some(key) {
-                self.charts[2] = gauge::image(f32::from(used), c.accent, scale);
+                self.charts[2] = gauge::image(f32::from(used), c.accent, track, scale);
                 self.drawn_gauge = Some(key);
             }
         }
@@ -394,6 +398,7 @@ impl Monitor {
                 .iter()
                 .find(|r| Some(&r.name) == self.interfaces.active.as_ref());
             let c = &mut self.cards[3];
+            c.accent = theme.get_upload();
             let values = &mut self.values[3];
             if let Some(r) = picked {
                 c.badge = cfg.network.label(&r.name).into();
