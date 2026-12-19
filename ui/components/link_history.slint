@@ -30,7 +30,7 @@ export component LinkHistory inherits Rectangle {
     }
     if !root.dual: Caption { x: 13px; y: 5px; height: 22px; color: Theme.text;
         text: root.metrics ? "采集线路" : "服务延迟"; font-size: 12px; }
-    Action { x: 105px; y: 5px; width: 184px; height: 22px; ink: Theme.cpu; type-size: 11px;
+    Action { x: 105px; y: 5px; width: 184px; height: 22px; ink: Theme.accent; type-size: 11px;
         label: root.full-day ? "‹ 返回 5 分钟趋势" : (root.overview-only ? "概览" : "5m") + " · " + root.chart.caption + " / ms     24h  ›";
         family: Theme.label-font(self.label); triggered => {root.full-day = !root.full-day;}
     }
@@ -56,12 +56,12 @@ export component LinkHistory inherits Rectangle {
         clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
     }
     if root.full-day: Rectangle {
-        x: 0px; y: 29px; width: parent.width; height: 115px; background: #202734; border-radius: 8px;
+        x: 0px; y: 29px; width: parent.width; height: 115px; background: Theme.popup; border-radius: 8px;
         for external[i] in [false,true]: Rectangle {
             x: 7px + i * 143px; y: 0px; width: root.dual ? 141px : parent.width - 14px; height: 112px;
             visible: !external || root.dual;
             border-radius: 7px;
-            background: root.public-link == external ? #89bdff0a : transparent;
+            background: root.public-link == external ? Theme.accent.with-alpha(0.05) : transparent;
             Caption {x: 6px; y: 2px; height: 20px; width: parent.width - 14px; color: external ? Theme.memory : Theme.cpu;
                 text: (root.dual ? (external ? "公网" : "内网") : "主线路") + "  ·  24h"; font-family: Theme.label-font(self.text);}
             Text { x: 6px; y: 24px; width: parent.width - 9px; height: 84px; font-size: 11px;
@@ -69,7 +69,7 @@ export component LinkHistory inherits Rectangle {
                 wrap: no-wrap; overflow: elide; }
         }
     }
-    Action { x: 245px; y: root.full-day ? 30px : 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.cpu; type-size: 11px;
+    Action { x: 245px; y: root.full-day ? 30px : 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.accent; type-size: 11px;
         triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
 
 }

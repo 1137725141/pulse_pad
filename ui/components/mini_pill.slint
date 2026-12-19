@@ -35,7 +35,7 @@ export component MiniPill inherits Rectangle {
     in property <string> memory;
     in property <string> time;
     in property <int> minutes;
-    private property <bool> editing;
+    out property <bool> editing;
     changed visible => { if !root.visible { root.editing = false; } }
     in property <bool> running;
     in property <bool> paused;
@@ -107,7 +107,7 @@ export component MiniPill inherits Rectangle {
     timer := Rectangle {
         visible: !root.editing && (root.linked ? !root.clock.finished : root.options.timer);
         x: root.timer-only ? (parent.width - self.width)/2 : parent.width - self.width - 6px; y: 5px; width: 100px; height: 26px;
-        property <color> accent: root.paused ? Theme.amber : root.linked && !root.clock.rest ? Theme.memory : #6fe1cc;
+        property <color> accent: root.paused ? Theme.amber : root.linked && !root.clock.rest ? Theme.memory : Theme.focus;
         border-radius: 13px;
         background: self.accent.with-alpha(root.running ? 0.14 : 0.08);
         border-width: 1px; border-color: self.accent.with-alpha(0.17);
@@ -182,7 +182,7 @@ export component MiniPill inherits Rectangle {
         }
         Rectangle {
             x: 151px; y: 5px; height: 26px; width: 56px; border-radius: 8px;
-            background: Theme.field; border-width: 1px; border-color: !root.valid ? Theme.red : duration.has-focus ? Theme.cpu : Theme.frame;
+            background: Theme.field; border-width: 1px; border-color: !root.valid ? Theme.red : duration.has-focus ? Theme.accent : Theme.frame;
             duration := TextInput {
                 x: 4px; width: 30px; height: parent.height; single-line: true;
                 input-type: number; color: Theme.text; font-family: Theme.numbers; font-size: 14px;
@@ -198,9 +198,9 @@ export component MiniPill inherits Rectangle {
         }
         Action { x: 211px; y: 5px; width: 42px; height: 26px; family: Theme.captions;
             label: "复位"; ink: Theme.label; triggered => { root.action("reset"); root.editing = false; } }
-        Rectangle { x: 257px; y: 5px; width: 55px; height: 26px; background: #6fe1cc20; border-radius: 10px;
+        Rectangle { x: 257px; y: 5px; width: 55px; height: 26px; background: Theme.focus.with-alpha(0.13); border-radius: 10px;
             Action { width: parent.width; height: parent.height; family: Theme.captions;
-                label: root.running || root.paused ? "重设" : "确定"; ink: #6fe1cc;
+                label: root.running || root.paused ? "重设" : "确定"; ink: Theme.focus;
                 available: root.valid; triggered => { root.apply(); } }
         }
     }

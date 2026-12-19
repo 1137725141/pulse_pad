@@ -67,6 +67,25 @@ impl Network {
     }
 }
 
+// Persist the names, independent of the ordering of the Slint controls.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::ThemeMode", rename_all = "lowercase")]
+enum ModeDef {
+    Dark,
+    Light,
+    System,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "crate::Accent", rename_all = "lowercase")]
+enum AccentDef {
+    Blue,
+    Violet,
+    Teal,
+    Orange,
+    Custom,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -93,7 +112,16 @@ pub struct Config {
     pub github_repo: String,
     pub auto_check_updates: bool,
     pub frameless: bool,
+    #[serde(with = "ModeDef")]
+    pub theme: crate::ThemeMode,
+    #[serde(with = "AccentDef")]
+    pub accent: crate::Accent,
+    pub custom_accent: String,
+    pub high_contrast: bool,
+    pub auto_fade: bool,
+    // Keep the pre-theme field as the dark preference when upgrading.
     pub window_opacity: f64,
+    pub light_window_opacity: f64,
     pub ui_scale_percent: i32,
     #[serde(alias = "pinned")]
     pub always_on_top: bool,
@@ -127,7 +155,13 @@ impl Default for Config {
             github_repo: "1137725141/pulse_pad".into(),
             auto_check_updates: true,
             frameless: true,
+            theme: crate::ThemeMode::Dark,
+            accent: crate::Accent::Blue,
+            custom_accent: "#CC4884".into(),
+            high_contrast: false,
+            auto_fade: false,
             window_opacity: 0.90,
+            light_window_opacity: 0.96,
             ui_scale_percent: 100,
             always_on_top: true,
             refresh_seconds: 1,
@@ -139,6 +173,14 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn opacity(&self, light: bool) -> f64 {
+        if light {
+            self.light_window_opacity
+        } else {
+            self.window_opacity
+        }
+    }
+
     pub fn preferences(&self) -> slint::ModelRc<bool> {
         crate::model(vec![
             self.snapshots,
@@ -157,6 +199,13 @@ impl Config {
         } else {
             Self::default().window_opacity
         };
+        self.light_window_opacity = if self.light_window_opacity.is_finite() {
+            self.light_window_opacity.clamp(0.50, 1.)
+        } else {
+            Self::default().light_window_opacity
+        };
+        self.custom_accent = crate::appearance::hex(&self.custom_accent)
+            .unwrap_or_else(|| Self::default().custom_accent);
         if self.ui_scale_percent != 85 {
             self.ui_scale_percent = 100;
         }

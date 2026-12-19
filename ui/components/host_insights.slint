@@ -7,7 +7,7 @@ component Label inherits Text {
     color: Theme.label; overflow: elide;
 }
 component Tool inherits Action {
-    family: Theme.label-font(self.label); type-size: 12px; ink: Theme.cpu; height: 25px;
+    family: Theme.label-font(self.label); type-size: 12px; ink: Theme.accent; height: 25px;
 }
 
 export component History inherits Rectangle {
@@ -48,7 +48,7 @@ component NumberField inherits Rectangle {
     in-out property <string> value;
     callback submit();
     background: Theme.field; height: 34px; border-radius: 7px;
-    border-width: 1px; border-color: edit.has-focus ? Theme.cpu : Theme.divider;
+    border-width: 1px; border-color: edit.has-focus ? Theme.accent : Theme.divider;
     Label { x: 8px; width: 60px; height: parent.height; text: root.title; font-size: 11px; }
     edit := TextInput {
         x: 62px; height: parent.height; width: parent.width - 72px; color: Theme.text;
@@ -78,7 +78,7 @@ component BudgetEdit inherits Rectangle {
     day := NumberField { x: 174px; y: 39px; width: 115px; title: "重置日"; submit => { root.apply(); } }
     for option[i] in ["双向合计", "仅上传", "仅下载"]: Tool {
         x: 11px + 94px * i; y: 83px; width: 90px; height: 29px; selected: i == root.direction;
-        label: option; ink: Theme.label; background: self.selected ? Theme.cpu.with-alpha(0.16) : self.hovered ? Theme.hover : Theme.field;
+        label: option; ink: Theme.label; background: self.selected ? Theme.accent.with-alpha(0.16) : self.hovered ? Theme.hover : Theme.field;
         triggered => { root.direction = i; root.problem = ""; }
     }
     Label {
@@ -89,7 +89,7 @@ component BudgetEdit inherits Rectangle {
     if root.budget.gb > 0: Tool { x: 8px; y: 153px; height: 31px; width: 83px; label: "关闭额度"; ink: Theme.red;
         triggered => { root.problem = root.save("0","1",0); } }
     Tool { x: 196px; y: 153px; width: 93px; height: 31px; label: "保存额度";
-        background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.15); triggered => { root.apply(); } }
+        background: self.hovered ? Theme.hover : Theme.accent.with-alpha(0.15); triggered => { root.apply(); } }
 }
 
 component UpgradeHelp inherits Rectangle {

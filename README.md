@@ -2,7 +2,7 @@
 
 `pulse_pad` 是一个标准宽 320 逻辑像素、紧凑宽 272 逻辑像素的 Ubuntu 与 macOS（Apple Silicon）桌面监控器和速记本。四张卡片查看 CPU、内存、根分区和网络。备忘页可切换待办、轻笔记与纯文本剪贴板历史。VPS 页可同时查看最多三台主机的延迟与资源。Rust + Slint，固定使用 Winit 和软件渲染。
 
-A compact Ubuntu and Apple Silicon desktop monitor with a task list and pinnable notes. Four 60-unit cards share a smoked-glass panel. Settings offers 85% and 100% interface sizes. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
+A compact Ubuntu and Apple Silicon desktop monitor with a task list and pinnable notes. Four 60-unit cards share one light or dark glass panel. Follow the system appearance or switch manually. Each theme remembers its own opacity. Settings offers 85% and 100% interface sizes. CPU, memory and network graphs show the last 60 seconds. A capacity ring shows root filesystem usage. All metrics are collected in-process.
 
 ## 构建与运行 · Build and run
 
@@ -43,6 +43,7 @@ The download includes a signed arm64 executable, icon and fonts. On a Mac build 
 | 操作 / Action | 功能 / Behavior |
 | --- | --- |
 | 监控、备忘、VPS 或 `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | 切换页面 · Switch pages |
+| 太阳或月亮 / Sun or moon | 立即切换日间或深色，记住手动选择 · Switch theme and exit automatic mode |
 | 图钉 / Pin | 切换置顶，效果取决于窗口管理器 · Keep above where supported |
 | 齿轮 / Settings | 打开内嵌设置，点齿轮返回，或点击分段胶囊直接切页 · Open settings or return to the previous page |
 | 设置 → 监控卡片 / 网络监测接口 | 显隐和排序卡片，选择或过滤网卡 · Manage cards and interfaces in Settings |
@@ -78,7 +79,13 @@ Ubuntu 默认目录为 `~/.config/pulse_pad/`，支持 `XDG_CONFIG_HOME`。macOS
 
 ```toml
 frameless = true
+theme = "dark"
 window_opacity = 0.90
+light_window_opacity = 0.96
+accent = "blue"
+custom_accent = "#CC4884"
+high_contrast = false
+auto_fade = false
 ui_scale_percent = 100
 always_on_top = true
 refresh_seconds = 1
@@ -107,7 +114,13 @@ docker0 = false
 
 在设置页顶部可选 **85%**（紧凑）或 **100%**（标准，默认）。切换后立即生效，应用会保存 `ui_scale_percent`。四卡折叠时标准尺寸为 320 × 310 逻辑像素，紧凑档约为 272 × 264。Retina 上的每个逻辑点由屏幕对应的物理像素绘制。
 
-不透明度滑块支持 50%–100%，默认 90%。在带合成器的 32 位 X11 窗口中，滑块调节玻璃背景。macOS 由 AppKit 裁切圆角并合成阴影，滑块控制整窗透明度，文字也随之变化。缺少合成器的 X11 环境和当前 Wayland 软件缓冲区使用深色底板。设置 `frameless = false` 可启用系统标题栏。
+### 外观与窗口 · Appearance
+
+- **快速换色**　点图钉左边的太阳切到日间，点月亮回到深色。所有页面和 Mini 胶囊同步换色。原来的页面、已展开的详情、计时和编辑内容都保留。
+- **跟随系统**　在「设置 → 外观与窗口」中选择「跟随系统」。Ubuntu 监听桌面门户，macOS 监听原生窗口外观。Ubuntu 桌面报告“无偏好”时采用日间，未收到系统设置时沿用深色。手动点击顶栏按钮会退出跟随模式。配置项 `theme` 支持 `light`、`dark`（默认）和 `system`。
+- **分别记住透明度**　滑块只调整当前配色，范围 50%–100%。深色沿用 `window_opacity`（默认 90%），日间使用 `light_window_opacity`（默认 96%）。带合成器的 32 位 X11 窗口调整玻璃背景，macOS 调整整窗。无合成器的 X11 和当前 Wayland 软件缓冲使用对应主题的实色底板。设置 `frameless = false` 可启用系统标题栏。
+- **强调色和增强对比度**　`accent` 可选海洋蓝 `blue`、薰衣草 `violet`、松石绿 `teal`、琥珀橙 `orange`。点「自选」输入六位 RGB 色值，例如 `#CC4884`，按 Enter 应用、Esc 取消。选择自选色时 `accent = "custom"`，原始色值保存在 `custom_accent`，日夜切换和增强对比度只调整显示亮度。交互控件跟随强调色，资源读数和告警保留各自配色。开启 `high_contrast` 可加深文字与背景的明暗差异，强化边框和卡片底色。
+- **鼠标离开自动淡化**　`auto_fade` 默认关闭。开启后，鼠标离开监控、Mini 或 VPS 面板半秒，临时降低 15 个百分点，增强对比度下仅降低 7 个百分点，最低 50%。鼠标移入立即还原。设置、备忘、主机编辑和告警提示期间保持清晰，临时淡化不会写入偏好。
 
 Network filters accept exact names and trailing-star prefix patterns. Per-interface switches override the filters. In automatic mode, a challenger must exceed the current interface’s throughput by 20% for at least four continuous seconds. A disconnected interface is replaced immediately. Settings also supports choosing a device explicitly. The network drawer shows the interface name and cumulative TX/RX. Refresh choices are 1, 2 and 3 seconds. Pin defaults to on and respects an existing `pinned` preference from older configs. Each detected interface has its own TX/RX history, covering the most recent 60 seconds. Root capacity is sampled every ten seconds. The ring image is reused while its displayed percentage and warning color stay the same.
 
@@ -115,7 +128,7 @@ Network filters accept exact names and trailing-star prefix patterns. Per-interf
 
 展开设置中的「版本与更新」可查看当前版本，更新仓库默认预填 `1137725141/pulse_pad`，可自行覆盖。启动检查和手动检查都在后台运行，支持 `HTTPS_PROXY`、`https_proxy`、`ALL_PROXY`、`all_proxy` 和 `NO_PROXY`。
 
-齿轮上的蓝点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载或校验出错时保留原程序。重启前会单独验证新版本的原生窗口初始化，再交接单例锁；安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
+齿轮上的小圆点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载或校验出错时保留原程序。重启前会单独验证新版本的原生窗口初始化，再交接单例锁；安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
 
 Linux 优先取 `pulse_pad-linux-x86_64`，旧 Release 可回退到 `pulse_pad`。Mac 取 `pulse_pad-macos-arm64`。已安装的应用还会校验同版压缩包，核对二进制与签名资源，然后原子切换 `Contents`。更新需要当前用户对安装位置有写权限。
 
@@ -383,4 +396,4 @@ direction = "both" # both、upload 或 download
 
     xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 -B .github/check_stability.py
 
-追加 --seconds 120 --segment 3 可快速验证流程。脚本使用临时配置与回环采集端，循环监控、Mini、隐藏、备忘、VPS、CPU 和内存抽屉。每段输出 JSON，记录单核 CPU、VmRSS、历史峰值、线程数和文件描述符数。单列进程缓存句柄数，展开榜单时最多 512 个，收起后必须归零。总句柄和扣除进程缓存后的句柄数都要检查。从第二轮开始比较同场景净增，超过 4 MiB、3 个线程或 6 个描述符时提示复查。短测仅验证流程，CPU 门禁只应用于至少 60 秒的完整观测。结果反映本次运行环境。
+追加 `--appearance` 可在每次打开完整面板时切换主题，并开启鼠标离开自动淡化。追加 `--seconds 120 --segment 3` 可快速验证流程。脚本使用临时配置与回环采集端，循环监控、Mini、隐藏、备忘、VPS、CPU 和内存抽屉。每段输出 JSON，记录距测试开始的时间、单核 CPU、VmRSS、匿名驻留内存 RssAnon、历史峰值、线程数和文件描述符数。单列进程缓存句柄数，展开榜单时最多 512 个，收起后必须归零。总句柄和扣除进程缓存后的句柄数都要检查。从第二轮开始比较同场景净增，超过 4 MiB、3 个线程或 6 个描述符时提示复查。短测仅验证流程，CPU 门禁只应用于至少 60 秒的完整观测。结果反映本次运行环境。

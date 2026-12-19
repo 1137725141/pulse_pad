@@ -1,26 +1,58 @@
+import { Palette } from "std-widgets.slint";
+
+export enum ThemeMode { dark, light, system }
+export enum Accent { blue, violet, teal, orange, custom }
+
 export global Theme {
-    out property <color> glass-top: #191e27;
-    out property <color> glass-bottom: #10141c;
-    out property <color> frame: #ffffff30;
+    in-out property <ThemeMode> mode;
+    in-out property <Accent> tint;
+    in-out property <string> custom-hex;
+    pure callback resolve-tint(string, bool, bool) -> color;
+    in-out property <bool> high-contrast;
+    in-out property <bool> auto-fade;
+    in-out property <bool> faded;
     in-out property <float> panel-opacity: 0.90;
-    out property <color> card: #2a313e.with-alpha(0.88 * panel-opacity);
-    out property <color> hover: #343d4b.with-alpha(0.94 * panel-opacity);
-    out property <color> open: #2c3543.with-alpha(0.96 * panel-opacity);
-    out property <color> edge: #ffffff2b;
-    out property <color> divider: #ffffff12;
-    out property <color> field: #111722.with-alpha(0.92 * panel-opacity);
-    out property <color> text: #f7f8fb;
-    out property <color> label: #b5bdcb;
-    out property <color> muted: #929cae;
-    out property <color> tool: #ffffff78;
-    out property <color> bright: #ffffffef;
-    out property <color> cpu: #66adff;
-    out property <color> memory: #ae9af5;
-    out property <color> storage: #34d399;
-    out property <color> upload: #2dd4bf;
-    out property <color> download: #38bdf8;
-    out property <color> amber: #f7b755;
-    out property <color> red: #fa726b;
+    // A temporary fade must not move the slider or change the saved opacity.
+    out property <float> surface-opacity: faded ? max(0.5, panel-opacity - (high-contrast ? 0.07 : 0.15)) : panel-opacity;
+    out property <bool> light: Palette.color-scheme == ColorScheme.light;
+    public function apply(light-mode: bool) {
+        Palette.color-scheme = light-mode ? ColorScheme.light : ColorScheme.dark;
+    }
+
+    out property <color> glass-top: light ? #eff3f9 : #191e27;
+    out property <color> glass-bottom: light ? #dfe6ef : #10141c;
+    out property <color> frame: light ? #1e3b61.with-alpha(high-contrast ? 0.44 : 0.18) : (high-contrast ? #ffffff68 : #ffffff30);
+    out property <color> card: (light ? #ffffff : #2a313e).with-alpha(high-contrast ? 1 : 0.88 * surface-opacity);
+    out property <color> hover: (light ? #e0edfc : #343d4b).with-alpha(high-contrast ? 1 : 0.94 * surface-opacity);
+    out property <color> open: (light ? #f9fcff : #2c3543).with-alpha(high-contrast ? 1 : 0.96 * surface-opacity);
+    out property <color> edge: high-contrast ? frame : light ? #22416532 : #ffffff2b;
+    out property <color> divider: high-contrast ? frame : light ? #2241651d : #ffffff12;
+    out property <color> field: (light ? #ebf0f7 : #111722).with-alpha(high-contrast ? 1 : 0.92 * surface-opacity);
+    out property <color> popup: light ? #f8fbff : #202734;
+    out property <color> row-hover: light ? #23528b10 : #ffffff0d;
+    out property <color> text: light ? (high-contrast ? #020a18 : #132139) : high-contrast ? #ffffff : #f7f8fb;
+    out property <color> label: high-contrast ? text : light ? #40516b : #b5bdcb;
+    out property <color> muted: light ? (high-contrast ? #273a54 : #52647b) : high-contrast ? #d4dfef : #929cae;
+    out property <color> tool: high-contrast ? text : light ? #465974 : #ffffff78;
+    out property <color> bright: light ? #0a1830 : #ffffffef;
+    // Metric and warning colours keep their meaning across all tints.
+    out property <color> cpu: light ? (high-contrast ? #004695 : #105ebb) : high-contrast ? #98caff : #66adff;
+    out property <color> memory: light ? (high-contrast ? #4c2497 : #6943b4) : high-contrast ? #cfc1ff : #ae9af5;
+    out property <color> storage: light ? (high-contrast ? #005737 : #08754e) : high-contrast ? #84f6bf : #34d399;
+    out property <color> upload: light ? (high-contrast ? #00514a : #006f68) : high-contrast ? #83f4e5 : #2dd4bf;
+    out property <color> download: light ? (high-contrast ? #004c80 : #0268a7) : high-contrast ? #8ddcff : #38bdf8;
+    out property <color> focus: light || high-contrast ? upload : #6fe1cc;
+    out property <color> amber: light ? (high-contrast ? #6e3700 : #924900) : high-contrast ? #ffcf86 : #f7b755;
+    out property <color> red: light ? (high-contrast ? #92112e : #b52634) : high-contrast ? #ffa29d : #fa726b;
+
+    public pure function swatch(value: Accent) -> color {
+        if value == Accent.custom { return resolve-tint(custom-hex, light, high-contrast); }
+        return value == Accent.violet ? memory : value == Accent.teal ? upload : value == Accent.orange ? amber : cpu;
+    }
+    out property <color> accent: swatch(tint);
+    out property <color> on-accent: light ? #ffffff : #101c30;
+    out property <color> selection: accent.with-alpha(high-contrast ? 0.23 : 0.13);
+    out property <color> gauge-track: light ? #213d61.with-alpha(high-contrast ? 0.27 : 0.14) : high-contrast ? #ffffff45 : #ffffff1d;
     out property <string> ui-font: "PulsePad UI";
     out property <string> captions: "PulsePad Captions";
     out property <string> numbers: "PulsePad Medium";
@@ -100,18 +132,18 @@ export component Action inherits Rectangle {
     in property <string> description: root.label;
     in property <bool> selected;
     in property <bool> available: true;
-    in property <color> ink: root.selected ? Theme.cpu : Theme.tool;
+    in property <color> ink: root.selected ? Theme.accent : Theme.tool;
     in property <string> family: Theme.ui-font;
     in property <length> type-size: 13px;
     out property <bool> hovered: hit.has-hover;
     out property <bool> pressed: hit.pressed;
     callback triggered();
     border-radius: 7px;
-    background: hit.pressed ? Theme.edge : hit.has-hover && root.available ? Theme.open : root.selected ? Theme.hover : transparent;
+    background: hit.pressed ? Theme.edge : hit.has-hover && root.available ? Theme.open : root.selected ? Theme.selection : transparent;
     accessible-role: button;
     accessible-label: root.description;
     accessible-action-default => { if root.available { root.triggered(); } }
-    in property <color> foreground: !root.available ? Theme.muted : root.selected ? Theme.cpu : hit.has-hover ? Theme.bright : root.ink;
+    in property <color> foreground: !root.available ? Theme.muted : root.selected ? Theme.accent : hit.has-hover ? Theme.bright : root.ink;
     if root.use-icon: Image {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         width: 14px; height: 14px; source: root.icon; colorize: root.foreground;
@@ -130,10 +162,10 @@ export component Chip inherits Action {
     family: Theme.label-font(self.label); type-size: 12px;
     // Leave a small rounding margin above a single physical pixel at 85%.
     border-radius: 7px; border-width: max(1px, 1.05phx);
-    border-color: self.active ? #a6d6ff : self.hovered ? #96cdffb0 : #91c8ff62;
-    background: self.active ? (self.pressed ? #68adf0 : self.hovered ? #a4d5ff : #8bc6ff) :
-        self.pressed ? #356995 : self.hovered ? #4987bd69 : #539de327;
-    foreground: self.active ? #11263e : self.hovered ? Theme.text : #c3e2ff;
+    border-color: self.active || self.hovered || Theme.high-contrast ? Theme.accent : Theme.accent.with-alpha(0.5);
+    background: self.active ? (self.pressed ? Theme.accent.darker(0.1) : self.hovered ? Theme.accent.mix(Theme.text, 0.92) : Theme.accent) :
+        Theme.accent.with-alpha(self.pressed ? 0.30 : self.hovered ? 0.21 : 0.10);
+    foreground: self.active ? Theme.on-accent : Theme.light ? Theme.accent : Theme.accent.mix(Theme.text, 0.55);
 }
 
 // Winit can request thousands of redraws per second during an unpaced
@@ -174,11 +206,12 @@ export component Toggle inherits Rectangle {
         color: Theme.text; font-size: 12px; vertical-alignment: center; }
     Rectangle {
         x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
-        background: root.checked ? (hit.pressed ? Theme.cpu.darker(0.15) : Theme.cpu) : hit.has-hover ? Theme.edge : Theme.open;
+        background: root.checked ? (hit.pressed ? Theme.accent.darker(0.15) : Theme.accent) :
+            Theme.light ? (Theme.high-contrast ? #667c98 : hit.has-hover ? #8096b2 : #a6b7ca) : hit.has-hover ? Theme.edge : Theme.open;
         border-width: 1px; border-color: hit.has-hover ? Theme.label : Theme.frame;
         thumb := Motion { target: root.checked ? 16px : 2px; span: 90ms; }
         Rectangle { x: thumb.value; y: 2px; width: 14px; height: 14px;
-            border-radius: 7px; background: hit.pressed ? Theme.label : Theme.text; }
+            border-radius: 7px; background: root.checked ? Theme.on-accent : Theme.light ? #ffffff : Theme.text; }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.triggered(); } }
 }

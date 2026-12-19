@@ -171,13 +171,47 @@ fn appearance(ui: &App) -> Measurement {
                 ui.invoke_activate("cpu".into());
                 checkpoint("first drawer requested after restore");
             }
-            _ => {
+            3..=19 => {
                 checkpoint("post-scale CPU drawer");
                 if ui.get_detail_labels().row_count() > 0 && step >= 6 {
-                    count.set(1);
-                    ui.invoke_close_app();
+                    ui.invoke_activate("cpu".into());
+                    ui.invoke_change_theme(ThemeMode::Light);
+                    step = 20;
+                    return;
                 }
-                assert!(step < 20, "CPU drawer never received process rows");
+                assert!(step < 19, "CPU drawer never received process rows");
+            }
+            20 => {
+                glass_geometry(&ui, 100, 0.96);
+                checkpoint("light appearance");
+                ui.invoke_opacity_change(0.84);
+                ui.invoke_change_accent(Accent::Teal);
+                ui.invoke_toggle_contrast();
+            }
+            21 => {
+                glass_geometry(&ui, 100, 0.84);
+                checkpoint("light custom opacity and contrast");
+                ui.invoke_toggle_contrast();
+                ui.invoke_system_theme(false);
+                ui.invoke_change_theme(ThemeMode::System);
+            }
+            22 => {
+                glass_geometry(&ui, 100, 0.90);
+                checkpoint("dark preference retained");
+                ui.invoke_system_theme(true);
+                ui.set_pointer_away(true);
+                ui.invoke_toggle_fade();
+            }
+            23 => {
+                glass_geometry(&ui, 100, 0.69);
+                checkpoint("pointer fade");
+                ui.set_pointer_away(false);
+            }
+            _ => {
+                glass_geometry(&ui, 100, 0.84);
+                checkpoint("light preference restored");
+                count.set(1);
+                ui.invoke_close_app();
             }
         }
         step += 1;

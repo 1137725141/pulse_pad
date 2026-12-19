@@ -7,7 +7,7 @@ export component WeekList inherits Rectangle {
         x: 0px; y: 25px + i * 22px; width: parent.width; height: 21px;
         Rectangle {
             x: 0px; y: 0px; width: parent.width * day.fraction; height: parent.height;
-            background: #68afff14; border-radius: 4px;
+            background: Theme.cpu.with-alpha(0.08); border-radius: 4px;
         }
         Text {
             x: 5px; height: parent.height; text: day.label; color: i == 0 ? Theme.text : Theme.label;
@@ -66,7 +66,7 @@ component LiveList inherits Rectangle {
         background: hit.has-hover || root.selected == row.label ? Theme.hover : transparent; border-radius: 5px;
         Rectangle {
             x: 0px; y: 0px; height: parent.height; width: parent.width * row.fraction; border-radius: 4px;
-            background: root.upload ? #2dd4bf17 : #38bdf817;
+            background: (root.upload ? Theme.upload : Theme.download).with-alpha(0.09);
         }
         Text {
             x: 4px; width: parent.width - 166px; height: parent.height; text: row.label; color: Theme.text;
@@ -85,7 +85,7 @@ component LiveList inherits Rectangle {
         }
         if root.selected == row.label && row.today != "": Rectangle {
             x: 0px; y: 111px - i * 22px; width: parent.width; height: 36px;
-            border-radius: 5px; background: #232b37;
+            border-radius: 5px; background: Theme.popup;
             for today[k] in [true, false]: Text {
                 x: 5px; y: k * 18px; width: parent.width - 10px; height: 18px;
                 text: today ? "今日    " + row.today : "本月    " + row.month;
@@ -113,7 +113,7 @@ component FlowList inherits Rectangle {
         horizontal-alignment: right; vertical-alignment: center;
     }
     if !root.upload && root.explain: Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: 22px; background: #283444; border-radius: 5px;
+        x: 0px; y: 0px; width: parent.width; height: 22px; background: Theme.field; border-radius: 5px;
         Text { width: parent.width; height: parent.height; text: "代理可能单列，应用合计与网卡总量会有差异";
             horizontal-alignment: center; vertical-alignment: center; font-size: 11px; color: Theme.text;
             font-family: Theme.label-font(self.text); }
@@ -131,7 +131,7 @@ component FlowList inherits Rectangle {
     }
     for row[i] in root.rows: Rectangle {
         x: 0px; y: 22px + i * Theme.process-row-pitch; height: Theme.process-row-pitch; width: parent.width;
-        border-radius: 4px; background: hit.has-hover ? #ffffff0d : transparent;
+        border-radius: 4px; background: hit.has-hover ? Theme.row-hover : transparent;
         Text {
             x: 3px; height: 18px; width: 16px; text: i + 1; color: Theme.muted;
             font-family: Theme.numbers; font-size: 10px; vertical-alignment: center;
@@ -156,11 +156,11 @@ export component TrafficBreakdown inherits Rectangle {
         property <bool> selected: root.info.period == period;
         x: 0px; y: i * Theme.period-pitch; width: parent.width; height: Theme.period-pitch;
         border-radius: 6px;
-        background: choice.pressed ? Theme.edge : self.selected ? Theme.field : choice.has-hover ? #ffffff10 : transparent;
+        background: choice.pressed ? Theme.edge : self.selected ? Theme.field : choice.has-hover ? Theme.row-hover : transparent;
         Image {
             x: 4px; y: 7px; width: 8px; height: 8px; image-fit: contain;
             source: parent.selected ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
-            colorize: parent.selected ? Theme.cpu : Theme.muted;
+            colorize: parent.selected ? Theme.accent : Theme.muted;
         }
         label := Text {
             x: 17px; width: 74px; height: parent.height; color: Theme.text;

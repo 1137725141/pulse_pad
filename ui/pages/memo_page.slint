@@ -69,8 +69,8 @@ export component MemoPage inherits Rectangle {
         Text { x: 7px; y: 0px; height: 26px; text: root.copy-status != "" ? root.copy-status : "共 " + root.note-count + " 条笔记"; font-family: Theme.captions;
             font-size: 12px; color: Theme.label; vertical-alignment: center; }
         if root.can-undo: Action { x: 107px; y: 0px; width: 83px; height: 26px;
-            label: "撤销删除"; family: Theme.captions; type-size: 12px; ink: Theme.cpu;
-            background: Theme.cpu.with-alpha(0.12); triggered => {root.undo-note();} }
+            label: "撤销删除"; family: Theme.captions; type-size: 12px; ink: Theme.accent;
+            background: Theme.accent.with-alpha(0.12); triggered => {root.undo-note();} }
         SearchButton { x: 199px; y: 1px; description: "搜索全部备忘"; triggered => {root.open-search();} }
         Action { x: parent.width - 62px; y: 0px; width: 62px; height: 26px; label: "+ 新建"; selected: true;
             family: Theme.captions; type-size: 12px; triggered => {root.open-note(-1);} }
@@ -91,7 +91,7 @@ export component MemoPage inherits Rectangle {
                     Text { x: 12px; y: 28px; width: parent.width - 105px; height: 18px; overflow: elide;
                         text: note.preview; color: Theme.label; font-family: Theme.label-font(self.text); font-size: 12px; }
                     Text { x: 12px; y: 48px; height: 17px; text: note.stamp + (note.pinned ? "  ·  置顶" : "");
-                        font-family: Theme.captions; font-size: 11px; color: note.pinned ? Theme.cpu : Theme.muted; }
+                        font-family: Theme.captions; font-size: 11px; color: note.pinned ? Theme.accent : Theme.muted; }
                     open := TouchArea { x: 0px; y: 0px; width: parent.width - 90px; height: parent.height; mouse-cursor: pointer;
                         accessible-role: button; accessible-label: note.title;
                         clicked => {root.open-note(note.index-key);} accessible-action-default => {root.open-note(note.index-key);} }
@@ -115,7 +115,7 @@ export component MemoPage inherits Rectangle {
         SearchButton { x: 112px; y: 1px; description: "搜索全部备忘"; triggered => {root.open-search();} }
         Action { x: 144px; y: 0px; width: 90px; height: 26px; family: Theme.captions; type-size: 11px;
             label: root.privacy-minutes > 0 ? "恢复 · " + root.privacy-minutes + "m" : "暂停记录 10m";
-            ink: root.privacy-minutes > 0 ? Theme.amber : Theme.cpu;
+            ink: root.privacy-minutes > 0 ? Theme.amber : Theme.accent;
             triggered => { root.clipboard-action(-1,"privacy"); } }
         Action { x: 239px; y: 0px; width: 61px; height: 26px; family: Theme.captions; type-size: 11px;
             label: "清历史"; available: root.clips.length > root.saved-count;
@@ -134,8 +134,8 @@ export component MemoPage inherits Rectangle {
             for text[i] in root.clips: Rectangle {
                 width: clip-list.visible-width; height: 64px;
                 Rectangle { height: 58px; width: parent.width; border-radius: 10px;
-                    border-width: 1px; border-color: root.clip-cursor == i ? Theme.cpu : Theme.divider;
-                    background: root.clip-cursor == i ? Theme.cpu.with-alpha(0.14) : Theme.card;
+                    border-width: 1px; border-color: root.clip-cursor == i ? Theme.accent : Theme.divider;
+                    background: root.clip-cursor == i ? Theme.accent.with-alpha(0.14) : Theme.card;
                     Text {x: 10px; y: 6px; width: parent.width - 20px; height: 22px; text: text;
                         overflow: elide; color: Theme.text; font-family: Theme.label-font(self.text); font-size: 12px;}
                     TouchArea {x: 0px; y: 0px; width: parent.width; height: 30px; mouse-cursor: pointer; clicked => {root.clipboard-action(i,"copy");}}
@@ -145,7 +145,7 @@ export component MemoPage inherits Rectangle {
                         description: i < root.saved-count ? "取消收藏" : "收藏到本机";
                         triggered => {root.clipboard-action(i,"save");} }
                     Action { x: 74px; y: 30px; width: 94px; height: 24px; type-size: 11px; family: Theme.label-font(self.label);
-                        label: "复制纯文本"; ink: Theme.cpu; triggered => {root.clipboard-action(i,"copy");} }
+                        label: "复制纯文本"; ink: Theme.accent; triggered => {root.clipboard-action(i,"copy");} }
                     Action {x: parent.width - 102px; y: 30px; width: 50px; height: 24px; family: Theme.captions; label: "转笔记"; type-size: 11px; triggered => {root.clipboard-action(i,"note");}}
                     Action {x: parent.width - 52px; y: 30px; width: 50px; height: 24px; family: Theme.captions; label: "转待办"; type-size: 11px; triggered => {root.clipboard-action(i,"task");}}
                 }

@@ -30,9 +30,10 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 ## 4. 核心 UI 与功能不变量
 
-- **窗口**共用一套 320 逻辑单位的布局。标准档 100%，紧凑档 85%，设置项 `ui_scale_percent` 实时生效并持久化。只在窗口边界将显示倍率与界面缩放相乘一次。四卡折叠的标准尺寸为 320 × 310，紧凑档约为 272 × 264。窗口默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。macOS 使用非不透明 NSWindow、透明原生背景、根内容层裁切与整窗不透明度。X11 按合成器能力选择像素 Alpha 或深色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
-- **信息层级**　共用一套暗色玻璃布局，保留三个主页面。常用读数直接显示，搜索、趋势、流量和管理操作按需展开。VPS 详情中的趋势、事件、流量统计与卡片抽屉互斥。
-- **顶栏**左侧为「监控｜备忘｜VPS」，依次对应 `Ctrl+1`、`Ctrl+2`、`Ctrl+3`。在设置页点击任一分段直接关闭设置并进入对应页。所有页面的顶栏右侧固定为置顶、设置、关闭三键，顶栏不显示编辑按钮。卡片显隐、排序和网卡过滤在设置页管理。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **窗口**共用一套 320 逻辑单位的布局。标准档 100%，紧凑档 85%，设置项 `ui_scale_percent` 实时生效并持久化。只在窗口边界将显示倍率与界面缩放相乘一次。四卡折叠的标准尺寸为 320 × 310，紧凑档约为 272 × 264。窗口默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。macOS 使用非不透明 NSWindow、透明原生背景、根内容层裁切与整窗不透明度。X11 按合成器能力选择像素 Alpha 或相应主题的实色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
+- **信息层级**　日间与深色共用一套玻璃布局，保留三个主页面。常用读数直接显示，搜索、趋势、流量和管理操作按需展开。VPS 详情中的趋势、事件、流量统计与卡片抽屉互斥。
+- **顶栏**左侧为「监控｜备忘｜VPS」，依次对应 `Ctrl+1`、`Ctrl+2`、`Ctrl+3`。在设置页点击任一分段直接关闭设置并进入对应页。所有完整页面的顶栏右侧固定为日夜切换、置顶、设置、关闭四键，顶栏不显示编辑按钮。卡片显隐、排序和网卡过滤在设置页管理。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **外观**　顶栏点太阳或月亮即切换到明确的手动模式。设置中保留日间、深色和跟随系统，配置 `theme` 默认为 `dark`。深色沿用 `window_opacity`，日间的 `light_window_opacity` 默认 0.96。系统主题由已有桌面总线或 Winit 事件驱动，禁止轮询。切换时复用历史重绘可见图表，禁止重新采样、重建窗口或打断当前编辑。四种预设和自选 RGB 强调色只影响交互控件，图表与警告使用独立语义色。自选色只保存通过校验的原始六位色值，日夜亮度补偿不可回写。增强对比度和离开淡化默认关闭。淡化延迟 500 毫秒，鼠标进入、备忘、设置、编辑与告警时恢复，禁止将临时值写入配置。新组件须覆盖两种外观和 Mini，校验两档缩放、1x / 2x 的按钮、文字与图表。
 - **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。macOS 按最外层 `.app` 分组并累加 physical footprint，APFS 扫描须避开 firmlink 的重复入口。默认仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。监控卡片折线与环形图按窗口缩放系数生成，位图最大为 160 × 84 像素。抽屉显示过去 60 秒峰值，本机按名称搜索在排序截断前筛选，输入不能增加进程扫描次数。备忘和设置页暂停图表生成。
 - **Storage `/`** 收起时显示剩余空间与已用百分比环形仪表，禁止添加读写速率和盘温。展开后在后台扫描同文件系统的 **Top 5 一级目录**，用 `MetadataExt::dev()` 校验设备号，跳过挂载点并缓存结果，支持手动刷新。
 - **Network** 为每个接口独立保留最近 60 秒的收发历史。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
@@ -74,7 +75,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 - 单例和 X11 剪贴板按描述符就绪唤醒，每个源至多一个待处理回调，退出或暂停必须解除等待。X11 暂停后拒收旧代回调。macOS 复用采样时钟，短时加速读取变更计数。GNOME 锁屏、Mac 屏幕休眠或会话停用按后台处理并暂停记录。贴边隐藏按后台降频，临时移位不可覆盖拖动位置。穿透只限本次，第二次启动或托盘必须可恢复鼠标操作。
 - 设置保留缩放与遮罩快捷键，各组互斥展开。电池只在本机显示，Linux 从 sysfs 读取，macOS 用公开 IOKit 接口，60 秒缓存，未知值隐藏。榜单双击复制必须避开结束按钮和隐私遮罩。
 - 备忘拖动在同一星标分组内移动整个任务，稍后提醒不改变下次重复的时分。仅记录已完成专注的 7 个本地日。预览按需限量解析纯文本块，不执行 HTML 或加载资源。隐私过滤默认开，只作辅助。自动副本最多 5 份，固定文件名、私有权限、原子落盘，仅包含待办和笔记。删除前保留尚未自动保存的编辑。清空副本须二次确认，仅限已核对的 5 个槽位。恢复须二次确认、校验源和当前文件、先备份当前内容，禁止还原或覆盖剪贴板收藏、七日统计或用户配置。遮罩期间禁用。暂存扫描同时拒绝私有备份文件名。
-- 8 小时检测分别核对全量文件描述符、进程文件缓存和其他描述符，抽屉收起后进程缓存须归零。由维护者按需独立运行，见 README 与 .github/check_stability.py。日常推送和发版沿用原有双端门禁。
+- 8 小时检测分别核对全量文件描述符、进程文件缓存和其他描述符，抽屉收起后进程缓存须归零。由维护者按需独立运行，见 README 与 `.github/check_stability.py`。使用 `--appearance` 覆盖反复换色和自动淡化。日常推送和发版沿用原有双端门禁。
 
 ## 5. 每次代码修改后的自动验证门禁
 
@@ -92,7 +93,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
    ```
 
 2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
-3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，安装测试依赖（含 python3-tk）后运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py`。涉及画布时在独立 Xvfb 下另跑 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1`，覆盖 1x / 2x 两档缩放、局部重绘与连续 32,768 帧的堆增长及画布释放。`check_desktop.py` 实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜和实时网速榜，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
+3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，安装测试依赖（含 python3-tk）后运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py`。涉及自动跟随系统时，安装 python3-dbus、python3-gi 和 dbus-daemon，在独立 Xvfb 下运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py`，仅连接测试专用总线。涉及画布时在独立 Xvfb 下另跑 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1`，覆盖 1x / 2x 两档缩放、局部重绘与连续 32,768 帧的堆增长及画布释放。`check_desktop.py` 实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜和实时网速榜，在 1 秒刷新下连续采样 60 秒，用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
 推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测 CPU 和 Memory 的四种视图，以及本机 Network 的应用流量双榜和实时网速榜。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影及滑块对原生透明度的影响。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。另用三个独立进程分别测默认监控、Mini 和后台降频状态，执行相同的内存、净增长及单核 CPU 门禁。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。六种展开状态与三种常驻状态均须输出并通过。

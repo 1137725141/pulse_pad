@@ -31,7 +31,7 @@ export component Tasks inherits Rectangle {
     if root.selected-task == -1 && !root.weekly: Rectangle {
         Rectangle {
             x: 0px; y: 0px; width: parent.width; height: 36px; border-radius: 8px; background: Theme.card;
-            border-width: 1px; border-color: input.has-focus ? Theme.cpu.with-alpha(0.5) : Theme.frame;
+            border-width: 1px; border-color: input.has-focus ? Theme.accent.with-alpha(0.5) : Theme.frame;
             if input.text == "": Text {
                 x: 12px; height: parent.height; font-family: Theme.ui-font; color: Theme.muted;
                 text: "添加待办，按 Enter 保存…"; vertical-alignment: center; font-size: 12px;
@@ -45,7 +45,7 @@ export component Tasks inherits Rectangle {
                 color: Theme.text; text <=> root.draft; accepted => { root.add(self.text); }
             }
             Action { x: parent.width - 34px; y: 3px; width: 30px; height: 30px; type-size: 18px;
-                label: "+"; description: "添加"; ink: Theme.cpu; triggered => { root.add(input.text); input.focus(); } }
+                label: "+"; description: "添加"; ink: Theme.accent; triggered => { root.add(input.text); input.focus(); } }
         }
         Rectangle {
             y: 43px; width: parent.width; height: parent.height - self.y - 32px;
@@ -65,14 +65,14 @@ export component Tasks inherits Rectangle {
                     width: list.visible-width; height: 33px; border-radius: 6px;
                     property <bool> linked: root.clock.task == task.index-key + 1;
                     property <length> clock-width: self.linked ? 63px : task.due == "" ? 27px : 85px;
-                    background: root.drop-row == i ? Theme.cpu.with-alpha(0.22) : self.linked ? Theme.memory.with-alpha(0.13) : root.focus-task == i ? Theme.cpu.with-alpha(0.15) : task.starred && !task.done ? Theme.cpu.with-alpha(0.045) : transparent;
+                    background: root.drop-row == i ? Theme.accent.with-alpha(0.22) : self.linked ? Theme.memory.with-alpha(0.13) : root.focus-task == i ? Theme.accent.with-alpha(0.15) : task.starred && !task.done ? Theme.accent.with-alpha(0.045) : transparent;
                     Rectangle { x: 27px; y: 32px; width: parent.width - 30px; height: 1px; background: Theme.divider; }
                     Rectangle {
                         // The software renderer truncates subpixel borders at 85% scale.
                         x: 5px; y: 9px; width: 15px; height: 15px; border-radius: 8px; border-width: max(1.25px, 1.05phx);
                         border-color: task.done ? Theme.storage : check.has-hover ? Theme.text : Theme.label;
                         background: task.done ? Theme.storage : transparent;
-                        if task.done: Text { text: "✓"; color: Theme.glass-bottom; font-size: 10px;
+                        if task.done: Text { text: "✓"; color: Theme.on-accent; font-size: 10px;
                             vertical-alignment: center; horizontal-alignment: center; }
                     }
                     check := TouchArea {
@@ -127,7 +127,7 @@ export component Tasks inherits Rectangle {
                         x: parent.width - 54px - self.width; y: 3px; height: 27px; width: parent.clock-width;
                         label: !parent.linked ? task.due : !root.clock.finished ? root.remaining : root.clock.rest ? "休息结束" : "本轮完成";
                         type-size: 11px; family: parent.linked && root.clock.finished ? Theme.label-font(self.label) : Theme.numbers;
-                        ink: parent.linked ? (root.clock.rest ? Theme.storage : Theme.memory) : #a6d5ff;
+                        ink: parent.linked ? (root.clock.rest ? Theme.storage : Theme.memory) : Theme.light ? Theme.accent : Theme.accent.mix(Theme.text, 0.45);
                         background: self.ink.with-alpha(self.pressed ? 0.30 : self.hovered ? 0.21 : 0.09);
                         description: task.due == "" ? "提醒与专注" : "提醒与专注 " + task.due;
                         if task.due == "" && !parent.linked: Rectangle {

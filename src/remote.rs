@@ -724,7 +724,7 @@ impl Session {
         ui.set_link_chart(Default::default());
     }
 
-    fn render_trend(&self, ui: &App, force: bool) {
+    pub(super) fn render_trend(&self, ui: &App, force: bool) {
         let Some(i) = (ui.get_trend_host() as usize).checked_sub(1) else {
             return;
         };

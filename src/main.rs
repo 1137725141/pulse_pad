@@ -1,4 +1,5 @@
 mod agent;
+mod appearance;
 #[cfg(test)]
 #[path = "../build_support.rs"]
 mod build_support;
@@ -117,6 +118,7 @@ struct Session {
     config_saver: Timer,
     tray_value: Cell<Option<u8>>,
     position: positioning::Position,
+    system_light: Cell<bool>,
     power: RefCell<power::Power>,
     clock: Timer,
     saver: Timer,
@@ -169,6 +171,7 @@ impl Session {
         Ok(Rc::new(Self {
             tray_value: Default::default(),
             position: Default::default(),
+            system_light: Cell::new(false),
             power: Default::default(),
             sampler: RefCell::new(sampler),
             disk: RefCell::new(insights::Disk::open(&dir)),
@@ -636,7 +639,7 @@ impl Session {
         }
         if !local {
             if resumed {
-                self.render_cards(ui);
+                self.repaint_remote(ui);
             }
             return;
         }
@@ -873,10 +876,11 @@ impl Session {
             return;
         }
         let value = f64::from((value.clamp(0.50, 1.) * 100.).round()) / 100.;
-        self.cfg.borrow_mut().window_opacity = value;
-        #[cfg(target_os = "macos")]
-        ui.window()
-            .with_winit_window(|native| platform::window_opacity(native, value));
+        if ui.global::<Theme>().get_light() {
+            self.cfg.borrow_mut().light_window_opacity = value;
+        } else {
+            self.cfg.borrow_mut().window_opacity = value;
+        }
         ui.global::<Theme>().set_panel_opacity(value as f32);
         self.schedule_config_save();
     }
@@ -1432,6 +1436,42 @@ impl Session {
             s.save_config(&w);
             s.refresh(&w, Refresh::View);
         });
+        bind!(on_change_theme, |s, w, mode| {
+            s.cfg.borrow_mut().theme = mode;
+            s.update_appearance(&w);
+            s.save_config(&w);
+        });
+        bind!(on_change_accent, |s, w, accent| {
+            s.cfg.borrow_mut().accent = accent;
+            s.update_appearance(&w);
+            s.save_config(&w);
+        });
+        bind!(on_custom_accent, |s, w, text| {
+            if let Some(hex) = appearance::hex(&text) {
+                s.cfg.borrow_mut().custom_accent = hex;
+                w.invoke_change_accent(Accent::Custom);
+            }
+        });
+        bind!(on_toggle_contrast, |s, w| {
+            s.cfg.borrow_mut().high_contrast = !w.global::<Theme>().get_high_contrast();
+            s.update_appearance(&w);
+            s.save_config(&w);
+        });
+        bind!(on_toggle_fade, |s, w| {
+            s.cfg.borrow_mut().auto_fade = !w.global::<Theme>().get_auto_fade();
+            s.update_appearance(&w);
+            s.save_config(&w);
+        });
+        bind!(on_system_theme, |s, w, light| {
+            if s.system_light.replace(light) != light && s.cfg.borrow().theme == ThemeMode::System {
+                s.update_appearance(&w);
+            }
+        });
+        #[cfg(target_os = "macos")]
+        bind!(on_native_opacity, |s, w, alpha| {
+            w.window()
+                .with_winit_window(|native| platform::window_opacity(native, alpha.into()));
+        });
         bind!(on_pin, |s, w| {
             let pinned = !w.get_pinned();
             s.cfg.borrow_mut().always_on_top = pinned;
@@ -1550,11 +1590,17 @@ impl Session {
                 WindowEvent::CursorLeft { .. } => {
                     pointer = None;
                     if let Some(s) = weak.upgrade() {
+                        if let Some(ui) = s.ui.upgrade() {
+                            ui.set_pointer_away(true);
+                        }
                         s.edge_leave();
                     }
                 }
                 WindowEvent::CursorEntered { .. } => {
                     if let Some(s) = weak.upgrade() {
+                        if let Some(ui) = s.ui.upgrade() {
+                            ui.set_pointer_away(false);
+                        }
                         s.edge_enter();
                     }
                 }
@@ -1629,6 +1675,12 @@ impl Session {
                         return EventResult::PreventDefault;
                     }
                 }
+                #[cfg(target_os = "macos")]
+                WindowEvent::ThemeChanged(theme) => {
+                    if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
+                        ui.invoke_system_theme(*theme == winit::window::Theme::Light);
+                    }
+                }
                 WindowEvent::RedrawRequested if probe_glass => {
                     if let Some(alpha) = window.with_winit_window(platform::supports_alpha) {
                         probe_glass = false;
@@ -1641,9 +1693,12 @@ impl Session {
                             }
                             #[cfg(target_os = "macos")]
                             window.with_winit_window(|native| {
+                                if let Some(theme) = native.theme() {
+                                    ui.invoke_system_theme(theme == winit::window::Theme::Light);
+                                }
                                 platform::window_opacity(
                                     native,
-                                    ui.global::<Theme>().get_panel_opacity().into(),
+                                    ui.global::<Theme>().get_surface_opacity().into(),
                                 )
                             });
                         }
@@ -1759,7 +1814,10 @@ fn initialize(
     memo: Memo,
 ) -> io::Result<Rc<Session>> {
     ui.global::<Theme>()
-        .set_panel_opacity(cfg.window_opacity as f32);
+        .on_resolve_tint(|input, light, contrast| {
+            appearance::readable_tint(&input, light, contrast)
+        });
+    appearance::apply(ui, &cfg, false);
     ui.set_ui_scale_percent(cfg.ui_scale_percent);
     ui.set_close_to_tray(cfg.close_to_tray);
     ui.set_alerts_enabled(cfg.alerts_enabled);

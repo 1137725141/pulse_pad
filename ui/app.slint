@@ -5,7 +5,7 @@ import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage, Motion } from "
 export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
 import { Budget, HostEvent, TaskClock, Action, AgentTraffic, TrafficView } from "theme.slint";
 export { Budget, HostEvent, TaskClock, AgentTraffic, TrafficView }
-import { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay } from "theme.slint";
+import { Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
@@ -15,7 +15,7 @@ import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
+export { Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
 
 export component App inherits Window {
     // The software backend embeds glyphs encountered in Slint literals.
@@ -75,6 +75,25 @@ export component App inherits Window {
     callback focus-action(string);
     in property <bool> mini;
     in property <bool> passthrough;
+    in property <bool> pointer-away: true;
+    callback change-theme(ThemeMode);
+    callback change-accent(Accent);
+    callback custom-accent(string);
+    callback toggle-contrast();
+    callback toggle-fade();
+    callback system-theme(bool);
+    callback native-opacity(float);
+    property <float> surface-opacity: Theme.surface-opacity;
+    changed surface-opacity => { root.native-opacity(self.surface-opacity); }
+    // Keep editors, menus and alerts legible while the pointer is elsewhere.
+    property <bool> may-fade: Theme.auto-fade && root.pointer-away && !root.alert-pulse
+        && (root.mini ? !pill.editing : !root.settings && !root.pad && !root.vps-setup
+            && root.host-menu == 0 && !root.show-traffic && root.feedback == "");
+    changed may-fade => { if !root.may-fade { Theme.faded = false; } }
+    Timer {
+        running: root.may-fade && !Theme.faded; interval: 500ms;
+        triggered => { Theme.faded = root.may-fade; }
+    }
     in property <bool> mini-pressed;
     in property <float> press-x;
     in property <string> mini-cpu;
@@ -104,6 +123,8 @@ export component App inherits Window {
         triggered => { root.alert-step = clamp(root.alert-step + (root.alert-pulse ? 1 : -1), 0, 8); }
     }
     in property <string> feedback;
+    property <bool> save-error: root.config-error || root.status == "保存失败";
+    property <bool> short-feedback: root.feedback != "" && root.feedback.character-count <= 4;
     in property <bool> close-to-tray;
     in property <bool> alerts-enabled;
     in property <bool> clipboard-tab;
@@ -246,7 +267,7 @@ export component App inherits Window {
         // software renderer paints a gradient rectangle before applying its radius.
         if !root.supports-alpha: Rectangle { background: Theme.glass-bottom; }
         glass := Rectangle {
-            property <float> alpha: root.supports-alpha ? Theme.panel-opacity : 1;
+            property <float> alpha: root.supports-alpha ? Theme.surface-opacity : 1;
             property <color> top: Theme.glass-top.with-alpha(self.alpha);
             property <color> bottom: Theme.glass-bottom.with-alpha(self.alpha);
             for bottom in [false, true]: Rectangle {
@@ -276,25 +297,15 @@ export component App inherits Window {
             y: 4px; width: 76px; height: 28px; border-radius: 12px;
             background: Theme.cpu.with-alpha(0.13);
         }
-        if root.passthrough && root.feedback == "" && !root.mini: Text {
-            x: 156px; y: 8px; width: 70px; height: 22px; font-size: 11px;
-            font-family: Theme.label-font(self.text); text: "穿透中"; color: Theme.cpu; vertical-alignment: center;
-        }
-        if root.feedback != "" && !root.mini && !root.config-error && root.status != "保存失败": Text {x: 156px; y: 8px; width: 70px; height: 22px; text: root.feedback;
-            overflow: elide; color: Theme.amber; font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;}
         toolbar := TopBar { visible: !root.mini; vps: root.vps; open-vps => { root.open-vps(); }
             x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
+            status: root.save-error ? "保存失败" : root.short-feedback ? root.feedback :
+                root.passthrough ? "穿透中" : root.masked ? "已遮罩" : "";
+            status-color: root.save-error ? Theme.red : root.short-feedback ? Theme.amber : root.passthrough ? Theme.accent : Theme.memory;
+            toggle-theme => { root.change-theme(Theme.light ? ThemeMode.dark : ThemeMode.light); }
             page(p) => { root.page(p); } pin => { root.pin(); }
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
-        }
-        if root.masked && !root.passthrough && !root.mini && root.feedback == "" && !root.config-error && root.status != "保存失败": Text {
-            x: 156px; y: 8px; width: 70px; height: 22px; text: "已遮罩"; color: Theme.memory;
-            vertical-alignment: center; horizontal-alignment: center; font-family: Theme.label-font(self.text); font-size: 11px;
-        }
-        if !root.mini && (root.config-error || root.status == "保存失败"): Text {
-            x: 156px; y: 8px; height: 22px; text: "保存失败"; color: Theme.red; font-size: 11px;
-            vertical-alignment: center;
         }
         if root.vps-overview: VpsPage {
             masked: root.masked; visible: !root.masked || !root.vps-setup;
@@ -379,11 +390,15 @@ export component App inherits Window {
                 color: i == 0 ? Theme.text : Theme.label;
             }
             Action { x: 91px; y: 206px; height: 31px; width: 118px;
-                label: "关闭遮罩"; family: Theme.label-font(self.label); ink: Theme.cpu;
-                background: self.hovered ? Theme.hover : Theme.cpu.with-alpha(0.11); triggered => { root.toggle-mask(); } }
+                label: "关闭遮罩"; family: Theme.label-font(self.label); ink: Theme.accent;
+                background: self.hovered ? Theme.hover : Theme.accent.with-alpha(0.11); triggered => { root.toggle-mask(); } }
         }
         if !root.mini && root.settings: SettingsPage {
             masked: root.masked; toggle-mask => { root.toggle-mask(); }
+            change-theme(mode) => { root.change-theme(mode); }
+            change-accent(tint) => { root.change-accent(tint); }
+            custom-accent(text) => { root.custom-accent(text); }
+            toggle-contrast => { root.toggle-contrast(); } toggle-fade => { root.toggle-fade(); }
             passthrough: root.passthrough; pass => { root.desktop-action("passthrough"); }
             history-entries: root.history-entries; memo-history(i) => { root.memo-history(i); }
             x: 10px; y: 42px; width: parent.width - 20px; height: 376px;
@@ -403,6 +418,15 @@ export component App inherits Window {
             frequency(s) => { root.frequency(s); } opacity-change(v) => { root.opacity-change(v); }
             toggle(key) => { root.toggle(key); } shift(key, dir) => { root.shift(key, dir); }
             interface-toggle(name) => { root.interface-toggle(name); } select-interface(name) => { root.select-interface(name); }
+        }
+        if !root.mini && !root.save-error && !root.short-feedback && root.feedback != "": Rectangle {
+            x: (parent.width - self.width) / 2; y: parent.height - 43px;
+            width: min(284px, message.preferred-width + 24px); height: 28px;
+            border-radius: 14px; background: Theme.popup; border-color: Theme.edge; border-width: 1px;
+            message := Text {
+                text: root.feedback; font-family: Theme.label-font(self.text); color: Theme.text;
+                font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+            }
         }
     }
 }

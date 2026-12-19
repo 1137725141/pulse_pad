@@ -1,0 +1,146 @@
+import { Slider } from "std-widgets.slint";
+import { Theme, ThemeMode, Accent, Action, Toggle } from "../theme.slint";
+
+component Label inherits Text {
+    font-family: Theme.label-font(self.text); font-size: 12px; color: Theme.label;
+    vertical-alignment: center;
+}
+
+export component Appearance inherits Rectangle {
+    in property <bool> pinned;
+    in property <bool> snap;
+    in property <bool> edge-hide;
+    in property <bool> passthrough;
+    callback pin();
+    callback pass();
+    callback toggle-snap();
+    callback toggle-edge();
+    callback change-theme(ThemeMode);
+    callback change-accent(Accent);
+    callback custom-accent(string);
+    private property <bool> choosing;
+    callback toggle-fade();
+    callback toggle-contrast();
+    callback opacity-change(float);
+
+    Rectangle {
+        x: 12px; y: 8px; width: parent.width - 24px; height: 29px;
+        background: Theme.field; border-radius: 8px;
+        for mode[i] in [ThemeMode.light, ThemeMode.dark, ThemeMode.system]: Action {
+            x: 2px + i * self.width; y: 2px; width: (parent.width - 4px) / 3; height: 25px;
+            label: ["日间", "深色", "跟随系统"][i]; selected: Theme.mode == mode;
+            family: Theme.label-font(self.label); type-size: 12px; ink: Theme.label;
+            background: self.selected ? Theme.selection : self.hovered ? Theme.divider : transparent;
+            triggered => { root.change-theme(mode); }
+        }
+    }
+    if !root.choosing: Label { x: 12px; y: 41px; height: 26px; text: "强调色"; }
+    if !root.choosing: Action {
+        x: 78px; y: 42px; width: 64px; height: 24px;
+        label: "自选"; family: Theme.label-font(self.label); type-size: 12px;
+        description: "自定义强调色"; selected: Theme.tint == Accent.custom;
+        ink: Theme.label; background: self.selected ? Theme.selection : self.hovered ? Theme.hover : Theme.field;
+        border-width: 1px; border-color: self.selected ? Theme.accent : Theme.edge;
+        triggered => {
+            root.choosing = true;
+            hex.text = Theme.custom-hex;
+            hex.focus();
+            hex.select-all();
+        }
+    }
+    for tint[i] in [Accent.blue, Accent.violet, Accent.teal, Accent.orange]: Rectangle {
+        visible: !root.choosing;
+        x: parent.width - 142px + 34px * i; y: 39px; width: 28px; height: 30px;
+        property <color> swatch: Theme.swatch(tint);
+        accessible-role: checkbox;
+        accessible-label: ["海洋蓝", "薰衣草", "松石绿", "琥珀橙"][i];
+        accessible-checked: Theme.tint == tint;
+        accessible-action-default => { root.change-accent(tint); }
+        Rectangle {
+            width: 22px; height: 22px; border-radius: 11px;
+            border-width: max(1.5px, 1.1phx);
+            border-color: Theme.tint == tint ? parent.swatch : pick.has-hover ? Theme.label : transparent;
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: Theme.swatch(tint); }
+        }
+        pick := TouchArea { mouse-cursor: pointer; clicked => { root.change-accent(tint); } }
+    }
+    // Edit in place so the surrounding controls never jump while typing.
+    editor := Rectangle {
+        visible: root.choosing; x: 12px; y: 41px; width: parent.width - 24px; height: 26px;
+        property <color> preview: root.choosing ? Theme.resolve-tint(hex.text, Theme.light, Theme.high-contrast) : transparent;
+        property <bool> valid: self.preview != #00000000;
+        function save() {
+            if self.valid {
+                root.custom-accent(hex.text);
+                root.choosing = false;
+            }
+        }
+        Label {
+            x: 0px; height: parent.height; text: editor.valid ? "色值" : "#RRGGBB";
+            color: editor.valid ? Theme.label : Theme.red;
+        }
+        Rectangle {
+            x: 62px; width: 104px; height: parent.height; border-radius: 7px;
+            background: Theme.field; border-width: 1px; border-color: editor.valid ? editor.preview : Theme.red;
+            Rectangle { x: 8px; width: 12px; height: 12px; border-radius: 6px; background: editor.preview; }
+            Rectangle {
+                x: 25px; width: parent.width - 30px; clip: true;
+                hex := TextInput {
+                    single-line: true; color: Theme.text; font-size: 13px;
+                    accessible-label: "十六进制 RGB 色值"; vertical-alignment: center;
+                    accepted => { editor.save(); }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape { root.choosing = false; return accept; }
+                        return reject;
+                    }
+                }
+            }
+        }
+        Action { x: parent.width - 98px; width: 46px; height: parent.height; label: "取消"; type-size: 12px;
+            ink: Theme.label; triggered => { root.choosing = false; } }
+        Action { x: parent.width - 49px; width: 49px; height: parent.height; label: "应用"; type-size: 12px;
+            family: Theme.label-font(self.label); ink: Theme.accent; available: editor.valid; background: Theme.selection;
+            triggered => { editor.save(); } }
+    }
+    Label { x: 12px; y: 68px; height: 20px; text: Theme.light ? "日间不透明度" : "深色不透明度"; }
+    Label { x: parent.width - 66px; y: 68px; width: 54px; height: 20px; color: Theme.text;
+        font-family: Theme.numbers; horizontal-alignment: right; text: round(100 * Theme.panel-opacity) + "%"; }
+    // Keep the native widget's keyboard, drag and accessibility behaviour.
+    // Render our own track so the current tint and contrast apply here too.
+    Rectangle {
+        x: 12px; y: 88px; width: parent.width - 24px; height: 22px;
+        property <float> percent: round(100 * Theme.panel-opacity);
+        changed percent => { slider.value = self.percent; }
+        Rectangle {
+            height: 4px; border-radius: 2px; background: Theme.edge;
+            Rectangle { x: 0px; width: thumb.x + 9px; background: Theme.accent; border-radius: 2px; }
+        }
+        thumb := Rectangle {
+            x: (parent.width - self.width) * (parent.percent - 50) / 50;
+            width: 18px; height: 18px; border-radius: 9px; background: Theme.popup;
+            border-width: max(1px, 1.05phx); border-color: slider.has-focus ? Theme.accent : Theme.edge;
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.accent; }
+        }
+        slider := Slider {
+            width: parent.width; height: parent.height; opacity: 0;
+            minimum: 50; maximum: 100; step: 1; value: parent.percent;
+            accessible-label: "窗口不透明度";
+            changed(v) => { root.opacity-change(round(v) / 100); }
+        }
+    }
+    for label[i] in ["增强对比度","鼠标离开自动淡化","始终置顶","窗口边缘磁吸","左右贴边自动隐藏","鼠标穿透  ·  仅本次"]: Toggle {
+        x: 12px; y: 112px + i * 27px; width: parent.width - 24px; height: 27px;
+        label: label; family: Theme.label-font(label);
+        checked: [Theme.high-contrast, Theme.auto-fade, root.pinned, root.snap, root.edge-hide, root.passthrough][i];
+        triggered => {
+            if i == 0 { root.toggle-contrast(); }
+            else if i == 1 { root.toggle-fade(); }
+            else if i == 2 { root.pin(); }
+            else if i == 3 { root.toggle-snap(); }
+            else if i == 4 { root.toggle-edge(); }
+            else { root.pass(); }
+        }
+    }
+    Label { x: 12px; y: 274px; height: 18px; font-size: 11px; color: Theme.muted;
+        text: "再次启动恢复操作  ·  Ctrl / Cmd + Shift + X"; }
+}
