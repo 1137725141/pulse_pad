@@ -162,7 +162,29 @@ fn local_error(e: io::Error) -> String {
     format!("文件操作失败 ({e})")
 }
 
-fn stage(dir: &Path, sums: &str, name: &str, mut binary: impl Read) -> Result<NamedTempFile> {
+#[cfg(test)]
+fn stage(dir: &Path, sums: &str, name: &str, binary: impl Read) -> Result<NamedTempFile> {
+    receive(dir, sums, name, binary, None, &|_| {})
+}
+
+fn receive(
+    dir: &Path,
+    sums: &str,
+    name: &str,
+    mut binary: impl Read,
+    length: Option<u64>,
+    status: &dyn Fn(&str),
+) -> Result<NamedTempFile> {
+    if length.is_some_and(|n| n > BINARY_LIMIT) {
+        return Err("更新文件过大".into());
+    }
+    let asset = if name.ends_with(".tar.gz") {
+        "应用资源"
+    } else {
+        "更新程序"
+    };
+    let mut last = None;
+    status(&format!("正在下载{asset}…"));
     let expected = expected_hash(sums, name)?;
     let mut file = tempfile::Builder::new()
         .prefix(".pulse_pad.update.")
@@ -172,7 +194,9 @@ fn stage(dir: &Path, sums: &str, name: &str, mut binary: impl Read) -> Result<Na
     let mut buffer = [0; 32 * 1024];
     let mut total = 0;
     loop {
-        let n = binary.read(&mut buffer).map_err(local_error)?;
+        let n = binary
+            .read(&mut buffer)
+            .map_err(|_| "下载中断，请检查网络后重试")?;
         if n == 0 {
             break;
         }
@@ -182,7 +206,22 @@ fn stage(dir: &Path, sums: &str, name: &str, mut binary: impl Read) -> Result<Na
         }
         file.write_all(&buffer[..n]).map_err(local_error)?;
         hash.update(&buffer[..n]);
+        let now = std::time::Instant::now();
+        if last.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_millis(250)) {
+            last = Some(now);
+            let percent = length.filter(|&n| n > 0).map_or_else(String::new, |n| {
+                format!("  {}%", (total * 100 / n).min(100))
+            });
+            status(&format!(
+                "下载{asset}{percent}  ·  {:.1} MiB",
+                total as f64 / 1048576.
+            ));
+        }
     }
+    if length.is_some_and(|n| n != total) {
+        return Err("更新下载不完整，请重试".into());
+    }
+    status(&format!("正在校验{asset} SHA-256…"));
     if total == 0 || hash.finalize()[..] != expected {
         return Err("SHA-256 校验失败".into());
     }
@@ -195,7 +234,12 @@ fn stage(dir: &Path, sums: &str, name: &str, mut binary: impl Read) -> Result<Na
     Ok(file)
 }
 
-pub fn download(repo: &str, release: &Available, exe: &Path) -> Result<Staged> {
+pub fn download(
+    repo: &str,
+    release: &Available,
+    exe: &Path,
+    status: &dyn Fn(&str),
+) -> Result<Staged> {
     let repo = slug(repo).ok_or("仓库地址无效")?;
     if !newer(&release.tag, VERSION)? {
         return Err("版本已变更，请重新检查".into());
@@ -205,33 +249,35 @@ pub fn download(repo: &str, release: &Available, exe: &Path) -> Result<Staged> {
         release.tag
     );
     let agent = agent();
+    status("正在获取校验清单…");
     let sums = get(&agent, &format!("{url}/SHA256SUMS.txt"))?
         .with_config()
         .limit(65536)
         .read_to_string()
         .map_err(|_| "校验清单无效或过大")?;
     let dir = exe.parent().ok_or("找不到安装目录")?;
-    let file = stage(
-        dir,
-        &sums,
-        release.asset,
-        get(&agent, &format!("{url}/{}", release.asset))?.as_reader(),
-    )?;
+    let fetch = |asset: &str| {
+        expected_hash(&sums, asset)?;
+        let mut body = get(&agent, &format!("{url}/{asset}"))?;
+        let length = body.content_length();
+        receive(dir, &sums, asset, body.as_reader(), length, status)
+    };
+    let file = fetch(release.asset)?;
     #[cfg(target_os = "macos")]
     if let Some(app) = macos::app_root(exe) {
-        const ARCHIVE: &str = "PulsePad-macos-arm64.tar.gz";
-        let archive = stage(
-            dir,
-            &sums,
-            ARCHIVE,
-            get(&agent, &format!("{url}/{ARCHIVE}"))?.as_reader(),
-        )?;
+        let archive = fetch("PulsePad-macos-arm64.tar.gz")?;
+        status("正在验证应用签名…");
         return macos::Bundle::prepare(app, file, archive.path()).map(Staged::Bundle);
     }
     Ok(Staged::Binary(file))
 }
 
-pub fn replace_and_restart(staged: Staged, exe: &Path, running: &fs::Metadata) -> Result<()> {
+pub fn replace_and_restart(
+    staged: Staged,
+    exe: &Path,
+    running: &fs::Metadata,
+    status: &dyn Fn(&str),
+) -> Result<()> {
     let launch = |path: &Path| {
         let mut command = Command::new(path);
         command.env("PULSE_PAD_RESTART_FROM", std::process::id().to_string());
@@ -239,7 +285,9 @@ pub fn replace_and_restart(staged: Staged, exe: &Path, running: &fs::Metadata) -
         if let Some(dir) = path.parent() {
             command.current_dir(dir);
         }
+        status("正在检查新版窗口…");
         preflight(path)?;
+        status("正在启动新版本…");
         let mut child = command.spawn()?;
         // A restart waits on the old singleton lock. Detect an early loader or
         // startup failure while rollback is still possible.
@@ -330,6 +378,51 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfer_progress_handles_streams_early_eof_and_never_claims_success_early() {
+        let tmp = tempfile::tempdir().unwrap();
+        let payload = vec![42u8; 1024 * 1024];
+        let sums = format!("{:x}  test-file", Sha256::digest(&payload));
+        let steps = std::cell::RefCell::new(Vec::new());
+        let show = |s: &str| steps.borrow_mut().push(s.to_owned());
+        for length in [None, Some(payload.len() as u64)] {
+            steps.borrow_mut().clear();
+            let f = receive(
+                tmp.path(),
+                &sums,
+                "test-file",
+                payload.as_slice(),
+                length,
+                &show,
+            )
+            .unwrap();
+            let log = steps.borrow();
+            assert!(log[0].starts_with("正在下载"));
+            assert_eq!(log[1].contains('%'), length.is_some());
+            assert!(log.last().unwrap().contains("SHA-256"));
+            assert_eq!(f.as_file().metadata().unwrap().len(), payload.len() as u64);
+        }
+        assert!(receive(
+            tmp.path(),
+            &sums,
+            "test-file",
+            payload.as_slice(),
+            Some(2000000),
+            &show
+        )
+        .is_err());
+        assert!(receive(
+            tmp.path(),
+            &sums,
+            "test-file",
+            payload.as_slice(),
+            Some(BINARY_LIMIT + 1),
+            &show
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn restart_preflight_checks_arguments_exit_status_and_loader_failure() {

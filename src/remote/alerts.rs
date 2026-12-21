@@ -118,6 +118,10 @@ impl Watch {
         self.cpu.active() || self.disk.active()
     }
 
+    pub fn cpu_alert(&self) -> bool {
+        self.cpu.active()
+    }
+
     pub fn pause(&mut self) {
         // Do not count an intentional pause as downtime or sustained load.
         // Keep the already-notified resource episodes and their cooldowns.

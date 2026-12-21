@@ -1,4 +1,5 @@
-import { Theme, SearchButton, AppTraffic, TrafficPeriod, HealthRow, Dot, CardSlot, CardData, CardValues, Action, Chip } from "../theme.slint";
+import { Inspection, Theme, SearchButton, AppTraffic, TrafficPeriod, HealthRow, Dot, CardSlot, CardData, CardValues, Action, Chip } from "../theme.slint";
+import { ProcessInspector, WatchRows } from "process_panel.slint";
 import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 
@@ -66,6 +67,8 @@ export component MetricCard inherits Rectangle {
 
     property <bool> is-network: root.slot.key == "network";
     property <bool> disk: root.slot.key == "storage";
+    property <bool> folder: root.disk && !root.remote && !root.masked;
+    property <bool> nested: root.folder && Inspection.directory != "";
     if !root.disk: Rectangle {
         x: 10px; y: 48px; width: 74px; height: 1px; background: Theme.divider;
     }
@@ -76,7 +79,25 @@ export component MetricCard inherits Rectangle {
         font-family: Theme.numbers; font-size: 11px; color: Theme.text;
         horizontal-alignment: center; vertical-alignment: center;
     }
+    private property <bool> reviewing: !root.disk && Inspection.reading.stamp != "";
+    private property <float> cursor-x: root.is-network ? Inspection.reading.network-x :
+        root.slot.key == "cpu" ? Inspection.reading.cpu-x : Inspection.reading.memory-x;
+    if root.reviewing: Rectangle {
+        x: 7px; y: 7px; width: parent.width - 19px; height: 46px;
+        if root.cursor-x >= 0: Rectangle { x: round(root.cursor-x) * 1px; y: 3px; width: 1px; height: 39px;
+            background: root.data.accent.with-alpha(0.85); }
+        Text { x: 88px; y: 1px; width: parent.width - 89px; height: 18px;
+            text: root.data.title + "   ·   " + Inspection.reading.stamp; vertical-alignment: center;
+            font-family: Theme.ui-font; font-size: 11px; color: Theme.selected-ink; }
+        Text { x: 88px; y: 17px; width: parent.width - 89px; height: 30px;
+            text: root.cursor-x < 0 ? "—" : root.is-network ? Inspection.reading.network :
+                root.slot.key == "cpu" ? Inspection.reading.cpu : Inspection.reading.memory;
+            vertical-alignment: center; overflow: elide;
+            font-family: Theme.numbers; font-size: root.is-network ? (self.text.character-count > 23 ? 11px : 13px) :
+                root.slot.key == "cpu" ? 19px : 15px; color: Theme.text; }
+    }
     header := HorizontalLayout {
+        visible: !root.reviewing;
         x: 95px; y: 5px; height: 19px; width: parent.width - 120px;
         spacing: 7px; alignment: start;
         Text {
@@ -101,7 +122,7 @@ export component MetricCard inherits Rectangle {
         }
     }
     if !root.is-network: Rectangle {
-        x: 95px; y: 24px; width: parent.width - 105px; height: 30px;
+        visible: !root.reviewing; x: 95px; y: 24px; width: parent.width - 105px; height: 30px;
         value := Text {
             x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
             height: parent.height; text: root.values.primary; font-family: Theme.numbers;
@@ -116,7 +137,7 @@ export component MetricCard inherits Rectangle {
         }
     }
     if root.is-network: HorizontalLayout {
-        x: 95px; y: 24px; height: 30px; width: parent.width - 104px; spacing: 4px;
+        visible: !root.reviewing; x: 95px; y: 24px; height: 30px; width: parent.width - 104px; spacing: 4px;
         // A new array of rate strings destroys both delegates on every tick.
         // Slint 1.12 invalidates the whole window when a delegate is removed.
         for upload in [true, false]: Text {
@@ -135,16 +156,28 @@ export component MetricCard inherits Rectangle {
         x: 0px; y: 0px; width: parent.width; height: Theme.card-height; mouse-cursor: pointer;
         accessible-role: button; accessible-label: root.data.title;
         accessible-action-default => { root.activate(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move && !root.disk {
+                Inspection.hover(root.slot.index, self.mouse-x >= 7px && self.mouse-x <= 87px &&
+                    self.mouse-y >= 7px && self.mouse-y <= 52px ? self.mouse-x / 1px - 7 : -1);
+            }
+        }
+        changed has-hover => { if !self.has-hover && !root.disk { Inspection.hover(root.slot.index, -1); } }
         clicked => { root.activate(); }
     }
     private property <bool> searching;
     private property <int> hint: -1;
     changed expanded => { root.searching = false; root.hint = -1; }
-    if root.expanded: Rectangle {
+    property <bool> selectable: !root.masked && !root.remote && (root.disk || root.ranked);
+    property <bool> inspecting: root.ranked && root.selectable && Inspection.process.label != "";
+    if root.expanded && root.inspecting: ProcessInspector {
+        x: 11px; y: Theme.card-height; width: parent.width - 22px; height: max(0px,root.drawer-height - 1px);
+    }
+    if root.expanded && !root.inspecting: Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: max(0px, root.drawer-height - 1px);
         clip: root.ranked && root.drawer-height < 30px + root.summary-height + max(1, root.detail-labels.length) * root.row-pitch;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.edge; }
-        if !root.searching && !root.show-periods: Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
+        if !root.searching && !root.show-periods && !root.nested: Text { x: 0px; y: 3px; height: 17px; text: root.slot.key == "storage" ? "根目录  /  TOP 5" :
                 root.slot.key == "network" ? "网络详情" : root.grouped ? "应用  /  TOP 10" : "进程  /  TOP 10";
             font-size: 11px; font-family: root.ranked ? Theme.captions : Theme.ui-font; color: Theme.label; }
         if root.show-periods: Rectangle {
@@ -197,12 +230,29 @@ export component MetricCard inherits Rectangle {
                 triggered => { root.grouping(i == 0); }
             }
         }
-        if root.disk && !root.remote: Text { x: 3px; y: 22px; height: 19px; width: parent.width - 6px; text: root.disk-change;
+        if root.folder: Rectangle {
+            x: 0px; y: 2px; height: 20px; width: parent.width - 51px;
+            if root.nested: Action { x: 0px; height: parent.height; width: 52px;
+                label: "← 上级"; type-size: 11px; family: Theme.label-font(self.label); ink: Theme.selected-ink;
+                triggered => { Inspection.folder("up"); } }
+            if root.nested: Action { x: 54px; height: parent.height; width: 47px;
+                label: "根目录"; type-size: 11px; family: Theme.label-font(self.label); ink: Theme.label;
+                triggered => { Inspection.folder("root"); } }
+            for name[i] in ["复制路径", "打开"]: Action {
+                x: parent.width - 110px + i * 64px; width: i == 0 ? 62px : 46px; height: parent.height;
+                label: name; type-size: 11px; family: Theme.label-font(self.label); ink: Theme.label;
+                description: i == 0 ? "复制当前目录路径" : "在文件管理器中打开当前目录";
+                triggered => { Inspection.folder(i == 0 ? "copy" : "open"); }
+            }
+        }
+        if root.disk && !root.remote: Text { x: 3px; y: 22px; height: 19px; width: parent.width - 6px; text: root.nested ? Inspection.directory : root.disk-change; horizontal-alignment: root.nested ? right : left;
             font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.storage; overflow: elide; }
         if root.slot.key == "storage": Action {
             x: parent.width - 48px; y: 3px; width: 48px; height: 19px;
-            label: "刷新"; type-size: 11px; available: !root.loading; triggered => { root.refresh(); }
-            Image {
+            label: root.loading && root.folder ? "停止" : "刷新"; family: Theme.label-font(self.label); type-size: 11px;
+            available: !root.loading || root.folder; ink: root.loading ? Theme.amber : Theme.selected-ink;
+            triggered => { if root.loading { Inspection.folder("cancel"); } else { root.refresh(); } }
+            if !root.loading: Image {
                 x: 0px; y: 5px; width: 10px; height: 10px;
                 source: @image-url("../assets/refresh.png"); colorize: Theme.label;
             }
@@ -217,7 +267,7 @@ export component MetricCard inherits Rectangle {
                 vertical-alignment: center; overflow: elide; }
             if root.battery-health != "": Image { x: parent.width - 14px; y: 6px; width: 8px; height: 8px;
                 source: parent.details ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
-                colorize: Theme.storage; }
+                colorize: root.data.accent; }
             hit-battery := TouchArea { enabled: root.battery-health != ""; mouse-cursor: pointer;
                 clicked => { parent.details = !parent.details; } accessible-role: button; accessible-label: "切换电池详情"; }
         }
@@ -248,6 +298,9 @@ export component MetricCard inherits Rectangle {
             for label[i] in root.detail-labels: Rectangle {
                 x: 0px; y: i * root.row-pitch; width: parent.width; height: root.row-pitch;
                 border-radius: 4px; background: row-hit.has-hover ? Theme.row-hover : transparent;
+                if root.selectable: Image {
+                    x: 2px; y: 6px; width: 7px; height: 7px; source: @image-url("../assets/disclose_right.png"); colorize: root.data.accent;
+                }
                 row-hit := TouchArea {
                     width: parent.width - (root.can-end ? 38px : 0px);
                     enabled: !root.masked;
@@ -255,13 +308,18 @@ export component MetricCard inherits Rectangle {
                         if self.has-hover { root.hint = i; }
                         else if root.hint == i {root.hint = -1;}
                     }
+                    mouse-cursor: root.selectable ? pointer : default;
+                    clicked => {
+                        if root.selectable { Inspection.pick(i, false, self.mouse-x > self.width - 75px); }
+                    }
                     double-clicked => {
-                        root.copy-reading(root.is-network || self.mouse-x > self.width - 80px ? root.detail-values[i] : label);
+                        if root.selectable { Inspection.pick(i, true, self.mouse-x > self.width - 75px); }
+                        else { root.copy-reading(root.is-network || self.mouse-x > self.width - 80px ? root.detail-values[i] : label); }
                     }
                 }
             }
             for label[i] in root.detail-labels: Text {
-                x: 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 115px : 80px)) : parent.width - (root.is-network ? 185px : 76px);
+                x: root.selectable ? 13px : 3px; y: i * root.row-pitch; width: root.ranked ? min(self.preferred-width, parent.width - (root.can-end ? 128px : 93px)) : parent.width - (root.is-network ? 185px : root.folder ? 86px : 76px);
                 height: 18px; text: !root.masked || root.is-network ? label : (root.disk ? "目录 " : root.grouped ? "应用 " : "进程 ") + (i + 1);
                 vertical-alignment: center; font-family: Theme.label-font(self.text); color: Theme.text; font-size: root.ranked ? 12px : 11px; overflow: elide;
             }
@@ -288,6 +346,10 @@ export component MetricCard inherits Rectangle {
                 text: root.is-network ? root.detail-values[root.hint] : root.detail-labels[root.hint];
                 font-size: 11px; color: Theme.text; wrap: char-wrap; overflow: elide;
                 font-family: Theme.label-font(self.text); vertical-alignment: center; }
+        }
+        if root.ranked && root.selectable && Inspection.pins.length > 0: WatchRows {
+            x: 0px; y: 23px + root.summary-height + max(1, root.detail-labels.length) * root.row-pitch;
+            width: parent.width; height: Inspection.pins-height;
         }
         if root.slot.key == "cpu" && !root.remote && !root.masked && root.snapshots.length > 0: Rectangle {
             property <int> selected: -1;

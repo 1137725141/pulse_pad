@@ -1,3 +1,5 @@
+import { HostReview, ReviewMode } from "../theme.slint";
+import { ReviewPanel } from "../components/host_review.slint";
 import { History, HostTraffic } from "../components/host_insights.slint";
 import { LinkHistory } from "../components/link_history.slint";
 import { Theme, LinkChart, ServerRow, HostEvent, WeekUsage, LinkState, LinkTiming, LinkReading, Action, Dot, AgentTraffic, TrafficView } from "../theme.slint";
@@ -134,7 +136,11 @@ component ServerCard inherits Rectangle {
     if root.show-events: History {
         x: 0px; y: 84px; width: parent.width; events: root.events; saved: root.history-saved; dismiss => { root.action("events"); }
     }
-    if root.expanded: LinkHistory {
+    if root.expanded && HostReview.mode != ReviewMode.line: ReviewPanel {
+        x: 0px; y: 84px; width: parent.width; metrics: root.server.metrics;
+        select(kind) => { root.action(kind); }
+    }
+    if root.expanded && HostReview.mode == ReviewMode.line: LinkHistory {
         x: 0px; y: 84px; width: parent.width; quality: root.quality; public-quality: root.public-quality; chart: root.chart; dual: root.dual; public-link: root.public-link;
         metrics: root.server.metrics; select(kind) => { root.action(kind); }
     }
@@ -169,12 +175,14 @@ export component ServerHeader inherits Rectangle {
         font-family: Theme.label-font(self.text); color: Theme.amber;
         text: root.server.problem; }
     TouchArea { x: 181px; y: 1px; width: 115px; height: 27px; mouse-cursor: pointer; clicked => { root.action("trend"); } }
-    Caption { x: 6px; y: 32px; height: 21px; width: 136px; font-size: 11px; color: Theme.muted;
+    Caption { x: 6px; y: 32px; height: 21px; width: 94px; font-size: 11px; color: Theme.muted;
         font-family: Theme.label-font(self.text);
-        text: root.server.traffic == AgentTraffic.unavailable ? (root.server.age != "" ? "上次更新  " + root.server.age + " 前" : "等待有效数据") :
+        text: root.server.traffic == AgentTraffic.unavailable ? (root.server.age != "" ? "更新于 " + root.server.age + " 前" : "等待有效数据") :
             root.server.traffic == AgentTraffic.waiting ? "等待采样…" :
-            root.server.uptime != "" ? "已运行 " + root.server.uptime : "采样于 " + root.server.age + "前"; }
-    Button { x: 143px; y: 31px; width: 62px; height: 23px; label: root.show-events ? "事件" : "事件  ›"; selected: root.show-events;
+            root.server.uptime != "" ? "运行 " + root.server.uptime : "采样于 " + root.server.age + "前"; }
+    Button { x: 101px; y: 31px; width: 53px; height: 23px; label: "趋势"; selected: root.expanded && HostReview.mode == ReviewMode.resources;
+        description: "资源趋势"; ink: Theme.accent; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("resources"); } }
+    Button { x: 155px; y: 31px; width: 50px; height: 23px; label: root.show-events ? "事件" : "事件  ›"; selected: root.show-events;
         ink: Theme.accent; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("events"); } }
     Button { x: 209px; y: 31px; width: 87px; height: 23px; label: root.traffic ? "收起流量" : "流量统计  ›";
         ink: Theme.accent; type-size: 11px; triggered => { root.action("traffic"); } }
@@ -188,7 +196,10 @@ export component ServerHeader inherits Rectangle {
         x: 0px; y: 56px; width: parent.width; events: root.events; saved: root.history-saved;
         dismiss => { root.action("events"); }
     }
-    if root.expanded: LinkHistory {
+    if root.expanded && HostReview.mode != ReviewMode.line: ReviewPanel {
+        x: 0px; y: 56px; width: parent.width; metrics: true; select(kind) => { root.action(kind); }
+    }
+    if root.expanded && HostReview.mode == ReviewMode.line: LinkHistory {
         x: 0px; y: 56px; width: parent.width; metrics: true; overview-only: root.public-link;
         dual: root.server.public-address != ""; public-link: root.public-link;
         quality: root.quality; public-quality: root.public-quality; chart: root.chart; select(kind) => { root.action(kind); }
@@ -248,11 +259,13 @@ component HostMenu inherits Rectangle {
     background: Theme.popup; border-width: 1px; border-color: Theme.edge;
     TouchArea {}
     Rectangle { x: 12px; y: 118px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
+    Button { x: 96px; y: 5px; width: 50px; height: 27px; label: "诊断";
+        ink: Theme.accent; family: Theme.label-font(self.label); type-size: 12px; triggered => { root.action("diagnosis"); } }
     Button { x: 96px; y: 89px; width: 50px; height: 27px; label: "事件";
         ink: Theme.accent; family: Theme.label-font(self.label); type-size: 12px; triggered => { root.action("events"); } }
     for title[i] in ["立即刷新", "复制公网地址", "复制内网地址", "线路趋势", "编辑主机",
                      root.server.paused ? "恢复监控" : "暂停监控", root.confirming ? "确认移除？" : "移除主机"]: Rectangle {
-        x: 5px; y: 5px + 28px*i + (i>=4 ? 6px : 0px); width: i == 3 ? 88px : parent.width - 10px; height: 27px; border-radius: 7px;
+        x: 5px; y: 5px + 28px*i + (i>=4 ? 6px : 0px); width: i == 3 || i == 0 ? 88px : parent.width - 10px; height: 27px; border-radius: 7px;
         property <bool> available: root.masked && i != 0 && i != 3 ? false : i == 0 ? !root.server.paused :
             i == 1 ? (!root.server.metrics || root.server.public-address != "") : i != 2 || root.server.metrics;
         background: hit.has-hover && self.available ? Theme.hover : transparent;
@@ -384,7 +397,7 @@ export component VpsPage inherits Rectangle {
             property <int> mode: max(root.hint(0), root.hint(1), root.hint(2));
             text: self.mode == 2 ? "未响应  ·  需服务主动发送首字节，如 SSH" :
                 self.mode == 1 ? "响应计至首字节  ·  建连仅计 TCP 握手" :
-                "点延迟看趋势   ·   点主机看资源与进程";
+                "点延迟看趋势   ·   更多操作中可诊断";
             font-size: 12px; color: Theme.muted;
         }
     }
@@ -399,7 +412,7 @@ export component VpsPage inherits Rectangle {
                 else if kind == "remove" {
                     root.error-message = root.configure-host(root.menu,"","",false,"","",true);
                 }
-                else if kind != "trend" || root.menu != root.trend-host || root.public-link {
+                else if kind != "trend" || root.menu != root.trend-host || root.public-link || HostReview.mode != ReviewMode.line {
                     root.host-action(root.menu,kind);
                 }
                 root.menu = 0;

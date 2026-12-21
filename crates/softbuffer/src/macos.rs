@@ -100,7 +100,7 @@ impl<D, W: HasWindowHandle> Surface<D, W> {
         layer.setAnchorPoint(CGPoint::new(0., 0.));
         layer.setGeometryFlipped(true);
         layer.setContentsGravity(unsafe { kCAGravityTopLeft });
-        layer.setOpaque(true);
+        layer.setOpaque(false);
         root.addSublayer(&layer);
         Ok(Self {
             _display: PhantomData,
@@ -197,10 +197,13 @@ impl Buffer<'_> {
 
     pub fn present_with_damage(self, _damage: &[Rect]) -> Result<()> {
         let frame = self.frame;
+        #[cfg(feature = "metrics")]
+        metrics::sample_glass(frame.width, frame.height, &self.pixels);
         // Quartz can call acquire synchronously. Never present under the lock.
         drop(self.pixels);
         // A new CGImage signals changed contents, but its provider and Slint's
-        // BGRA pixel storage survive. The native window handles glass opacity.
+        // premultiplied BGRA pixel storage survive. Keep Slint's per-pixel
+        // alpha so only the glass, never the text, fades into the desktop.
         let image = unsafe {
             CGImage::new(
                 frame.width,
@@ -209,7 +212,8 @@ impl Buffer<'_> {
                 32,
                 frame.width * 4,
                 Some(self.rgb),
-                CGBitmapInfo::ByteOrder32Little | CGBitmapInfo(CGImageAlphaInfo::NoneSkipFirst.0),
+                CGBitmapInfo::ByteOrder32Little
+                    | CGBitmapInfo(CGImageAlphaInfo::PremultipliedFirst.0),
                 Some(&frame.provider),
                 std::ptr::null(),
                 false,
@@ -250,6 +254,35 @@ pub mod metrics {
         pub partial: u64,
     }
     thread_local! { static COUNTS: Cell<Counts> = Cell::default(); }
+    // Capture only during the isolated appearance run. No readback, retained
+    // frame or scan of the dashboard during CPU/footprint measurements.
+    thread_local! { static GLASS: Cell<Option<[u8; 4]>> = const { Cell::new(None) }; }
+    pub fn observe_glass() {
+        GLASS.set(Some([0; 4]));
+    }
+    pub fn glass() -> [u8; 4] {
+        GLASS.get().expect("enable appearance measurements")
+    }
+    pub(super) fn sample_glass(w: usize, h: usize, pixels: &[u32]) {
+        if GLASS.get().is_none() || w < 160 || h < w / 2 {
+            return;
+        }
+        let pos = |p: usize| (p * w + 160) / 320;
+        let alpha = |x: usize, y: usize| (pixels[y * w + x] >> 24) as u8;
+        let mut ink = 0;
+        for y in pos(68)..pos(94) {
+            for x in pos(105)..pos(188) {
+                ink = ink.max(alpha(x, y));
+            }
+        }
+        GLASS.set(Some([
+            alpha(0, 0),
+            alpha(pos(170), pos(8)),
+            // One card may be under the pointer and use the hover tint.
+            alpha(pos(100), pos(72)).min(alpha(pos(100), pos(138))),
+            ink,
+        ]));
+    }
     pub(super) fn record(update: impl FnOnce(&mut Counts)) {
         let mut counts = take();
         update(&mut counts);

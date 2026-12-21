@@ -88,6 +88,7 @@ impl Session {
             self.repaint_remote(ui);
         } else {
             self.monitor.borrow_mut().render(ui, &self.cfg.borrow());
+            self.render_watches(ui);
             self.render_cards(ui);
         }
     }

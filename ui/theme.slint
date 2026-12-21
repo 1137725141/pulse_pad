@@ -3,6 +3,27 @@ import { Palette } from "std-widgets.slint";
 export enum ThemeMode { dark, light, system }
 export enum Accent { blue, violet, teal, orange, custom }
 
+export struct DetailRow { label: string, value: string }
+export struct CurveReading {
+    stamp:string, cpu:string, memory:string, network:string, cpu-x:float, memory-x:float, network-x:float
+}
+export struct ProcessPanel {
+    label:string, info:string, pinned:bool, hint:string, cpu:string, memory:string, peak-cpu:string, peak-memory:string,
+    cpu-chart:image, memory-chart:image
+}
+export global Inspection {
+    in-out property <ProcessPanel> process;
+    in-out property <[DetailRow]> pins;
+    callback watch(string,int);
+    out property <length> pins-height: pins.length > 0 ? 23px + 20px * pins.length : 0px;
+    out property <length> process-height: 194px;
+    in-out property <CurveReading> reading;
+    callback hover(int,float);
+    in-out property <string> directory;
+    callback folder(string);
+    callback pick(int, bool, bool);
+}
+
 export global Theme {
     in-out property <ThemeMode> mode;
     in-out property <Accent> tint;
@@ -89,6 +110,19 @@ export global Theme {
     out property <length> gap: 6px;
 }
 
+export enum ReviewMode { line, diagnosis, resources }
+export struct Diagnosis {level: int, title: string, reason: string, next: string}
+export struct ResourceChart {plot: image, stats: string, note: string}
+export struct ResourceCursor {x: float, stats: string, note: string}
+export global HostReview {
+    in-out property <ReviewMode> mode;
+    in-out property <int> metric;
+    in-out property <int> span;
+    in-out property <Diagnosis> diagnosis;
+    in-out property <ResourceChart> chart;
+    in-out property <ResourceCursor> cursor;
+    callback inspect(float);
+}
 export enum LinkState { waiting, connected, slow, timeout, offline, invalid, no-response }
 export enum LinkTiming { tcp, proxy, tunnel }
 export struct LinkReading { status: LinkState, timing: LinkTiming, ms: int }
@@ -122,7 +156,6 @@ export struct CardData {
     accent: color, gauge-label: string,
 }
 export struct CardValues { level: int, primary: string, secondary: string }
-export struct DetailRow { label: string, value: string }
 export enum TrafficPeriod { closed, today, month, live-down, live-up, week }
 export struct SpeedRow {
     label: string, up: string, down: string, fraction: float, today: string, month: string,

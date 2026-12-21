@@ -139,6 +139,8 @@ impl Event {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Record {
+    #[serde(default, skip_serializing_if = "super::resources::Resources::empty")]
+    resources: super::resources::Resources,
     #[serde(default)]
     quality: VecDeque<Hour>,
     #[serde(default)]
@@ -161,6 +163,9 @@ pub(crate) struct Journal {
     file: Option<PathBuf>,
     dirty: bool,
     quality_dirty: bool,
+    // Only periodic statistics use the background writer. Event and quota
+    // transitions must reach disk before their notices are delivered.
+    saving: Option<std::thread::JoinHandle<std::io::Result<()>>>,
     next_expiry: Option<u64>,
     displayed: Option<(String, Option<u32>)>,
 }
@@ -228,6 +233,41 @@ impl Drop for Journal {
     }
 }
 impl Journal {
+    pub(super) fn resource_sample(
+        &mut self,
+        key: &str,
+        now: u64,
+        summary: &crate::collectors::summary::Summary,
+    ) {
+        let record = self.records.entry(key.to_owned()).or_default();
+        if record.resources.record(summary, now) {
+            // Share the quality journal's periodic writes and final flush.
+            self.quality_dirty = true;
+            if let Some(at) = record.resources.expiry() {
+                self.next_expiry = Some(self.next_expiry.map_or(at, |old| old.min(at)));
+            }
+        }
+    }
+    pub(super) fn resource_chart(
+        &self,
+        key: &str,
+        now: u64,
+        chart: &super::resources::ChartKey,
+    ) -> crate::ResourceChart {
+        self.records
+            .get(key)
+            .map_or_else(Default::default, |r| r.resources.chart(now, chart))
+    }
+    pub(super) fn resource_cursor(
+        &self,
+        key: &str,
+        chart: &super::resources::ChartKey,
+        x: f32,
+    ) -> crate::ResourceCursor {
+        self.records
+            .get(key)
+            .map_or_else(Default::default, |r| r.resources.inspect(chart, x))
+    }
     pub(super) fn measure(
         &mut self,
         key: &str,
@@ -280,7 +320,7 @@ impl Journal {
         current.longest = current.longest.max(sample.longest);
         self.quality_dirty = true;
         if rollover || current.requests % 60 == 0 {
-            self.save();
+            self.save_stats();
         }
     }
     pub(super) fn quality(&self, key: &str, now: u64, public: bool) -> String {
@@ -348,6 +388,7 @@ impl Journal {
             records: state.unwrap_or_default(),
             dirty: false,
             quality_dirty: false,
+            saving: None,
             next_expiry: None,
             displayed: None,
         };
@@ -413,6 +454,10 @@ impl Journal {
         self.displayed = None;
         self.next_expiry = None;
         for r in self.records.values_mut() {
+            self.quality_dirty |= r.resources.prune(now);
+            if let Some(at) = r.resources.expiry() {
+                self.next_expiry = Some(self.next_expiry.map_or(at, |old| old.min(at)));
+            }
             let len = r.entries.len();
             r.entries.retain(|(at, _)| *at <= now && now - at < WINDOW);
             r.entries.truncate(MAX_ENTRIES);
@@ -422,10 +467,44 @@ impl Journal {
             }
             self.dirty |= len != r.entries.len();
         }
-        self.save();
+        if self.dirty {
+            self.save();
+        } else if self.quality_dirty {
+            self.save_stats();
+        }
+    }
+
+    fn finish_stats(&mut self) {
+        if let Some(worker) = self.saving.take() {
+            if !matches!(worker.join(), Ok(Ok(()))) {
+                self.quality_dirty = true;
+            }
+        }
+    }
+
+    fn save_stats(&mut self) {
+        // Never enqueue an unbounded series of snapshots if the disk is slow.
+        if self.saving.as_ref().is_some_and(|w| !w.is_finished()) {
+            return;
+        }
+        self.finish_stats();
+        let Some(path) = self.file.clone() else {
+            return;
+        };
+        let Ok(raw) = serde_json::to_vec(&self.records) else {
+            return;
+        };
+        if let Ok(worker) = std::thread::Builder::new()
+            .name("pulse-history".into())
+            .spawn(move || config::atomic_write(&path, &raw))
+        {
+            self.saving = Some(worker);
+            self.quality_dirty = false;
+        }
     }
 
     fn save(&mut self) {
+        self.finish_stats();
         if !self.dirty && !self.quality_dirty {
             return;
         }
@@ -556,6 +635,49 @@ mod tests {
             0,
         )
         .map(|u| (q, u))
+    }
+
+    #[test]
+    fn resources_are_private_flushed_in_order_and_expire_while_paused() {
+        use crate::collectors::summary::Summary;
+        let dir = tempfile::tempdir().unwrap();
+        let conf = config();
+        let key = Journal::key(&conf);
+        let file = dir.path().join("vps-history.json");
+        let now = memo::now() / 1000;
+        let make = || Journal::open(dir.path(), std::slice::from_ref(&conf));
+        let mut journal = make();
+        let mut sample = Summary {
+            sampled_at: now.saturating_sub(1),
+            cpu: Some(97.),
+            ..Default::default()
+        };
+        journal.resource_sample(&key, now, &sample);
+        journal.measure(&key, now, None, Observation::default());
+        sample.sampled_at = now;
+        journal.resource_sample(&key, now, &sample);
+        journal.observe(&key, now, &mut vec![Event::Cpu], None);
+        drop(journal);
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains(&conf.url) && !raw.contains(&conf.name));
+        assert!(!raw.contains(conf.inline_key.as_deref().unwrap()));
+        assert!(!raw.contains("network") && !raw.contains("addresses"));
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let mut journal = make();
+        assert!(!journal.records[&key].resources.empty());
+        assert_eq!(journal.rows(&key, now).len(), 1);
+        journal.expire(now + WINDOW);
+        assert!(journal.records[&key].resources.empty());
+        drop(journal);
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("resources"));
+        let mut journal = make();
+        journal.resource_sample(&key, now, &sample);
+        journal.expire(now + WINDOW);
+        assert!(journal.records[&key].resources.empty());
     }
 
     #[test]

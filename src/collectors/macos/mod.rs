@@ -125,9 +125,32 @@ pub fn memory() -> Option<Memory> {
     })
 }
 
+pub fn boot_time() -> Option<u64> {
+    let time = unsafe { sysctl::<libc::timeval>(c"kern.boottime") }?;
+    u64::try_from(time.tv_sec).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn watched_process_uses_the_same_mach_identity_and_physical_footprint() {
+        let pid = std::process::id() as i32;
+        let born = usage(pid).unwrap().ri_proc_start_abstime;
+        let mut processes = Processes::default();
+        processes
+            .watch
+            .prepare(vec![crate::collectors::watch::Target {
+                name: "test".into(),
+                process: Some(crate::desktop_state::ProcessIdentity { pid, born }),
+            }]);
+        processes.sample(false, true, || false).unwrap();
+        let data = processes.watch.finish();
+        assert_eq!(data[0].1.count, 1);
+        assert!(data[0].1.bytes().unwrap() > 0);
+        assert!(data[0].1.age.unwrap() <= crate::collectors::summary::uptime().unwrap());
+    }
+
     #[test]
     fn native_counters_return_live_samples() {
         let mut cpu = Cpu::default();
@@ -143,9 +166,4 @@ mod tests {
             .sample(false, true, || false)
             .is_some_and(|rows| !rows.is_empty() && rows.len() <= 10));
     }
-}
-
-pub fn boot_time() -> Option<u64> {
-    let time = unsafe { sysctl::<libc::timeval>(c"kern.boottime") }?;
-    u64::try_from(time.tv_sec).ok()
 }

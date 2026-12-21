@@ -1,4 +1,4 @@
-use super::super::{name_matches, rank, TOP_PROCESSES};
+use super::super::{name_matches, rank_group, watch, TOP_PROCESSES};
 use super::apps::{self, Usage};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -86,7 +86,7 @@ struct CachedPid {
     inode: u64,
     cpu: CpuDelta,
     file: Option<File>,
-    app: Option<Rc<Cell<Usage>>>,
+    app: Option<(Rc<str>, Rc<Cell<Usage>>)>,
     seen: bool,
 }
 
@@ -118,7 +118,9 @@ pub struct Processes {
     pub(crate) query: String,
     time: Option<Instant>,
     files: HashMap<u32, CachedPid>,
-    groups: BTreeMap<String, Rc<Cell<Usage>>>,
+    groups: BTreeMap<Rc<str>, Rc<Cell<Usage>>>,
+    pub watch: watch::Watch,
+    pub group_names: Vec<String>,
     round: u32,
     pub individual: Vec<(String, f64)>,
     pub identities: Vec<crate::desktop_state::ProcessIdentity>,
@@ -160,7 +162,9 @@ impl Processes {
         }
         // Leave descriptors for the window, persistence and other libraries.
         let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.max(0) as usize / 4;
-        let limit = limit.min(512);
+        // Reserve one slot for the uncached PID or complementary stat/statm
+        // read in progress. Even during a scan the collector stays in budget.
+        let limit = limit.min(512).saturating_sub(1);
         // Only the short prefix through field 24 is needed.
         let mut bytes = [0u8; 4096];
         let mut path = PathBuf::from(root);
@@ -170,6 +174,20 @@ impl Processes {
         self.round = self.round.wrapping_add(1);
         self.individual.clear();
         self.identities.clear();
+        self.group_names.clear();
+        let watching = self.watch.enabled();
+        let app_needed = self.watch.has_group();
+        let (hz, page_size, uptime) = if watching {
+            let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+            self.watch.start(now, 1. / hz as f64);
+            (
+                hz,
+                unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64,
+                super::super::summary::uptime(),
+            )
+        } else {
+            (1, 1, None)
+        };
         let mut descriptors = self.files.values().filter(|p| p.file.is_some()).count();
         for entry in fs::read_dir(root).ok()?.flatten() {
             if cancelled() {
@@ -200,11 +218,10 @@ impl Processes {
                 // Resolve the group once per identity, including its accumulator.
                 // Idle browser children then need no per-tick string hashing.
                 let mut accumulate = |comm: &[u8], add: &dyn Fn(&mut Usage)| {
-                    let group = cached.app.get_or_insert_with(|| {
-                        self.groups
-                            .entry(apps::identify(&path, comm))
-                            .or_default()
-                            .clone()
+                    let (_, group) = cached.app.get_or_insert_with(|| {
+                        let name: Rc<str> = apps::identify(&path, comm).into();
+                        let usage = self.groups.entry(name.clone()).or_default().clone();
+                        (name, usage)
                     });
                     let mut usage = group.get();
                     usage.count += 1;
@@ -249,6 +266,50 @@ impl Processes {
                         );
                     }
                 }
+                if watching {
+                    if app_needed && cached.app.is_none() {
+                        let comm = if memory_group {
+                            &[][..]
+                        } else {
+                            Record::parse(line).map_or(&[][..], |s| s.name)
+                        };
+                        let name: Rc<str> = apps::identify(&path, comm).into();
+                        let usage = self.groups.entry(name.clone()).or_default().clone();
+                        cached.app = Some((name, usage));
+                    }
+                    let app = cached.app.as_ref().map_or("", |(name, _)| name.as_ref());
+                    self.watch.observe(pid as i32, app, |by_app| {
+                        // The full walk is unchanged. Read the complementary
+                        // procfs record only for processes under observation.
+                        let extra;
+                        let (stat, pages) = if memory_group {
+                            extra = fs::read(path.join("stat")).ok()?;
+                            (Record::parse(&extra)?, apps::statm(line))
+                        } else {
+                            let pages = if by_app {
+                                fs::read(path.join("statm"))
+                                    .ok()
+                                    .and_then(|v| apps::statm(&v))
+                            } else {
+                                None
+                            };
+                            (Record::parse(line)?, pages)
+                        };
+                        let (born, ticks) = stat.cpu()?;
+                        Some(watch::Reading {
+                            born,
+                            ticks,
+                            age: uptime.map(|u| u.saturating_sub(born / hz)),
+                            rss: stat.rss_pages().map(|n| n.saturating_mul(page_size)),
+                            app_pages: pages.map(|(rss, shared)| {
+                                (
+                                    rss.saturating_mul(page_size),
+                                    shared.saturating_mul(page_size),
+                                )
+                            }),
+                        })
+                    });
+                }
             }
             path.pop();
         }
@@ -270,7 +331,7 @@ impl Processes {
                 } else {
                     usage.pages() as f64 * unit as f64
                 };
-                rank(&mut top, value, || usage.label(app));
+                rank_group(&mut top, &mut self.group_names, value, app, usage.count);
             }
             Rc::strong_count(group) > 1
         });
@@ -282,6 +343,36 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pid_cache_leaves_room_for_live_reads_and_ranks_uncached_processes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut proc = Processes::default();
+        for pid in 2..=521 {
+            let dir = tmp.path().join(pid.to_string());
+            fs::create_dir(&dir).unwrap();
+            fs::write(
+                dir.join("stat"),
+                format!("{pid} (worker-{pid}) S 1 2 3 4 5 6 7 8 9 10 2 0 0 0 0 0 0 0 455 0 1"),
+            )
+            .unwrap();
+        }
+        let sample = |proc: &mut Processes| {
+            proc.sample_at(tmp.path(), now, false, false, || false)
+                .unwrap()
+        };
+        sample(&mut proc);
+        assert!(proc.files.values().filter(|v| v.file.is_some()).count() < 512);
+        let pid = *proc.files.iter().find(|(_, v)| v.file.is_none()).unwrap().0;
+        fs::write(
+            tmp.path().join(pid.to_string()).join("stat"),
+            format!("{pid} (leader) S 1 2 3 4 5 6 7 8 9 10 2 0 0 0 0 0 0 0 455 0 999"),
+        )
+        .unwrap();
+        assert_eq!(sample(&mut proc)[0].0, "leader");
+        assert_eq!(proc.identities[0].pid, pid as i32);
+    }
 
     #[test]
     fn search_filters_before_the_top_ten_and_preserves_process_identity() {
@@ -376,6 +467,67 @@ mod tests {
                 .unwrap(),
             [("Firefox (2)".into(), 130. * page)]
         );
+    }
+
+    #[test]
+    fn fixed_watches_share_the_existing_walk_and_survive_a_filtered_ranking() {
+        use crate::desktop_state::ProcessIdentity;
+        let tree = tempfile::tempdir().unwrap();
+        let t = Instant::now();
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as u64;
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+        let targets = vec![
+            watch::Target {
+                name: "Firefox".into(),
+                process: None,
+            },
+            watch::Target {
+                name: "worker".into(),
+                process: Some(ProcessIdentity { pid: 12, born: 455 }),
+            },
+        ];
+        for pid in [11, 12] {
+            let dir = tree.path().join(pid.to_string());
+            fs::create_dir(&dir).unwrap();
+            std::os::unix::fs::symlink("/bin/firefox", dir.join("exe")).unwrap();
+            fs::write(dir.join("statm"), "100 80 30").unwrap();
+        }
+        for (cpu, grouped) in [(true, true), (false, true), (false, false)] {
+            let mut reader = Processes {
+                query: "not in the ranking".into(),
+                ..Default::default()
+            };
+            for second in 0..=1 {
+                for pid in [11, 12] {
+                    let ticks = hz * second;
+                    fs::write(
+                        tree.path().join(format!("{pid}/stat")),
+                        format!(
+                            "{pid} (worker) S 1 2 3 4 5 6 7 8 9 10 {ticks} 0 0 0 0 0 0 0 455 0 80"
+                        ),
+                    )
+                    .unwrap();
+                }
+                reader.watch.prepare(targets.clone());
+                let top = reader
+                    .sample_at(
+                        tree.path(),
+                        t + std::time::Duration::from_secs(second),
+                        cpu,
+                        grouped,
+                        || false,
+                    )
+                    .unwrap();
+                assert!(top.is_empty());
+                let result = reader.watch.finish();
+                assert_eq!(result[0].1.bytes(), Some(130 * page));
+                assert_eq!(result[1].1.bytes(), Some(80 * page));
+                assert_eq!(result[0].1.count, 2);
+                assert_eq!(result[1].1.count, 1);
+                assert_eq!(result[0].1.cpu, (second == 1).then_some(200.));
+                assert_eq!(result[1].1.cpu, (second == 1).then_some(100.));
+            }
+        }
     }
 
     #[test]

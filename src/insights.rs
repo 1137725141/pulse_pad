@@ -86,12 +86,6 @@ impl Disk {
             change(prior as u64)
         )
     }
-    pub fn original<'a>(&self, label: &'a str) -> &'a str {
-        label
-            .rsplit_once("   ")
-            .filter(|(path, _)| !self.dirs.contains_key(label) && self.dirs.contains_key(*path))
-            .map_or(label, |(path, _)| path)
-    }
     pub fn compare(&mut self, rows: &mut [(String, f64)]) {
         let previous = std::mem::replace(&mut self.dirs, rows.iter().cloned().collect());
         for (name, value) in rows {

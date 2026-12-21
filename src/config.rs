@@ -106,9 +106,12 @@ pub struct Config {
     pub displays: std::collections::BTreeMap<String, [i32; 2]>,
     pub clipboard_pause_until: Option<u64>,
     pub alerts_enabled: bool,
+    pub pressure_alerts: bool,
     pub vps_background: bool,
     pub window_position: Option<[i32; 2]>,
     pub group_processes_by_app: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub watched_apps: Vec<String>,
     pub github_repo: String,
     pub auto_check_updates: bool,
     pub frameless: bool,
@@ -149,9 +152,11 @@ impl Default for Config {
             displays: Default::default(),
             clipboard_pause_until: None,
             alerts_enabled: true,
+            pressure_alerts: true,
             vps_background: true,
             window_position: None,
             group_processes_by_app: true,
+            watched_apps: Vec::new(),
             github_repo: "1137725141/pulse_pad".into(),
             auto_check_updates: true,
             frameless: true,
@@ -188,6 +193,7 @@ impl Config {
             self.edge_hide,
             self.tray_cpu,
             self.filter_sensitive,
+            self.pressure_alerts,
         ])
     }
     pub fn normalize(&mut self) {
@@ -220,6 +226,14 @@ impl Config {
             self.mini_metrics = Self::default().mini_metrics;
         }
         self.refresh_seconds = self.refresh_seconds.clamp(1, 3);
+        let mut watched = HashSet::new();
+        self.watched_apps.retain(|name| {
+            !name.trim().is_empty()
+                && name.len() <= 4096
+                && !name.contains(char::is_control)
+                && watched.insert(name.clone())
+        });
+        self.watched_apps.truncate(3);
         let selected = self.network.selected.take();
         self.network.select(selected);
         let mut seen = HashSet::new();

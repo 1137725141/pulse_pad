@@ -2,8 +2,10 @@
 //! carries its drawer generation, and returns only plain Rust data.
 mod alerts;
 mod configure;
+mod diagnosis;
 mod history;
 mod quota;
+mod resources;
 mod routes;
 mod transport;
 mod trend;
@@ -17,7 +19,7 @@ use crate::{
     probes, update_row, AgentTraffic, App, LinkReading, LinkState, ServerRow, Session, TrafficView,
 };
 use configure::endpoint;
-pub(super) use configure::LIMIT;
+pub(super) use configure::{HostForm, LIMIT};
 pub(crate) use configure::{LOCAL_UPGRADE, SETUP, UPGRADE};
 pub(crate) use history::Journal;
 use quota::Quota;
@@ -317,6 +319,9 @@ pub struct Host {
     uptime: Option<u64>,
     traffic: Option<crate::collectors::traffic::Totals>,
     sampled: u64,
+    stale_sample: bool,
+    advisory: crate::collectors::summary::Advisory,
+    resource_plot: Option<resources::ChartKey>,
     daily: Vec<crate::collectors::traffic::Daily>,
     key: String,
     route_event: Option<history::Event>,
@@ -368,10 +373,22 @@ impl Host {
         let q = cfg.quota?;
         Some((q, q.usage(self.traffic, &self.daily, self.sampled)?))
     }
-    fn traffic_state(&self, cfg: &HostConfig) -> AgentTraffic {
+    fn stale(&self, t: Instant) -> bool {
+        self.stale_sample
+            || self.last_seen.is_some_and(|seen| {
+                t.saturating_duration_since(seen)
+                    > self.request_interval.max(Duration::from_secs(5)) * 2 + Duration::from_secs(5)
+            })
+    }
+    fn traffic_state(&self, cfg: &HostConfig, stale: bool) -> AgentTraffic {
         // age can be the time since a failed attempt, even with no summary.
         // Do not suggest a program update to fix a connection or login error.
-        if cfg.paused || !cfg.metrics() || self.failed.is_some() || !self.problem.is_empty() {
+        if cfg.paused
+            || !cfg.metrics()
+            || self.failed.is_some()
+            || stale
+            || !self.problem.is_empty()
+        {
             AgentTraffic::Unavailable
         } else if self.usage.is_none() {
             AgentTraffic::Waiting
@@ -404,9 +421,10 @@ impl Host {
             }
         };
         // A reachable port and a failed API request are different states.
+        let stale = !cfg.paused && self.failed.is_none() && self.stale(t);
         let level = if cfg.paused {
             -1
-        } else if self.failed.is_some() && self.ping.is_some() {
+        } else if stale || (self.failed.is_some() && self.ping.is_some()) {
             1
         } else if self.failed.is_some() || self.last_seen.is_none() {
             -1
@@ -442,7 +460,8 @@ impl Host {
             None => LinkReading::default(),
         };
         let public_ping = match &self.public {
-            Some((_, check)) => check.reading(),
+            Some((_, check)) if self.comparison_fresh(t, cfg) => check.reading(),
+            Some(_) => LinkReading::default(),
             None if !cfg.public_input().is_empty() => LinkReading {
                 status: LinkState::Invalid,
                 ..Default::default()
@@ -462,9 +481,8 @@ impl Host {
                 .into()
         };
         let problem = if outcome(self.problem, self.ping.is_some()) == Outcome::Failed {
-            if self.last_comparison.is_some_and(|last| {
-                t.duration_since(last) <= self.request_interval + Duration::from_secs(3)
-            }) && matches!(public_ping.status, LinkState::Connected | LinkState::Slow)
+            if self.comparison_fresh(t, cfg)
+                && matches!(public_ping.status, LinkState::Connected | LinkState::Slow)
             {
                 "内网未连通"
             } else if self.problem == TIMEOUT {
@@ -472,6 +490,8 @@ impl Host {
             } else {
                 "连接失败"
             }
+        } else if stale && self.problem.is_empty() {
+            "数据已过期"
         } else if self.problem == TIMEOUT && self.ping.is_some() {
             "服务响应超时"
         } else {
@@ -484,7 +504,7 @@ impl Host {
             resources: cfg.policy.resources,
             traffic_alerts: cfg.policy.traffic,
             budget,
-            traffic: self.traffic_state(cfg),
+            traffic: self.traffic_state(cfg, stale),
             name: cfg.name.as_str().into(),
             url: cfg.url.as_str().into(),
             metrics: cfg.metrics(),
@@ -520,9 +540,12 @@ impl Host {
     fn record(&mut self, t: Instant, sample: Option<&Summary>) {
         if let Some(m) = sample {
             // A host clock ahead of ours cannot create negative ages.
-            let age = (crate::memo::now() / 1000).saturating_sub(m.sampled_at);
+            let wall = crate::memo::now() / 1000;
+            self.stale_sample = !resources::fresh(m.sampled_at, wall);
+            self.advisory = m.advisory();
+            let age = wall.saturating_sub(m.sampled_at);
             self.last_seen = Some(t.checked_sub(Duration::from_secs(age)).unwrap_or(t));
-            self.severity = m.severity();
+            self.severity = self.advisory.severity();
             self.uptime = m.uptime_secs;
             self.traffic = m.traffic;
             self.sampled = m.sampled_at;
@@ -719,11 +742,36 @@ impl Session {
         ui.set_show_traffic(false);
         ui.set_traffic_mode(TrafficView::Totals);
         ui.set_host_week(Default::default());
+        let review = ui.global::<crate::HostReview>();
+        review.set_mode(crate::ReviewMode::Line);
+        review.set_chart(Default::default());
+        review.set_cursor(Default::default());
+        review.set_diagnosis(Default::default());
         ui.set_trend_host(0);
         ui.set_trend_public(false);
         ui.set_link_chart(Default::default());
     }
 
+    pub(super) fn inspect_resource(&self, ui: &App, x: f32) {
+        let panel = ui.global::<crate::HostReview>();
+        let next = if x < 0. || panel.get_mode() != crate::ReviewMode::Resources || ui.get_masked()
+        {
+            crate::ResourceCursor::default()
+        } else {
+            let Some(i) = (ui.get_trend_host() as usize).checked_sub(1) else {
+                return;
+            };
+            let hosts = self.hosts.borrow();
+            let Some(host) = hosts.get(i) else { return };
+            let Some(key) = &host.resource_plot else {
+                return;
+            };
+            self.journal.borrow().resource_cursor(&host.key, key, x)
+        };
+        if panel.get_cursor() != next {
+            panel.set_cursor(next);
+        }
+    }
     pub(super) fn render_trend(&self, ui: &App, force: bool) {
         let Some(i) = (ui.get_trend_host() as usize).checked_sub(1) else {
             return;
@@ -734,6 +782,38 @@ impl Session {
         };
         let at = crate::memo::now() / 1000;
         let journal = self.journal.borrow();
+        let panel = ui.global::<crate::HostReview>();
+        match panel.get_mode() {
+            crate::ReviewMode::Diagnosis => {
+                let diagnosis = host.diagnosis(&self.cfg.borrow().remote_hosts[i], now());
+                if panel.get_diagnosis() != diagnosis {
+                    panel.set_diagnosis(diagnosis);
+                }
+                return;
+            }
+            crate::ReviewMode::Resources => {
+                let theme = ui.global::<crate::Theme>();
+                let index = panel.get_metric().clamp(0, 2) as usize;
+                let key = resources::ChartKey {
+                    index,
+                    hours: [1, 6, 24][panel.get_span().clamp(0, 2) as usize],
+                    minute: at / 60,
+                    sampled: host.sampled,
+                    scale: crate::renderer::raster_scale(ui.window().scale_factor()),
+                    color: [theme.get_cpu(), theme.get_memory(), theme.get_storage()][index],
+                };
+                if force || host.resource_plot.as_ref() != Some(&key) {
+                    panel.set_chart(journal.resource_chart(&host.key, at, &key));
+                    let cursor = panel.get_cursor();
+                    if !cursor.note.is_empty() {
+                        panel.set_cursor(journal.resource_cursor(&host.key, &key, cursor.x));
+                    }
+                    host.resource_plot = Some(key);
+                }
+                return;
+            }
+            crate::ReviewMode::Line => {}
+        }
         ui.set_quality(journal.quality(&host.key, at, false).into());
         ui.set_public_quality(if host.public.is_some() {
             journal.quality(&host.key, at, true).into()
@@ -786,9 +866,55 @@ impl Session {
             }
             return;
         }
+        let review = ui.global::<crate::HostReview>();
+        if matches!(action, "diagnosis" | "resources" | "line" | "hide-review") {
+            if action == "resources" && !cfg.metrics() {
+                return;
+            }
+            let mode = match action {
+                "diagnosis" => crate::ReviewMode::Diagnosis,
+                "resources" => crate::ReviewMode::Resources,
+                _ => crate::ReviewMode::Line,
+            };
+            let close = action == "hide-review"
+                || (ui.get_trend_host() == index && review.get_mode() == mode && action != "line");
+            let public = ui.get_trend_host() == index && ui.get_trend_public();
+            self.clear_trend(ui);
+            if !ui.get_drawer_key().is_empty() {
+                self.reset_drawer(ui);
+            }
+            if !close {
+                ui.set_trend_host(index);
+                ui.set_trend_public(public);
+                review.set_mode(mode);
+                self.render_trend(ui, true);
+            }
+            return;
+        }
+        if ui.get_trend_host() == index && review.get_mode() == crate::ReviewMode::Resources {
+            match action {
+                "cpu-trend" => review.set_metric(0),
+                "memory-trend" => review.set_metric(1),
+                "disk-trend" => review.set_metric(2),
+                "hour" => review.set_span(0),
+                "six-hours" => review.set_span(1),
+                "day" => review.set_span(2),
+                _ => {}
+            }
+            if matches!(
+                action,
+                "cpu-trend" | "memory-trend" | "disk-trend" | "hour" | "six-hours" | "day"
+            ) {
+                self.render_trend(ui, false);
+                return;
+            }
+        }
         if matches!(action, "trend" | "comparison") {
             let public = action == "comparison" && !cfg.public_input().is_empty();
-            if ui.get_trend_host() == index && ui.get_trend_public() == public {
+            if ui.get_trend_host() == index
+                && ui.get_trend_public() == public
+                && review.get_mode() == crate::ReviewMode::Line
+            {
                 self.clear_trend(ui);
             } else {
                 self.clear_trend(ui);
@@ -891,6 +1017,11 @@ impl Session {
             return;
         }
         let at = crate::memo::now() / 1000;
+        // A replay can prove reachability but never continuous high load.
+        let summary = summary.filter(|s| resources::fresh(s.sampled_at, at));
+        if let Some(s) = summary {
+            self.journal.borrow_mut().resource_sample(&host.key, at, s);
+        }
         // The connection can be healthy during a 202 warm-up, a protocol
         // error, or a rejected credential. Preserve the measured handshake.
         let observation = host
@@ -1103,10 +1234,14 @@ impl Session {
             changed = true;
             ui.set_loading(false);
             if let Some(summary) = reply.summary {
-                let cfg = crate::Config::default();
                 if let Some(m) = h.monitor.as_mut() {
-                    m.record(&cfg.network, t, summary, interval);
-                    m.render(ui, &cfg);
+                    if h.stale_sample {
+                        m.pause();
+                    } else if summary.sampled_at != m.latest.sampled_at {
+                        let cfg = crate::Config::default();
+                        m.record(&cfg.network, t, summary, interval);
+                        m.render(ui, &cfg);
+                    }
                 }
             } else if monitor::detail(ui.get_drawer_key().as_str()).is_some() {
                 ui.set_detail_status(reply.problem.into());

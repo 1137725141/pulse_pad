@@ -180,34 +180,69 @@ impl Alarm {
     }
 }
 #[derive(Default)]
-pub struct Alerts([Alarm; 3]);
+pub struct Alerts {
+    alarms: [Alarm; 3],
+    last_sample: Option<Instant>,
+    by_pressure: Option<bool>,
+}
 impl Alerts {
     pub fn sample(
         &mut self,
         temp: Option<f64>,
-        memory: Option<f64>,
+        memory: Option<crate::collectors::memory::Memory>,
+        pressure_alerts: bool,
         free: Option<f64>,
         now: Instant,
     ) -> Vec<&'static str> {
+        use crate::collectors::memory::Pressure;
+        // The slowest background cadence is five seconds. Do not count
+        // suspend or a missing sensor as time spent above a threshold.
+        if self
+            .last_sample
+            .replace(now)
+            .is_some_and(|t| now.duration_since(t) > Duration::from_secs(7))
+        {
+            for alarm in &mut self.alarms {
+                alarm.interrupt();
+            }
+        }
+        let memory = memory.map(|m| {
+            // Without PSI, Linux estimates the badge from available memory.
+            // Never present that estimate as an actual kernel pressure signal.
+            let native = pressure_alerts && m.measured_pressure();
+            if self.by_pressure.replace(native) != Some(native) {
+                self.alarms[1].interrupt();
+            }
+            if native {
+                (
+                    m.pressure == Pressure::Critical,
+                    m.pressure == Pressure::Normal,
+                    10,
+                    "内存压力持续紧绷",
+                )
+            } else {
+                (
+                    m.percent() > 90.,
+                    m.percent() < 85.,
+                    10,
+                    "内存使用持续超过 90%",
+                )
+            }
+        });
         let conditions = [
-            (temp, 88., 82., 10, "CPU 温度持续过高"),
-            (memory, 90., 85., 10, "内存使用持续超过 90%"),
-            (
-                free.map(|f| 100. - f),
-                90.,
-                85.,
-                0,
-                "根分区可用空间不足 10%",
-            ),
+            temp.map(|v| (v > 88., v < 82., 10, "CPU 温度持续过高")),
+            memory,
+            free.map(|v| (v < 10., v > 15., 0, "根分区可用空间不足 10%")),
         ];
-        conditions
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, (value, high, low, dwell, label))| {
-                let value = value?;
-                self.0[i]
-                    .sample(value > high, value < low, dwell, now)
-                    .then_some(label)
+        self.alarms
+            .iter_mut()
+            .zip(conditions)
+            .filter_map(|(alarm, condition)| {
+                let Some((high, recovered, dwell, label)) = condition else {
+                    alarm.interrupt();
+                    return None;
+                };
+                alarm.sample(high, recovered, dwell, now).then_some(label)
             })
             .collect()
     }
@@ -285,45 +320,83 @@ mod tests {
             [-1920, 900]
         );
     }
+    use crate::collectors::memory::{Memory, Pressure};
+    fn memory(used: u64, pressure: Pressure) -> Memory {
+        Memory {
+            total: 100,
+            used,
+            swap_used: 0,
+            swap_total: Some(0),
+            psi: Some(0.1),
+            pressure,
+        }
+    }
+
     #[test]
     fn alarms_require_dwell_recovery_and_independent_cooldowns() {
         let t = Instant::now();
         let mut a = Alerts::default();
-        assert!(a.sample(Some(90.), Some(95.), Some(80.), t).is_empty());
-        assert_eq!(
-            a.sample(Some(90.), Some(95.), Some(80.), t + Duration::from_secs(10))
-                .len(),
-            2
-        );
-        assert!(a
-            .sample(
-                Some(90.),
-                Some(95.),
-                Some(80.),
-                t + Duration::from_secs(100)
+        let mut sample = |s, temp, used, free| {
+            a.sample(
+                Some(temp),
+                Some(memory(used, Pressure::Unknown)),
+                true,
+                Some(free),
+                t + Duration::from_secs(s),
             )
-            .is_empty());
-        a.sample(
-            Some(70.),
-            Some(70.),
-            Some(80.),
-            t + Duration::from_secs(110),
-        );
-        assert_eq!(
-            a.sample(None, None, Some(9.), t + Duration::from_secs(111))
-                .len(),
-            1
-        );
-        assert!(a
-            .sample(Some(90.), None, None, t + Duration::from_secs(120))
-            .is_empty());
-        assert!(a
-            .sample(Some(90.), None, None, t + Duration::from_secs(140))
-            .is_empty());
-        assert_eq!(
-            a.sample(Some(90.), None, None, t + Duration::from_secs(720))
-                .len(),
-            1
-        );
+        };
+        for second in [0, 5] {
+            assert!(sample(second, 90., 95, 80.).is_empty());
+        }
+        assert_eq!(sample(10, 90., 95, 80.).len(), 2);
+        assert!(sample(11, 70., 70, 80.).is_empty());
+        assert_eq!(sample(12, 90., 95, 9.), vec!["根分区可用空间不足 10%"]);
+        for second in [17, 22, 609, 614] {
+            assert!(sample(second, 90., 95, 9.).is_empty());
+        }
+        assert_eq!(sample(619, 90., 95, 9.).len(), 2);
+    }
+
+    #[test]
+    fn memory_alert_uses_pressure_before_percentage() {
+        let t = Instant::now();
+        let mut a = Alerts::default();
+        let mut tick = |s, m| a.sample(None, m, true, None, t + Duration::from_secs(s));
+        for pressure in [Pressure::Normal, Pressure::Elevated] {
+            for dt in [0, 5, 10] {
+                let start = if pressure == Pressure::Normal { 0 } else { 11 };
+                assert!(tick(start + dt, Some(memory(98, pressure))).is_empty());
+            }
+        }
+        let critical = Some(memory(68, Pressure::Critical));
+        for second in [22, 27] {
+            assert!(tick(second, critical).is_empty());
+        }
+        assert!(tick(30, None).is_empty());
+        for second in [32, 42, 47] {
+            assert!(tick(second, critical).is_empty());
+        }
+        assert_eq!(tick(52, critical), vec!["内存压力持续紧绷"]);
+        assert!(tick(53, critical).is_empty());
+    }
+
+    #[test]
+    fn memory_percentage_mode_and_missing_sensor_fallback_are_explicit() {
+        let t = Instant::now();
+        for (smart, pressure) in [(false, Pressure::Normal), (true, Pressure::Unknown)] {
+            let mut a = Alerts::default();
+            let mut tick = |s| {
+                a.sample(
+                    None,
+                    Some(memory(94, pressure)),
+                    smart,
+                    None,
+                    t + Duration::from_secs(s),
+                )
+            };
+            assert!(tick(0).is_empty());
+            assert!(tick(5).is_empty());
+            assert_eq!(tick(10), vec!["内存使用持续超过 90%"]);
+        }
     }
 }

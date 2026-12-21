@@ -12,6 +12,8 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+from linux_resources import cpu_percent, read_stats
+
 
 def output(*args):
     return subprocess.check_output([str(s) for s in args], timeout=8, text=True).strip()
@@ -94,6 +96,59 @@ def contrast(pixel, bounds, background=255):
     x, y, width, height = bounds
     values = [luminance(i, j) for i in range(x, x + width) for j in range(y, y + height)]
     return (max(values) + .05) / (min(values) + .05)
+
+
+def verify_resident(binary, temp):
+    """Never reuse a process after opening a drawer or changing a theme."""
+    for mode in ("dashboard", "daylight", "mini", "background"):
+        config = temp / f"resident-{mode}"
+        config.mkdir()
+        light = mode == "daylight"
+        theme = "light" if light else "dark"
+        (config / "config.toml").write_text(
+            f'theme = "{theme}"\nrefresh_seconds = 1\nauto_check_updates = false\n')
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), PULSE_PAD_CONFIG_DIR=str(config),
+                   WINIT_X11_SCALE_FACTOR="1", DBUS_SESSION_BUS_ADDRESS="disabled:")
+        env.pop("WAYLAND_DISPLAY", None)
+        with process([binary], env=env) as app:
+            win = output("xdotool", "search", "--sync", "--onlyvisible", "--pid", app.pid,
+                         "--name", "^PulsePad$").splitlines()[0]
+            wait_for(lambda: ((capture(win)(176, 8) & 255) > 128) == light,
+                     f"wrong theme in {mode}")
+            if mode == "mini":
+                output("xdotool", "mousemove", "--window", win, 180, 18, "click", "--repeat", 2,
+                       "--delay", 150, 1)
+            if mode == "background":
+                subprocess.run([binary], check=True, timeout=5, env=env)
+
+            def expected_window():
+                if mode == "background":
+                    return subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(app.pid)],
+                                          stdout=subprocess.DEVNULL, timeout=4).returncode == 1
+                size = "320x36" if mode == "mini" else "320x310"
+                return size in output("xdotool", "getwindowgeometry", win)
+
+            wait_for(expected_window, f"wrong window in {mode}")
+            output("xdotool", "mousemove", 790, 790)
+            time.sleep(10)
+            first = read_stats(app.pid)
+            start = time.monotonic()
+            peak = first["rss"]
+            for _ in range(61):
+                time.sleep(1)
+                assert app.poll() is None, f"early exit in {mode}"
+                last = read_stats(app.pid)
+                peak = max(peak, last["rss"])
+                assert not last["pid_files"], f"unexpected PID cache in {mode}"
+            elapsed = time.monotonic() - start
+            assert expected_window(), f"window changed in {mode}"
+            percent = cpu_percent(first, last, elapsed)
+            prefix = "::notice title=PulsePad resident::" if os.environ.get("GITHUB_ACTIONS") else ""
+            print(f"{prefix}{mode} elapsed={elapsed:.1f}s cpu_percent={percent:.3f} "
+                  f"rss_start={first['rss']} rss_end={last['rss']} peak_rss={peak} "
+                  f"rss_delta={last['rss']-first['rss']:+d} peak_hwm={last['peak']} "
+                  f"threads={last['threads']} fds={last['fds']}", flush=True)
+            assert elapsed >= 61 and max(peak, last["peak"]) < 50_000_000 and percent < 3.0, mode
 
 
 def verify(binary, temp):
@@ -431,6 +486,8 @@ def verify(binary, temp):
         setting("alerts_enabled", "false")
         click(274, 251)
         setting("alerts_enabled", "true")
+        toggle_option(337, "pressure_alerts", True)
+        setting("alerts_enabled", "true")
         group(0)
         group(3)
         def mini_options():
@@ -656,6 +713,22 @@ def verify(binary, temp):
                 click(233 if grouped else 278, center + 40)
                 setting("group_processes_by_app", str(grouped).lower())
                 measure(f"{drawer} grouped={grouped}")
+                # Select by label well away from the terminate action. Re-open
+                # the pinned item after the ranking has had a chance to change.
+                if drawer == "Memory" and grouped:
+                    click(48, 219)
+                    height(504)
+                    click(260, 182)
+                    wait_for(lambda: "watched_apps" in settings.read_text(), "app pin was not saved")
+                    click(44, 182)
+                    height(591)
+                    observe(1.3)
+                    click(56, 429)
+                    height(504)
+                    click(260, 182)
+                    wait_for(lambda: "watched_apps" not in settings.read_text(), "app unpin failed")
+                    click(44, 182)
+                    height(548)
             click(145, center)
             height(310)
         key("ctrl+2")
@@ -931,7 +1004,33 @@ poll_interval_secs = 1
             height(516)
             click(184, 84)
             height(370)
+            # The small chart at this point has only a few rightmost samples.
+            # Hover well inside the unsampled area. The cursor and "no sample"
+            # caption must both be drawn, and then disappear on leaving.
+            click(132, 85)
+            height(516)
+            click(96, 114)
+            click(278, 114)
+            output("xdotool", "mousemove", "--window", win, 138, 154)
+
+            def resource_cursor():
+                pixel = capture(win)
+                return any(sum((pixel(x, y) & 255) > 145 for y in range(136, 170)) > 28
+                           for x in range(136, 141))
+
+            wait_for(resource_cursor, "no resource chart cursor")
+            assert contrast(capture(win), (24, 195, 110, 17)) >= 4.5
+            output("xdotool", "mousemove", "--window", win, 202, 229)
+            wait_for(lambda: not resource_cursor(), "stuck resource chart cursor")
+            click(146, 228)
+            height(516)
+            wait_for(lambda: contrast(capture(win), (40, 107, 125, 19)) >= 4.5,
+                     "diagnosis title missing or overlapping description")
+            click(46, 228)
+            height(516)
             # Details share one expansion slot so the window stays compact.
+            click(244, 56)
+            height(370)
             click(244, 56)
             height(516)
             click(150, 344)
@@ -1228,6 +1327,11 @@ def verify_retina(binary, temp):
 
 
 if __name__ == "__main__":
+    # Xvfb isolates the display but inherits the real session bus, including
+    # the host's GNOME lock signal. Never pause this fixture, register a tray
+    # item or deliver notifications on the developer's desktop. Portal and
+    # lock integration run separately against a private bus in check_portal.
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "disabled:"
     binary = Path(sys.argv[1] if len(sys.argv) > 1 else "target/release/pulse_pad").resolve()
     with tempfile.TemporaryDirectory(prefix="pulse_pad_check_") as directory:
         temp = Path(directory)
@@ -1247,6 +1351,7 @@ if __name__ == "__main__":
                 verify_compact_host_menu(binary, temp)
                 verify_retina(binary, temp)
                 verify(binary, temp)
+                verify_resident(binary, temp)
                 # Tk can keep its X11 selection owner alive after destroy().
                 # Keep that client out of the compositor's resource measurements.
                 verify_desktop_events(binary, temp)

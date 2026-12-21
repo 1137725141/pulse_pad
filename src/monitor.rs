@@ -65,6 +65,9 @@ pub struct Monitor {
     pub memory_line: String,
     pub latest: Summary,
     history: [History; 2],
+    // Unix time from the actual sample (also for remote hosts). The plots
+    // use the monotonic clock even when the system clock is adjusted.
+    stamps: std::collections::VecDeque<(Instant, u64, Option<u64>)>,
     plots: [Plot; 3],
     interfaces: InterfaceTraces,
     drawn_gauge: Option<(u8, Color, Color, usize)>,
@@ -208,6 +211,7 @@ impl Monitor {
             charts: Default::default(),
             memory_line: Default::default(),
             history: Default::default(),
+            stamps: Default::default(),
             plots: Default::default(),
             last: None,
             interfaces: Default::default(),
@@ -245,6 +249,19 @@ impl Monitor {
             self.pause();
         }
         self.last = Some(now);
+        while self.stamps.len() >= 122
+            || self
+                .stamps
+                .front()
+                .is_some_and(|s| now.saturating_duration_since(s.0) > Duration::from_secs(60))
+        {
+            self.stamps.pop_front();
+        }
+        if self.stamps.back().is_some_and(|s| s.0 == now) {
+            self.stamps.pop_back();
+        }
+        self.stamps
+            .push_back((now, summary.sampled_at, summary.memory.map(|m| m.used)));
         let values = [summary.cpu, summary.memory.map(|m| m.percent())];
         for (history, value) in self.history.iter_mut().zip(values) {
             if let Some(value) = value {
@@ -262,6 +279,49 @@ impl Monitor {
         if let Some(t) = self.last {
             self.interfaces.select(&self.latest.network, cfg, t);
         }
+    }
+
+    pub(crate) fn cursor(&self, index: i32, x: f32) -> Option<crate::CurveReading> {
+        let now = self.last?;
+        let rates = self
+            .interfaces
+            .active
+            .as_ref()
+            .and_then(|name| self.interfaces.history.get(name));
+        let selected = match index {
+            0 | 1 => &self.history[index as usize],
+            3 => &rates?[0],
+            _ => return None,
+        };
+        let at = selected.nearest(now, x)?;
+        let (_, unix, used) = self.stamps.iter().rev().find(|v| v.0 == at)?;
+        let clock = crate::memo::local_date(unix.saturating_mul(1000))?;
+        let stamp = format!(
+            "{:02}:{:02}:{:02}",
+            clock.tm_hour, clock.tm_min, clock.tm_sec
+        );
+        let mut read = crate::CurveReading {
+            stamp: stamp.into(),
+            cpu_x: -1.,
+            memory_x: -1.,
+            network_x: -1.,
+            ..Default::default()
+        };
+        if let Some((px, value)) = self.history[0].read(now, at) {
+            read.cpu_x = px;
+            read.cpu = format!("{value:.1}%").into();
+        }
+        if let (Some((px, value)), Some(used)) = (self.history[1].read(now, at), used) {
+            read.memory_x = px;
+            read.memory = format!("{:.2} GiB   {value:.1}%", *used as f64 / GIB).into();
+        }
+        if let Some(((px, up), (_, down))) =
+            rates.and_then(|h| h[0].read(now, at).zip(h[1].read(now, at)))
+        {
+            read.network_x = px;
+            read.network = format!("↑ {}   ↓ {}", network::speed(up), network::speed(down)).into();
+        }
+        Some(read)
     }
 
     pub fn peak(&self, memory: bool) -> String {

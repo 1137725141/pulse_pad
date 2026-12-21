@@ -71,20 +71,62 @@ impl History {
         })
     }
 
-    // Fixed subpixel coordinates keep timer jitter below a visible pixel from
-    // invalidating a flat trace. Collinear horizontal runs need two endpoints.
-    fn trace(&self, now: Instant, ceiling: f64, color: Color) -> Trace {
-        let mut points = Vec::with_capacity(self.samples.len());
-        // Use the history already available during warm-up; timestamps retain
-        // their relative spacing and the full window never exceeds 60 seconds.
-        let span = self
-            .visible()
+    fn span(&self, now: Instant) -> f32 {
+        self.visible()
             .next()
-            .map_or(WINDOW, |v| now.duration_since(v.0))
+            .map_or(WINDOW, |v| now.saturating_duration_since(v.0))
             .min(WINDOW)
             .as_secs_f32()
-            .max(1.);
-        let mut breaks = Vec::new();
+            .max(1.)
+    }
+
+    // The hover cursor and rasterizer share the same warm-up span. Never
+    // interpolate invented samples, particularly across sleep or an outage.
+    pub fn nearest(&self, now: Instant, x: f32) -> Option<Instant> {
+        let span = self.span(now);
+        let x = x.clamp(LEFT, RIGHT);
+        let mut previous = None;
+        let mut best = None;
+        let mut distance = f32::MAX;
+        for &(t, _, gap) in self.visible() {
+            let px = RIGHT - now.saturating_duration_since(t).as_secs_f32() / span * (RIGHT - LEFT);
+            if previous.is_none() && x < px - 1.5 {
+                return None;
+            }
+            if gap && previous.is_some_and(|last| x > last + 1.5) && x < px - 1.5 {
+                return None;
+            }
+            let d = (px - x).abs();
+            if d <= distance {
+                best = Some(t);
+                distance = d;
+            }
+            previous = Some(px);
+        }
+        if previous.is_some_and(|last| x > last + 1.5) {
+            return None;
+        }
+        best
+    }
+
+    pub fn read(&self, now: Instant, at: Instant) -> Option<(f32, f64)> {
+        let value = self.visible().find(|v| v.0 == at)?.1;
+        let x = RIGHT
+            - now.saturating_duration_since(at).as_secs_f32() / self.span(now) * (RIGHT - LEFT);
+        Some((x, value))
+    }
+
+    // Fixed subpixel coordinates keep timer jitter below a visible pixel from
+    // invalidating a flat trace. Collinear horizontal runs need two endpoints.
+    fn write_trace(&self, now: Instant, ceiling: f64, color: Color, out: &mut Trace) {
+        out.color = color;
+        let points = &mut out.points;
+        let breaks = &mut out.breaks;
+        points.clear();
+        breaks.clear();
+        // Use the history already available during warm-up; timestamps retain
+        // their relative spacing and the full window never exceeds 60 seconds.
+        let span = self.span(now);
         for &(t, sample, gap) in self.visible() {
             if gap && !points.is_empty() {
                 breaks.push(points.len());
@@ -98,15 +140,17 @@ impl History {
                 _ => points.push(point),
             }
         }
-        Trace {
-            points,
-            breaks,
-            color,
-        }
+    }
+
+    #[cfg(test)]
+    fn trace(&self, now: Instant, ceiling: f64, color: Color) -> Trace {
+        let mut trace = Trace::default();
+        self.write_trace(now, ceiling, color, &mut trace);
+        trace
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Default, PartialEq)]
 struct Trace {
     points: Vec<(i16, i16)>,
     breaks: Vec<usize>,
@@ -214,18 +258,33 @@ impl Trace {
 #[derive(Default)]
 pub struct Plot {
     last: Vec<Trace>,
+    // Alternate two small sets of coordinates. On unchanged samples, keep
+    // both the bitmap and the scratch allocations for the next tick.
+    next: Vec<Trace>,
     coverage: Vec<u8>,
 }
 
 impl Plot {
-    fn publish(&mut self, image: &mut Image, traces: Vec<Trace>, scale: usize) {
+    fn publish<const N: usize>(
+        &mut self,
+        image: &mut Image,
+        inputs: [(&History, Color); N],
+        now: Instant,
+        ceiling: f64,
+        scale: usize,
+    ) {
+        self.next.resize_with(N, Trace::default);
+        for ((history, color), trace) in inputs.into_iter().zip(&mut self.next) {
+            history.write_trace(now, ceiling, color, trace);
+        }
         let width = (WIDTH * scale) as u32;
-        if image.size().width == width && traces == self.last {
+        if image.size().width == width && self.next == self.last {
             return;
         }
         // Omit fully transparent scanlines from the Slint item bounds. This
         // also avoids repainting the glass behind empty parts of an idle graph.
-        let min_y = traces
+        let min_y = self
+            .next
             .iter()
             .flat_map(|t| t.points.iter().map(|&(_, y)| y))
             .min()
@@ -233,10 +292,10 @@ impl Plot {
         let top = ((min_y / 8 - 3).max(0) as usize / 4) * 4;
         let mut buffer = SharedPixelBuffer::new(width, ((HEIGHT - top) * scale) as u32);
         self.coverage.resize(buffer.as_slice().len(), 0);
-        for trace in &traces {
+        for trace in &self.next {
             trace.draw(buffer.make_mut_slice(), top, scale, &mut self.coverage);
         }
-        self.last = traces;
+        std::mem::swap(&mut self.next, &mut self.last);
         if !image
             .to_rgba8_premultiplied()
             .is_some_and(|old| old.width() == width && old.as_bytes() == buffer.as_bytes())
@@ -253,7 +312,19 @@ impl Plot {
         color: Color,
         scale: usize,
     ) {
-        self.publish(image, vec![series.trace(now, 100., color)], scale);
+        self.publish(image, [(series, color)], now, 100., scale);
+    }
+
+    pub fn relative(
+        &mut self,
+        series: &History,
+        image: &mut Image,
+        now: Instant,
+        color: Color,
+        scale: usize,
+    ) {
+        let ceiling = series.peak().unwrap_or_default().max(1.) * 1.08;
+        self.publish(image, [(series, color)], now, ceiling, scale);
     }
 
     pub fn network(
@@ -272,18 +343,148 @@ impl Plot {
             * 1.1;
         self.publish(
             image,
-            vec![
-                series[0].trace(now, ceiling, upload),
-                series[1].trace(now, ceiling, download),
-            ],
+            [(&series[0], upload), (&series[1], download)],
+            now,
+            ceiling,
             scale,
         );
     }
 }
 
+// A single on-demand wide plot. X and Y are normalized; breaks, failures and
+// path changes are discrete events, never interpolated across an outage.
+pub struct LinkPoint {
+    pub x: f32,
+    pub y: Option<f32>,
+    pub gap: bool,
+    pub switch: bool,
+}
+
+pub fn link_image(
+    points: impl Iterator<Item = LinkPoint>,
+    scale: usize,
+    color: Color,
+    amber: Color,
+    red: Color,
+) -> Image {
+    const W: usize = 238;
+    const H: usize = 48;
+    let width = W * scale;
+    let mut buffer = SharedPixelBuffer::new(width as u32, (H * scale) as u32);
+    let pixels = buffer.make_mut_slice();
+    let mut mask = vec![0; pixels.len()];
+    let mut segment = Trace {
+        points: Vec::new(),
+        breaks: Vec::new(),
+        color,
+    };
+    let mut marks = Vec::new();
+    let mut interrupted = false;
+    for p in points {
+        let x = 3. + (W as f32 - 6.) * p.x.clamp(0., 1.);
+        interrupted |= p.gap || p.switch || p.y.is_none();
+        if p.switch || p.y.is_none() {
+            marks.push((x, p.switch));
+        }
+        if let Some(y) = p.y {
+            if interrupted && !segment.points.is_empty() {
+                segment.breaks.push(segment.points.len());
+            }
+            interrupted = false;
+            let y = 45. - 42. * y.clamp(0., 1.);
+            segment
+                .points
+                .push(((x * 8.).round() as i16, (y * 8.).round() as i16));
+        }
+    }
+    // Rasterize once even for a day of intermittent samples. Keep the dot
+    // at the end of each run, including runs consisting of a single sample.
+    segment.draw_in(pixels, 0, scale, &mut mask, W, 45.);
+    for &i in &segment.breaks {
+        let (x, y) = segment.points[i - 1];
+        let k = scale as f32 / 8.;
+        segment.tip(pixels, scale, (x as f32 * k, y as f32 * k), width);
+    }
+    for (x, switch) in marks {
+        let left = (x * scale as f32).round() as usize;
+        for row in 0..H * scale {
+            if switch && row / scale % 5 < 3 || !switch && row >= 42 * scale {
+                for px in &mut pixels[row * width + left..row * width + left + scale] {
+                    over(px, if switch { amber } else { red }, 0.85);
+                }
+            }
+        }
+    }
+    Image::from_rgba8_premultiplied(buffer)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_series_keep_their_scratch_space_and_isolated_runs_keep_their_dots() {
+        let color = Color::from_rgb_u8(70, 160, 255);
+        let mut series = History::default();
+        let mut plot = Plot::default();
+        let mut image = Image::default();
+        let now = Instant::now();
+        for i in 0..=60 {
+            series.push(now + Duration::from_secs(i), (i % 10) as f64);
+        }
+        for _ in 0..2 {
+            plot.percent(&series, &mut image, now + WINDOW, color, 2);
+        }
+        let scratch = plot.next[0].points.as_ptr();
+        let first = image.clone();
+        plot.percent(&series, &mut image, now + WINDOW, color, 2);
+        assert_eq!(scratch, plot.next[0].points.as_ptr());
+        assert_eq!(first, image);
+        for scale in [1, 2] {
+            let plot = link_image(
+                [0., 0.5, 1.].into_iter().map(|x| LinkPoint {
+                    x,
+                    y: Some(0.5),
+                    gap: true,
+                    switch: false,
+                }),
+                scale,
+                color,
+                color,
+                color,
+            );
+            let buffer = plot.to_rgba8_premultiplied().unwrap();
+            let column = |x: usize| {
+                buffer
+                    .as_slice()
+                    .chunks_exact(238 * scale)
+                    .any(|row| row[x * scale].a > 0)
+            };
+            assert!(column(3) && column(119) && column(235));
+            assert!(!column(55) && !column(172));
+        }
+    }
+
+    #[test]
+    fn cursor_snaps_to_real_samples_and_never_bridges_a_gap() {
+        let mut h = History::default();
+        let t = Instant::now();
+        let time = |n| t + Duration::from_secs(n);
+        h.push(t, 10.);
+        assert_eq!(h.nearest(t, 10.), None);
+        h.push(time(2), 12.);
+        h.interrupt();
+        h.push(time(9), 45.);
+        h.push(time(10), 60.);
+        let now = time(10);
+        assert_eq!(h.nearest(now, LEFT), Some(t));
+        assert_eq!(h.nearest(now, 40.), None);
+        assert_eq!(h.nearest(now, RIGHT), Some(now));
+        let (x, value) = h.read(now, time(2)).unwrap();
+        assert_eq!(value, 12.);
+        assert_eq!(h.nearest(now, x), Some(time(2)));
+        assert!(h.read(now, time(5)).is_none());
+    }
 
     #[test]
     fn gaps_break_flat_lines_and_shading_at_both_scales() {
@@ -488,62 +689,4 @@ mod tests {
         assert_eq!(column(41).a, 0);
         assert_eq!(pixels[0].a, 0);
     }
-}
-
-// A single on-demand wide plot. X and Y are normalized; breaks, failures and
-// path changes are discrete events, never interpolated across an outage.
-pub struct LinkPoint {
-    pub x: f32,
-    pub y: Option<f32>,
-    pub gap: bool,
-    pub switch: bool,
-}
-
-pub fn link_image(
-    points: impl Iterator<Item = LinkPoint>,
-    scale: usize,
-    color: Color,
-    amber: Color,
-    red: Color,
-) -> Image {
-    const W: usize = 238;
-    const H: usize = 48;
-    let width = W * scale;
-    let mut buffer = SharedPixelBuffer::new(width as u32, (H * scale) as u32);
-    let pixels = buffer.make_mut_slice();
-    let mut mask = vec![0; pixels.len()];
-    let mut segment = Trace {
-        points: Vec::new(),
-        breaks: Vec::new(),
-        color,
-    };
-    let mut marks = Vec::new();
-    for p in points {
-        let x = 3. + (W as f32 - 6.) * p.x.clamp(0., 1.);
-        if p.gap || p.switch || p.y.is_none() {
-            segment.draw_in(pixels, 0, scale, &mut mask, W, 45.);
-            segment.points.clear();
-        }
-        if p.switch || p.y.is_none() {
-            marks.push((x, p.switch));
-        }
-        if let Some(y) = p.y {
-            let y = 45. - 42. * y.clamp(0., 1.);
-            segment
-                .points
-                .push(((x * 8.).round() as i16, (y * 8.).round() as i16));
-        }
-    }
-    segment.draw_in(pixels, 0, scale, &mut mask, W, 45.);
-    for (x, switch) in marks {
-        let left = (x * scale as f32).round() as usize;
-        for row in 0..H * scale {
-            if switch && row / scale % 5 < 3 || !switch && row >= 42 * scale {
-                for px in &mut pixels[row * width + left..row * width + left + scale] {
-                    over(px, if switch { amber } else { red }, 0.85);
-                }
-            }
-        }
-    }
-    Image::from_rgba8_premultiplied(buffer)
 }

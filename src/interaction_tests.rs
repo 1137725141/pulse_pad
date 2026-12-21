@@ -1105,15 +1105,15 @@ fn display_presets_scale_the_shared_layout_once_and_persist() {
 #[test]
 fn storage_refresh_discards_cache_and_collapse_cancels_work() {
     let d = Desktop::new();
-    d.session.disk_cache.replace(Some(vec![DetailRow {
+    d.session.browser.borrow_mut().current.rows = Some(vec![DetailRow {
         label: "/cached".into(),
         value: "1 GiB".into(),
-    }]));
+    }]);
     d.ui.invoke_activate("storage".into());
     assert_eq!(d.ui.get_detail_labels().row_data(0).unwrap(), "/cached");
     d.advance(200);
     d.click(275., 246.);
-    assert!(d.session.disk_cache.borrow().is_none());
+    assert!(d.session.browser.borrow().current.rows.is_none());
     assert!(d.ui.get_loading());
     let generation = d.session.workers.current();
     d.ui.invoke_activate("storage".into());
@@ -2273,8 +2273,7 @@ fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
     assert_eq!(d.ui.get_frame_height(), 570.);
     d.click(114., 312.);
     assert_eq!(d.ui.get_frame_height(), base);
-    d.session.monitor.borrow_mut().latest.addresses.lan_ip =
-        Some(std::net::Ipv4Addr::LOCALHOST.into());
+    d.session.monitor.borrow_mut().latest.addresses.lan_ip = Some(std::net::Ipv4Addr::LOCALHOST);
     d.session.render_cards(&d.ui);
     assert_eq!(d.ui.get_detail_values().row_data(0).unwrap(), "127.0.0.1");
     d.ui.invoke_toggle_mask();
@@ -2800,4 +2799,313 @@ fn task_drag_and_snooze_survive_restart_without_moving_another_row() {
     assert!(tasks[0].deadline().is_none());
     d.ui.invoke_task_action(2, "done".into());
     assert!(d.session.memo.borrow().tasks[2].deadline().is_none());
+}
+
+#[test]
+fn cursor_tracks_the_same_real_sample_on_all_curves_without_resampling() {
+    use collectors::{
+        memory::{Memory, Pressure},
+        network::Rate,
+        summary::Summary,
+    };
+    let d = Desktop::new();
+    d.session.clock.stop();
+    let start = Instant::now();
+    let mut m = Monitor::new(&d.ui);
+    for s in 0..=5 {
+        m.record(
+            &Config::default().network,
+            start + Duration::from_secs(s),
+            Summary {
+                sampled_at: 1200 + s,
+                cpu: Some(10. + s as f64),
+                memory: Some(Memory {
+                    used: 3 << 30,
+                    total: 8 << 30,
+                    psi: None,
+                    pressure: Pressure::Normal,
+                    swap_used: 0,
+                    swap_total: None,
+                }),
+                network: vec![Rate {
+                    name: "en0".into(),
+                    up: 1000.,
+                    down: 2500.,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            1,
+        );
+    }
+    m.render(&d.ui, &Config::default());
+    d.session.monitor.replace(m);
+    d.session.render_cards(&d.ui);
+    d.draw();
+    let fly = |x, y| {
+        d.ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
+        d.advance(10);
+        d.ui.global::<Inspection>().get_reading()
+    };
+    let read = fly(50., 70.);
+    assert_eq!(read.cpu, "12.0%");
+    assert!(read.memory.contains("3.00 GiB") && read.memory.contains("37.5%"));
+    assert!(read.network.contains("1.0 KB/s") && read.network.contains("2.5 KB/s"));
+    assert_eq!(read.cpu_x, read.network_x);
+    assert_eq!(fly(50., 139.).stamp, read.stamp);
+    assert_eq!(fly(50., 271.).stamp, read.stamp);
+    assert_eq!(fly(155., 271.).stamp, "");
+    assert_eq!(d.session.monitor.borrow().latest.sampled_at, 1205);
+    d.click(46., 72.);
+    assert_eq!(d.ui.get_drawer_key(), "cpu");
+}
+
+#[test]
+fn software_renderer_keeps_the_cursor_and_process_numerals_visible_at_every_scale() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_animate_drawer(false);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    let view = d.ui.global::<Inspection>();
+    d.ui.set_drawer_key("memory".into());
+    let series = [("0.0%", "5 MiB"), ("100.0%", "8.00 GiB")];
+    for (cpu, memory) in series {
+        view.set_reading(CurveReading {
+            stamp: "12:23:54".into(),
+            cpu: cpu.into(),
+            memory: memory.into(),
+            ..Default::default()
+        });
+        view.set_process(ProcessPanel {
+            label: "Editor".into(),
+            cpu: cpu.into(),
+            memory: memory.into(),
+            ..Default::default()
+        });
+        for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+            let (frame, w) = d.glass_frame(scale, percent);
+            // An eliding Text can drop its entire line if the font metrics exceed
+            // the available height. Check only the value, not its surrounding title.
+            assert_daylight_text(
+                &frame,
+                w,
+                scale,
+                &[
+                    ("CPU cursor", 105., 176., 81.),
+                    ("Memory cursor", 105., 176., 147.),
+                    ("process CPU", 31., 119., 252.),
+                    ("process memory", 173., 272., 252.),
+                ],
+            );
+        }
+    }
+}
+
+#[test]
+fn opacity_presets_are_independent_and_fallback_keeps_the_saved_value() {
+    let d = Desktop::new();
+    d.ui.set_supports_alpha(true);
+    d.ui.invoke_open_settings();
+    d.click(120., 95.);
+    let theme = d.ui.global::<Theme>();
+    d.click(134., 194.);
+    assert_eq!(theme.get_panel_opacity(), 0.62);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    d.advance(200);
+    d.click(175., 194.);
+    assert_eq!(theme.get_panel_opacity(), 0.86);
+    d.ui.set_supports_alpha(false);
+    d.draw();
+    d.click(216., 194.);
+    assert_eq!(theme.get_panel_opacity(), 0.96);
+    assert_eq!(d.config().light_window_opacity, 0.96);
+    assert_eq!(d.config().window_opacity, 0.62);
+}
+
+#[test]
+fn watched_rows_follow_the_clicked_identity_hide_sensitive_fields_and_limit_to_three() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_animate_drawer(false);
+    d.ui.set_drawer_key("memory".into());
+    let names: Vec<_> = ["Editor (2)", "Server", "Another", "Fourth"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    d.session.follows.borrow_mut().groups = names.clone();
+    d.session.update_rows(
+        names
+            .iter()
+            .map(|n| DetailRow {
+                label: n.as_str().into(),
+                value: "4 MiB".into(),
+            })
+            .collect(),
+    );
+    d.ui.set_detail_status("".into());
+    let view = d.ui.global::<Inspection>();
+    d.draw();
+    d.click(53., 219.);
+    d.session.follows.borrow_mut().groups.swap(0, 1);
+    d.advance(200);
+    assert_eq!(view.get_process().label, "Editor (2)");
+    d.draw();
+    assert_eq!(d.ui.get_frame_height(), 504.);
+    d.click(260., 182.);
+    assert!(view.get_process().pinned);
+    d.key(platform::Key::Escape);
+    assert!(view.get_process().label.is_empty());
+    d.session.follows.borrow_mut().groups = names.clone();
+    for row in 1..4 {
+        view.invoke_pick(row, false, false);
+        d.advance(350);
+        view.invoke_watch("pin".into(), -1);
+        assert_eq!(view.get_process().pinned, row != 3);
+        view.invoke_watch("back".into(), -1);
+    }
+    assert_eq!(d.config().watched_apps, names[..3]);
+    assert_eq!(view.get_pins().row_count(), 3);
+    view.invoke_watch("select".into(), 1);
+    assert_eq!(view.get_process().label, "Server");
+    d.ui.invoke_toggle_mask();
+    assert_eq!(view.get_pins().row_count(), 0);
+    assert_eq!(view.get_process().label, "");
+    assert!(d.session.watch_targets(&d.ui).is_empty());
+    view.invoke_pick(0, false, false);
+    d.advance(450);
+    assert_eq!(view.get_process().label, "");
+    d.ui.invoke_toggle_mask();
+    d.ui.invoke_activate("memory".into());
+    assert!(d.session.watch_targets(&d.ui).is_empty());
+    assert_eq!(view.get_pins().row_count(), 0);
+}
+
+#[test]
+fn storage_navigates_cached_entries_and_stop_does_not_write_nested_history() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    let history = d.dir.join("disk-history.json");
+    let before = std::fs::read(&history).ok();
+    let folder = PathBuf::from("/sample folder");
+    let label = DetailRow {
+        label: "/sample folder   +2 MiB".into(),
+        value: "1.5 GiB".into(),
+    };
+    d.session.browser.borrow_mut().current.rows = Some(vec![label.clone()]);
+    d.session.browser.borrow_mut().current.entries = vec![folder];
+    d.ui.invoke_activate("storage".into());
+    d.draw();
+    let inspect = d.ui.global::<Inspection>();
+    d.click(81., 286.);
+    d.advance(200);
+    assert_eq!(inspect.get_directory(), "/sample folder");
+    assert!(d.ui.get_loading());
+    d.click(275., 246.);
+    assert!(!d.ui.get_loading());
+    d.session.pause_view(&d.ui);
+    d.session.refresh(&d.ui, Refresh::View);
+    assert!(!d.ui.get_loading(), "resume must respect a manual stop");
+    assert!(d.ui.get_detail_status().contains("已停止"));
+    d.key(platform::Key::Escape);
+    assert!(inspect.get_directory().is_empty());
+    assert_eq!(d.ui.get_detail_labels().row_data(0), Some(label.label));
+    assert_eq!(std::fs::read(&history).ok(), before);
+    inspect.invoke_pick(0, false, false);
+    d.ui.invoke_toggle_mask();
+    d.advance(350);
+    assert!(inspect.get_directory().is_empty());
+}
+
+#[test]
+fn remote_review_modes_are_read_only_mutually_exclusive_and_keep_drawer_generation() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    let key = format!("fixture-{}", std::process::id());
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "Example".into(),
+            "127.0.0.1:1".into(),
+            true,
+            key.into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    d.ui.invoke_select_host(1);
+    d.advance(200);
+    let review = d.ui.global::<HostReview>();
+    let generation = d.session.workers.current();
+    d.click(132., 85.);
+    assert_eq!(review.get_mode(), ReviewMode::Resources);
+    assert_eq!(d.ui.get_frame_height(), 516.);
+    d.draw();
+    d.click(95., 113.);
+    assert_eq!(review.get_metric(), 1);
+    d.click(263., 113.);
+    assert_eq!(review.get_span(), 2);
+    d.click(148., 228.);
+    assert_eq!(review.get_mode(), ReviewMode::Diagnosis);
+    assert!(!review.get_diagnosis().title.is_empty());
+    assert_eq!(d.session.workers.current(), generation);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+        let (frame, w) = d.glass_frame(scale, percent);
+        assert_daylight_text(
+            &frame,
+            w,
+            scale,
+            &[
+                ("diagnosis title", 41., 180., 115.),
+                ("diagnosis reason", 24., 226., 147.),
+                ("diagnosis action", 32., 242., 190.),
+            ],
+        );
+    }
+    d.ui.invoke_activate("memory".into());
+    assert_eq!(d.ui.get_trend_host(), 0);
+    assert!(d.session.watch_targets(&d.ui).is_empty());
+    d.ui.global::<Inspection>().invoke_pick(0, false, false);
+    d.advance(350);
+    assert!(d.ui.global::<Inspection>().get_process().label.is_empty());
+    d.ui.invoke_host_action(1, "resources".into());
+    assert!(d.ui.get_drawer_key().is_empty());
+    d.ui.invoke_host_action(1, "events".into());
+    assert_eq!(d.ui.get_event_host(), 1);
+    assert_eq!(d.ui.get_trend_host(), 0);
+}
+
+#[test]
+fn failed_restart_rolls_back_outside_the_gui_loop_and_unblocks_input() {
+    let d = Desktop::new();
+    d.ui.invoke_open_settings();
+    let exe = d.dir.join("dummy");
+    std::fs::write(&exe, "old").unwrap();
+    let file = tempfile::NamedTempFile::new_in(&d.dir).unwrap();
+    d.session
+        .update_tx
+        .send((
+            d.ui.get_github_repo().to_string(),
+            Ok(UpdateReply::Downloaded(
+                update::Staged::Binary(file),
+                exe.clone(),
+            )),
+        ))
+        .unwrap();
+    d.ui.invoke_update_ready();
+    assert!(d.ui.get_installing() && d.ui.get_updating());
+    d.ui.invoke_repo_change("other/repository".into());
+    assert_eq!(d.ui.get_github_repo(), "1137725141/pulse_pad");
+    d.draw();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while d.ui.get_installing() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        d.ui.invoke_update_ready();
+    }
+    assert!(!d.ui.get_installing() && !d.ui.get_updating());
+    assert!(d.ui.get_update_status().contains("更换"));
+    assert_eq!(std::fs::read(&exe).unwrap(), b"old");
 }

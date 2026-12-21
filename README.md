@@ -6,7 +6,7 @@ A compact Ubuntu and Apple Silicon desktop monitor with a task list and pinnable
 
 ## 构建与运行 · Build and run
 
-使用官方 stable Rust，在 Ubuntu 桌面环境执行以下命令。
+在 Ubuntu 桌面上使用官方稳定版 Rust（最低 1.85）。以下命令从仓库根目录执行。
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0
@@ -67,6 +67,12 @@ The pad supports starred tasks, completion, cleanup and multiline notes. Local C
 
 macOS 通过 Mach 读取总 CPU 和单核峰值，缺少温度读数时隐藏温度徽章。内存使用内部页减去可清除页，再加 wired 页和压缩器页。Top 10 从 libproc 读取各进程的 CPU 和物理内存占用（physical footprint），按最外层 `.app` 分组后求和。网络读取 AF_LINK 接口计数，保留 `en*` 和 `utun*`，默认隐藏回环及系统辅助接口。根目录排名只计算根卷内可读的目录，跳过 `/System/Volumes`、外部卷以及位于其他设备的 Data 卷 firmlink。
 
+### 从读数到详情
+
+- **回看刚才的波动**　把鼠标移到 CPU、Memory 或 Network 曲线上。三张卡片一起显示同一个采样时刻的读数。缺少对应样本时显示横线，移出曲线恢复实时数据。
+- **固定关注**　点本机 CPU 或 Memory 排行里的名称，可同时看 CPU、内存、运行时长和最近 60 秒的峰值。点「+ 关注」将它留在榜单下方，退出前十也能查看，最多三项。点固定行再点「取消关注」可移除。按 Esc 返回排行。应用名保存在 `config.toml` 的 `watched_apps`，单进程按 PID 和启动标识区分，只在当前会话有效。打开这两个抽屉时才随排行采样，首个 CPU 差值要等下一次采样。
+- **查大目录**　展开本机 Storage 后，点一个目录名进入下一层，查看其中占用最大的五个子目录。可停止统计、刷新、返回上级（Esc）或根目录、复制当前路径，或在系统文件管理器中打开。只计算同一文件系统内可读的目录，跳过挂载点和符号链接。嵌套目录的排行不写入磁盘历史。远端只读，仍提供根目录 Top 5。
+
 ### 误删与本机副本
 
 点「设置 → 备忘与隐私」，按时间选择要恢复的副本，再次确认。恢复会替换全部待办和笔记，包含提醒、排序和每项累计专注分钟。请先停止关联专注。替换前自动保存当前内容，可再次恢复。剪贴板收藏和七日专注总计保持当前值。恢复后到期的提醒仍按原规则处理。
@@ -118,7 +124,7 @@ docker0 = false
 
 - **快速换色**　点图钉左边的太阳切到日间，点月亮回到深色。所有页面和 Mini 胶囊同步换色。原来的页面、已展开的详情、计时和编辑内容都保留。
 - **跟随系统**　在「设置 → 外观与窗口」中选择「跟随系统」。Ubuntu 监听桌面门户，macOS 监听原生窗口外观。Ubuntu 桌面报告“无偏好”时采用日间，未收到系统设置时沿用深色。手动点击顶栏按钮会退出跟随模式。配置项 `theme` 支持 `light`、`dark`（默认）和 `system`。
-- **分别记住透明度**　在「设置 → 外观与窗口」调低当前配色的不透明度，范围 50%–100%。深色沿用 `window_opacity`（默认 90%），日间使用 `light_window_opacity`（默认 96%）。带合成器的 32 位 X11 窗口调整玻璃背景，日间收起的监控卡片更通透，展开详情和编辑区保留较实的底色。macOS 调整整窗。无合成器的 X11 和当前 Wayland 软件缓冲使用对应主题的实色底板。设置 `frameless = false` 可启用系统标题栏。
+- **分别记住透明度**　在「设置 → 外观与窗口」调低当前配色的不透明度，范围 50%–100%。深色沿用 `window_opacity`（默认 90%），日间使用 `light_window_opacity`（默认 96%）。可点「通透」「均衡」「清晰」快速切换，或用滑块细调。macOS 与带合成器的 32 位 X11 窗口只调节玻璃和卡片底色。文字保持清晰，展开详情和编辑区保留较实的底色。无合成器的 X11 和当前 Wayland 软件缓冲使用对应主题的实色底板。设置 `frameless = false` 可启用系统标题栏。
 - **强调色和增强对比度**　`accent` 可选海洋蓝 `blue`、薰衣草 `violet`、松石绿 `teal`、琥珀橙 `orange`。点「自选」输入六位 RGB 色值，例如 `#CC4884`，按 Enter 应用、Esc 取消。选择自选色时 `accent = "custom"`，原始色值保存在 `custom_accent`，日夜切换和增强对比度只调整显示亮度。交互控件跟随强调色，资源读数和告警保留各自配色。开启 `high_contrast` 可加深文字与背景的明暗差异，强化边框和卡片底色。
 - **鼠标离开自动淡化**　`auto_fade` 默认关闭。开启后，鼠标离开监控、Mini 或 VPS 面板半秒，临时降低 15 个百分点，增强对比度下仅降低 7 个百分点，最低 50%。鼠标移入立即还原。设置、备忘、主机编辑和告警提示期间保持清晰，临时淡化不会写入偏好。
 
@@ -128,7 +134,7 @@ Network filters accept exact names and trailing-star prefix patterns. Per-interf
 
 展开设置中的「版本与更新」可查看当前版本，更新仓库默认预填 `1137725141/pulse_pad`，可自行覆盖。启动检查和手动检查都在后台运行，支持 `HTTPS_PROXY`、`https_proxy`、`ALL_PROXY`、`all_proxy` 和 `NO_PROXY`。
 
-齿轮上的小圆点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载或校验出错时保留原程序。重启前会单独验证新版本的原生窗口初始化，再交接单例锁；安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
+齿轮上的小圆点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载时能看到进度和已收大小，服务器未提供总大小时只显示已收大小。下载或校验出错时保留原程序。窗口预检和替换在后台进行，交接期间暂时锁定操作。重启前会单独验证新版本的原生窗口初始化，再交接单例锁；安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
 
 Linux 优先取 `pulse_pad-linux-x86_64`，旧 Release 可回退到 `pulse_pad`。Mac 取 `pulse_pad-macos-arm64`。已安装的应用还会校验同版压缩包，核对二进制与签名资源，然后原子切换 `Contents`。更新需要当前用户对安装位置有写权限。
 
@@ -140,12 +146,15 @@ Ubuntu 开发后推送到 `main` 或提交 PR，会触发 Ubuntu 和 Apple Silic
 cargo fetch --locked
 cargo test --locked --offline -j 2 -- --test-threads=1
 cargo build --release --locked --offline -j 2
-sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk jwm xcompmgr
+sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi dbus-daemon jwm xcompmgr
 xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1
+xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py
 xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py
 ```
 
-单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查单例唤起时间、贴边隐藏与恢复、窗口穿透自救、连续复制和隐私暂停、真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU / Memory Top 10 的应用、进程四种视图以及 Network 的应用流量双榜、实时应用网速榜下以 1 秒刷新各测量 60 秒。验收上限为单核 CPU 3%、VmRSS 和 VmHWM 各 50,000,000 字节。
+安装了 Clippy 时，可另跑 `cargo clippy --locked --offline -j 2 --all-targets -- -D warnings`。桌面测试隔离会话总线。主题跟随、锁屏与解锁、文件管理器交互在专用测试总线上验证。
+
+单元测试使用无显示器的软件窗口，对实际 Slint 控件注入指针事件，并验证设置同步、抽屉、排序、400ms 防抖和关闭时的原子保存。X11 桌面回归在独立配置目录内运行 JWM 与合成器，检查单例唤起时间、贴边隐藏与恢复、窗口穿透自救、连续复制和隐私暂停、真实拖动、窗口管理器的置顶状态、滑块拖动后的窗口 Alpha、四个抽屉、备忘编辑和重启恢复。回归会把实际窗口像素合成到白底，检查小字对比度，并在 CPU / Memory Top 10 的应用、进程四种视图以及 Network 的应用流量双榜、实时应用网速榜下以 1 秒刷新各测量 60 秒。深色监控、日间监控、Mini 和隐藏后台另用独立进程各预热 10 秒、测量至少 61 秒。各组单核 CPU 必须低于 3%，VmRSS 和 VmHWM 均须低于 50,000,000 字节。
 
 v1.0 单进程视图在 Ubuntu 22.04.5 的 QEMU/Xvfb 对照测试中，运行 JWM 与 xcompmgr，显示全部四张卡片并保持 233 个可见进程。相同条件下，优化前后 PulsePad 单核 CPU 从 20.98% 降至 2.73%，实测重绘从 19.13 降至 1.00 帧/秒。优化后展开态 VmRSS 为 15.21 MB。
 
@@ -155,7 +164,7 @@ macOS 保留同尺寸的软件画布，Slint 仅重画有变化的区域。尺�
 
 Linux 在 X11 上复用匿名共享画布，每次局部提交都确认服务器读完，避免长期保留帧序号。分段条、开关和抽屉动画每 16 毫秒最多更新一次，到位后停止刷新。独立 Xvfb 回归校验两档缩放的 1x / 2x 像素、连续 32,768 帧后的堆增长和画布释放。Wayland、X11 窗口校验和非共享内存回退沿用上游 softbuffer 0.4.6。首次构建需通过 `cargo fetch --locked` 缓存其固定 Git 提交。
 
-Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Three additional processes measure the default dashboard, Mini and background no-draw states separately with the same warm-up and sampling window. All processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
+Apple Silicon CI also packages the real Release app and checks its signature and update rollback. One Release-profile process checks opacity, both scale presets and opening the CPU drawer immediately after restoring standard scale. A fresh process runs the AppKit/Winit window and samples its own libproc physical footprint and resident size once per second. Each of the four Top 10 views and the two local Network ranking views warms up for 10 seconds, then reports start, end, peak and signed delta over at least 61 seconds. Four additional processes measure dark and light dashboards, Mini and background no-draw states separately with the same warm-up and sampling window. All processes also check the kernel lifetime footprint peak to catch allocations between samples. The footprint peak must stay below 50,000,000 bytes including warm-up, steady-state net growth must be at most 512 KiB, and single-core CPU must stay below 3%. The benchmark can be run locally with an isolated data directory:
 
 ```sh
 SLINT_SCALE_FACTOR=2 cargo bench --locked -j 2 --bench macos_resources -- --appearance
@@ -185,7 +194,7 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 
 macOS 用原生 NSPasteboard，在剪贴板页和复制后短时加快检查。X11 使用 XFixes 变更事件，Linux Wayland 依赖桌面的 XWayland 剪贴板桥接。无显示或剪贴板时安静降级。
 
-异常预警默认开启，设置中可关闭。温度持续超过 88°C、内存持续超过 90% 达 10 秒，或磁盘可用低于 10% 时触发。每类独立冷却 10 分钟，恢复阈值分别为 82°C、85% 与可用 15%。可见窗口短暂高亮边框，迷你模式或隐藏时通过原生通知提醒。macOS 没有温度读数时跳过温度预警。通知权限或 D-Bus 服务缺失时继续正常采样。
+异常预警默认开启，设置中可关闭。温度超过 88°C 持续 10 秒、系统内存压力连续紧绷 10 秒或磁盘可用空间低于 10% 时触发。温度低于 82°C、内存压力回到正常、磁盘可用空间高于 15% 时分别恢复，每类独立冷却 10 分钟。在「设置 → 网络与预警」关闭「内存预警优先看系统压力」（`pressure_alerts`），或系统缺少压力数据时，内存预警改用占用超过 90% 持续 10 秒、低于 85% 恢复。可见窗口短暂高亮边框，迷你模式或隐藏时通过原生通知提醒。macOS 没有温度读数时跳过温度预警。通知权限或 D-Bus 服务缺失时继续正常采样。
 
 ### 日常快捷操作
 
@@ -260,6 +269,12 @@ address = "<service_host>:443"
 点击卡片上的延迟数字，就地展开迷你折线。初次采样时横轴从 15 秒逐步扩展到 5 分钟，左下角标出实际跨度。公网和内网分别记录原始样本，切换线路不会额外发请求。均值取有效样本，波动取相邻有效读数差的绝对值均值，跳过断档和线路切换。红点标记测量失败，未采样区间留白。切换 TCP 与首字节计时后重建该线路的统计。仅保存在内存中。
 
 内网线路出现可确认的 Tailscale 直连或中继切换时，黄线和下方时间对应首次观测到新路径的样本。点切换记录可翻看其他事件。系统未提供可靠路径时不猜测。主机详情的线路趋势、事件、流量统计和排行榜一次只展开一项。
+
+### 连接诊断和资源趋势
+
+- **为什么连不上**　点主机「··· → 诊断」，也可在延迟曲线下方打开「诊断」。按已有结果区分本机离线、私网未连通、认证失败、服务响应超时、代理未收到首字节、采样过期和资源紧张，并显示下一步检查建议。只有近期有公网对照结果时才用于判断。无法确认时保留未知状态，不会发起新的网络请求。
+- **过去一天的资源使用**　进入资源主机，点「趋势」。可切换 CPU、内存、根分区和 1、6、24 小时窗口。曲线按分钟显示均值，纵轴固定为 0–100%。下方显示有样本的分钟数、峰值时间、有效样本均值、峰值及首尾相差的百分点。缺测分钟留白，不当作零。鼠标移到曲线上，可查当前一分钟或该列覆盖的几分钟内的实际采样数、均值和峰值。按 Esc 收起。首次使用从收到新摘要开始积累，关闭后台守护后离开 VPS 页会产生缺口。
+- 仅保存最近 24 小时内收到的有效汇总，复用本机私有的 `vps-history.json`。不保存连接详情、令牌或进程排行，也无需为这两项功能升级采集端。时间明显偏离的主机会提示检查时钟。
 
 ### 最近事件和流量额度
 
@@ -396,4 +411,6 @@ direction = "both" # both、upload 或 download
 
     xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 -B .github/check_stability.py
 
-追加 `--appearance` 可在每次打开完整面板时切换主题，并开启鼠标离开自动淡化。追加 `--seconds 120 --segment 3` 可快速验证流程。脚本使用临时配置与回环采集端，循环监控、Mini、隐藏、备忘、VPS、CPU 和内存抽屉。每段输出 JSON，记录距测试开始的时间、单核 CPU、VmRSS、匿名驻留内存 RssAnon、历史峰值、线程数和文件描述符数。单列进程缓存句柄数，展开榜单时最多 512 个，收起后必须归零。总句柄和扣除进程缓存后的句柄数都要检查。从第二轮开始比较同场景净增，超过 4 MiB、3 个线程或 6 个描述符时提示复查。短测仅验证流程，CPU 门禁只应用于至少 60 秒的完整观测。结果反映本次运行环境。
+追加 `--appearance` 可在每次打开完整面板时切换主题，并开启鼠标离开自动淡化。追加 `--inspect` 还会反复固定并取消关注本机应用，在回环主机查看 24 小时资源趋势与诊断。追加 `--seconds 120 --segment 3` 可快速验证流程。脚本使用临时配置与回环采集端，循环监控、Mini、隐藏、备忘、VPS、CPU 和内存抽屉。每段输出 JSON，记录距测试开始的时间、单核 CPU、VmRSS、匿名驻留内存 RssAnon、历史峰值、线程数和文件描述符数。单列进程缓存句柄数，展开榜单时最多 512 个，收起后必须归零。总句柄和扣除进程缓存后的句柄数都要检查。从第二轮开始比较同场景净增，超过 4 MiB、3 个线程或 6 个描述符时提示复查。短测仅验证流程，CPU 门禁只应用于至少 60 秒的完整观测。结果反映本次运行环境。
+
+用 `--report target/stability.json` 写入新的匿名报告。报告按场景列出 CPU 均值和最高分段值、内存峰值、净变化及前后四分之一观测的中位数差。下一轮在同一台机器上加 `--compare target/stability.json --report target/stability-next.json`，可直接对比两次运行。换色、详情选项和分段时长必须相同。对比时也应保持总时长和系统负载接近。此项为独立长测，日常 CI 和发版流程无需等待八小时。

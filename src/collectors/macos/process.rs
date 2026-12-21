@@ -1,6 +1,6 @@
 use super::super::{
     darwin::{app_name, process_name},
-    group_label, name_matches, rank,
+    name_matches, rank_group, watch,
 };
 use std::{
     collections::HashMap,
@@ -27,6 +27,8 @@ struct Sample {
 #[derive(Default)]
 pub struct Processes {
     pub(crate) query: String,
+    pub watch: watch::Watch,
+    pub group_names: Vec<String>,
     pids: Vec<i32>,
     previous: HashMap<i32, Sample>,
     sampled_at: Option<Instant>,
@@ -131,6 +133,16 @@ impl Processes {
         // Reuse the group table. Its keys share the cached process names so
         // each successful read can be ranked immediately.
         self.groups.clear();
+        self.group_names.clear();
+        let watching = if self.watch.enabled() {
+            let seconds = nanos_per_tick()? / 1e9;
+            self.watch.start(now, seconds);
+            #[allow(deprecated)]
+            let clock = unsafe { libc::mach_absolute_time() };
+            Some((clock, seconds))
+        } else {
+            None
+        };
         self.round = self.round.wrapping_add(1);
         for &pid in &self.pids[..n] {
             if cancelled() {
@@ -155,6 +167,17 @@ impl Processes {
             // A process can exec a different image without changing PID or birth time.
             if self.round % 60 == pid as u32 % 60 {
                 (s.name, s.group) = names(pid);
+            }
+            if let Some((clock, seconds)) = watching {
+                self.watch.observe(pid, &s.group, |_| {
+                    Some(watch::Reading {
+                        born: s.start,
+                        ticks,
+                        age: Some((clock.saturating_sub(s.start) as f64 * seconds) as u64),
+                        rss: Some(u.ri_phys_footprint),
+                        app_pages: Some((u.ri_phys_footprint, 0)),
+                    })
+                });
             }
             let value = if cpu {
                 ticks.saturating_sub(s.ticks)
@@ -196,7 +219,13 @@ impl Processes {
                 if !name_matches(name.as_bytes(), &self.query) {
                     continue;
                 }
-                rank(&mut top, value as f64 * scale, || group_label(&name, count));
+                rank_group(
+                    &mut top,
+                    &mut self.group_names,
+                    value as f64 * scale,
+                    &name,
+                    count,
+                );
             }
         }
         Some(top)

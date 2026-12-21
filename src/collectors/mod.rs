@@ -13,8 +13,9 @@ use native::Processes;
 pub mod storage;
 pub mod summary;
 pub mod traffic;
+pub mod watch;
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
@@ -32,13 +33,24 @@ pub enum Detail {
 pub struct Reply {
     pub generation: u64,
     pub query: String,
+    pub directories: Vec<PathBuf>,
+    pub watched: Vec<(watch::Target, watch::Usage)>,
+    pub group_names: Vec<String>,
     pub detail: Detail,
     pub individual: Vec<(String, f64)>,
     pub identities: Vec<crate::desktop_state::ProcessIdentity>,
     pub rows: Option<Vec<(String, f64)>>,
 }
 
-type Job = (u64, Option<Detail>, bool, String);
+#[derive(Default)]
+struct Job {
+    id: u64,
+    detail: Option<Detail>,
+    grouped: bool,
+    query: String,
+    directory: PathBuf,
+    targets: Vec<watch::Target>,
+}
 
 pub struct Workers {
     generation: Arc<AtomicU64>,
@@ -63,7 +75,15 @@ impl Workers {
                 .spawn(move || {
                     let mut last_gen = None;
                     let mut proc = Processes::default();
-                    for (id, detail, grouped, query) in jobs {
+                    for Job {
+                        id,
+                        detail,
+                        grouped,
+                        query,
+                        directory,
+                        targets,
+                    } in jobs
+                    {
                         let cancelled = || generation.load(Ordering::Acquire) != id;
                         if cancelled() {
                             continue;
@@ -73,21 +93,39 @@ impl Workers {
                             last_gen = Some(id);
                         }
                         let Some(detail) = detail else { continue };
+                        let mut directories = Vec::new();
                         let rows = match detail {
                             Detail::Cpu | Detail::Memory => {
                                 proc.query.clone_from(&query);
+                                proc.watch.prepare(targets);
                                 proc.sample(detail == Detail::Cpu, grouped, cancelled)
                             }
-                            Detail::Storage => {
-                                storage::largest(Path::new("/"), cancelled).map(|entries| {
-                                    entries.into_iter().map(|(p, b)| (p, b as f64)).collect()
-                                })
-                            }
+                            Detail::Storage => storage::desktop_children(&directory, cancelled)
+                                .map(|entries| {
+                                    entries
+                                        .into_iter()
+                                        .map(|(p, b)| {
+                                            let name = if directory == std::path::Path::new("/") {
+                                                p.as_os_str()
+                                            } else {
+                                                p.file_name().unwrap_or_default()
+                                            };
+                                            let label = name
+                                                .to_string_lossy()
+                                                .replace(char::is_control, " ");
+                                            directories.push(p);
+                                            (label, b as f64)
+                                        })
+                                        .collect()
+                                }),
                         };
                         if !cancelled()
                             && send
                                 .send(Reply {
                                     generation: id,
+                                    watched: proc.watch.finish(),
+                                    group_names: std::mem::take(&mut proc.group_names),
+                                    directories,
                                     query,
                                     detail,
                                     rows,
@@ -112,19 +150,36 @@ impl Workers {
     pub fn cancel(&self) {
         let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         // Drop the process drawer’s descriptors even when no new scan follows.
-        let _ = self.processes.send((id, None, false, String::new()));
+        let _ = self.processes.send(Job {
+            id,
+            ..Default::default()
+        });
     }
     pub fn current(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
-    pub fn request(&self, detail: Detail, grouped: bool, query: &str) -> bool {
+    pub fn request(
+        &self,
+        detail: Detail,
+        grouped: bool,
+        query: &str,
+        directory: PathBuf,
+        targets: Vec<watch::Target>,
+    ) -> bool {
         let tx = if detail == Detail::Storage {
             &self.disk
         } else {
             &self.processes
         };
-        tx.send((self.current(), Some(detail), grouped, query.to_owned()))
-            .is_ok()
+        tx.send(Job {
+            id: self.current(),
+            detail: Some(detail),
+            grouped,
+            query: query.to_owned(),
+            directory,
+            targets,
+        })
+        .is_ok()
     }
 }
 
@@ -201,6 +256,21 @@ pub(super) fn rank(
         top.partition_point(|(name, score)| *score > value || (*score == value && name <= &label));
     top.insert(index, (label, value));
     Some(index)
+}
+
+// The group name is kept separately from its presentation suffix. A real
+// application name may itself end with a number in parentheses.
+fn rank_group(
+    top: &mut Vec<(String, f64)>,
+    names: &mut Vec<String>,
+    value: f64,
+    name: &str,
+    count: usize,
+) {
+    if let Some(at) = rank(top, value, || group_label(name, count)) {
+        names.insert(at, name.into());
+        names.truncate(TOP_PROCESSES);
+    }
 }
 
 fn group_label(name: &str, count: usize) -> String {

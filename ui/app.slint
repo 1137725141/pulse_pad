@@ -1,11 +1,13 @@
 import "assets/ui.ttf";
+import { HostReview, ReviewMode, Diagnosis, ResourceChart, ResourceCursor } from "theme.slint";
+export { HostReview, ReviewMode, Diagnosis, ResourceChart, ResourceCursor }
 import "assets/medium.ttf";
 import "assets/captions.ttf";
 import { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage, Motion } from "theme.slint";
 export { AppTraffic, TrafficPeriod, SpeedRow, DayRow, WeekUsage }
 import { Budget, HostEvent, TaskClock, Action, AgentTraffic, TrafficView } from "theme.slint";
 export { Budget, HostEvent, TaskClock, AgentTraffic, TrafficView }
-import { Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay } from "theme.slint";
+import { ProcessPanel, Inspection, CurveReading, Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay } from "theme.slint";
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
@@ -15,7 +17,7 @@ import { MemoPage } from "pages/memo_page.slint";
 
 import { SettingsPage } from "pages/settings_page.slint";
 
-export { Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
+export { ProcessPanel, Inspection, CurveReading, Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
 
 export component App inherits Window {
     // The software backend embeds glyphs encountered in Slint literals.
@@ -82,9 +84,6 @@ export component App inherits Window {
     callback toggle-contrast();
     callback toggle-fade();
     callback system-theme(bool);
-    callback native-opacity(float);
-    property <float> surface-opacity: Theme.surface-opacity;
-    changed surface-opacity => { root.native-opacity(self.surface-opacity); }
     // Keep editors, menus and alerts legible while the pointer is elsewhere.
     property <bool> may-fade: Theme.auto-fade && root.pointer-away && !root.alert-pulse
         && (root.mini ? !pill.editing : !root.settings && !root.pad && !root.vps-setup
@@ -105,6 +104,7 @@ export component App inherits Window {
     in property <string> battery;
     in property <string> battery-health;
     callback copy-reading(string);
+    callback folder-error();
     in property <string> disk-change;
     in property <[string]> snapshots;
     in property <string> peak-label;
@@ -187,6 +187,8 @@ export component App inherits Window {
     in property <string> version;
     in property <string> update-status;
     in property <bool> updating;
+    in property <bool> installing;
+    changed installing => { if root.installing {keys.focus();} }
     in property <bool> update-available;
     callback toggle-autostart(); callback toggle-auto-check(); callback repo-change(string);
     callback check-updates(); callback install-update();
@@ -203,12 +205,14 @@ export component App inherits Window {
 
     // The window and card layout share the same two animated lengths. Sampling
     // stops as soon as a drawer closes, independently of the short transition.
-    property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch;
+    property <bool> inspecting: !root.vps && !root.masked && Inspection.process.label != "";
+    property <length> ranked-height: 30px + max(1, root.detail-labels.length) * Theme.process-row-pitch +
+        (root.vps || root.masked ? 0px : Inspection.pins-height);
     in property <bool> animate-drawer: true;
     property <length> battery-height: !root.vps && root.battery != "" ? 22px : 0px;
-    property <length> cpu-target: root.drawer-key == "cpu" ? root.battery-height +
+    property <length> cpu-target: root.drawer-key == "cpu" ? root.inspecting ? Inspection.process-height : root.battery-height +
         (!root.vps && !root.masked && root.snapshots.length > 0 ? max(156px, root.ranked-height + 24px) : root.ranked-height) : 0px;
-    property <length> memory-target: root.drawer-key == "memory" ? root.ranked-height + 18px : 0px;
+    property <length> memory-target: root.drawer-key == "memory" ? root.inspecting ? Inspection.process-height : root.ranked-height + 18px : 0px;
     cpu-motion := Motion { target: root.animate-drawer ? root.cpu-target : 0px; span: 130ms; }
     memory-motion := Motion { target: root.animate-drawer ? root.memory-target : 0px; span: 130ms; }
     property <length> cpu-drawer: root.animate-drawer ? cpu-motion.value : root.cpu-target;
@@ -245,6 +249,12 @@ export component App inherits Window {
     keys := FocusScope {
         width: parent.width; height: parent.height;
         key-pressed(e) => {
+            if root.installing {return accept;}
+            if e.text == Key.Escape && !root.pad && !root.mini && !root.settings && !root.search-open {
+                if Inspection.process.label != "" { Inspection.watch("back", -1); return accept; }
+                if Inspection.directory != "" { Inspection.folder("up"); return accept; }
+                if root.trend-host > 0 { root.host-action(root.trend-host, "hide-review"); return accept; }
+            }
             if root.pad && root.clipboard-tab && !root.masked && !root.mini && !root.settings && !root.search-open && root.clips.length > 0 {
                 if e.text == Key.UpArrow || e.text == Key.DownArrow {
                     root.clip-cursor = clamp(root.clip-cursor + (e.text == Key.DownArrow ? 1 : -1), 0, root.clips.length - 1);
@@ -427,6 +437,13 @@ export component App inherits Window {
                 text: root.feedback; font-family: Theme.label-font(self.text); color: Theme.text;
                 font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
             }
+        }
+        if root.installing: Rectangle {
+            border-radius: 14px; background: Theme.popup.with-alpha(0.94);
+            TouchArea {}
+            Text { width: parent.width; height: parent.height; text: root.update-status;
+                font-family: Theme.label-font(self.text); color: Theme.text; font-size: 13px;
+                vertical-alignment: center; horizontal-alignment: center; }
         }
     }
 }

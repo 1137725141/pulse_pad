@@ -121,12 +121,23 @@ fn glass_geometry(ui: &App, percent: i32, alpha: f64) {
         // stale backing layer would otherwise still pass the window tests.
         let children = unsafe { layer.sublayers() }.expect("software content layer");
         assert!(children.to_vec().iter().any(|child| {
-            child.frame() == layer.bounds()
+            !child.isOpaque() && child.frame() == layer.bounds()
                 && child.contentsScale() == layer.contentsScale()
                 && unsafe { child.contents() }.is_some()
         }), "software layer did not follow the AppKit view");
         assert!(unsafe { !window.isOpaque() && window.backgroundColor().alphaComponent() < 1e-6 });
-        assert!((unsafe { window.alphaValue() } - alpha).abs() < 1e-5);
+        assert!((unsafe { window.alphaValue() } - 1.).abs() < 1e-5);
+        assert!(ui.get_supports_alpha());
+        let [corner, glass, card, ink] = softbuffer::metrics::glass();
+        println!("AppKit BGRA corner={corner} panel={glass} card={card} ink={ink}");
+        assert_eq!(corner, 0);
+        assert!(glass.abs_diff((alpha * 255.).round() as u8) <= 2);
+        assert!(ink >= 250, "CPU text lost opacity");
+        if alpha == 0.5 {
+            // White card at 60% over 50% glass. Verify that AppKit
+            // opacity is not being simulated by fading the entire window.
+            assert!(card.abs_diff(204) <= 3, "day card did not transmit the desktop");
+        }
         assert!((layer.cornerRadius() * backing - 14. * f64::from(scale)).abs() < 0.01);
         // Native backing pixels may differ from the renderer scale on a CI
         // display with an explicit 2x override. A point must be converted once.
@@ -139,6 +150,7 @@ fn glass_geometry(ui: &App, percent: i32, alpha: f64) {
 // A separate GUI process repeats the original scale -> open sequence. The
 // kernel lifetime peak also catches frames allocated between our checkpoints.
 fn appearance(ui: &App) -> Measurement {
+    softbuffer::metrics::observe_glass();
     let ui = ui.as_weak();
     let timer = Timer::default();
     let passed = Rc::new(Cell::new(0));
@@ -207,9 +219,15 @@ fn appearance(ui: &App) -> Measurement {
                 checkpoint("pointer fade");
                 ui.set_pointer_away(false);
             }
-            _ => {
+            24 => {
                 glass_geometry(&ui, 100, 0.84);
                 checkpoint("light preference restored");
+                ui.invoke_toggle_fade();
+                ui.invoke_opacity_change(0.5);
+            }
+            _ => {
+                glass_geometry(&ui, 100, 0.5);
+                checkpoint("daylight glass at minimum opacity");
                 count.set(1);
                 ui.invoke_close_app();
             }
@@ -228,6 +246,7 @@ fn appearance(ui: &App) -> Measurement {
 fn resident(ui: &App, mode: &'static str, session: &Rc<Session>) -> Measurement {
     match mode {
         "mini" => ui.invoke_desktop_action("mini".into()),
+        "daylight" => ui.invoke_change_theme(ThemeMode::Light),
         "dashboard" | "background" => {}
         _ => unreachable!(),
     }
@@ -263,6 +282,7 @@ fn resident(ui: &App, mode: &'static str, session: &Rc<Session>) -> Measurement 
             assert_eq!(ui.get_frame_height(), if mode == "mini" { 36. } else { 310. });
         }
         assert_eq!(ui.get_mini(), mode == "mini");
+        assert_eq!(ui.global::<Theme>().get_light(), mode == "daylight");
         assert!(ui.get_drawer_key().is_empty());
         let stats = window.get_or_insert_with(|| {
             softbuffer::metrics::take();
@@ -309,7 +329,7 @@ pub(super) fn start(ui: &App, session: &Rc<Session>) -> Measurement {
     if std::env::args().any(|arg| arg == "--appearance") {
         return appearance(ui);
     }
-    for mode in ["dashboard", "mini", "background"] {
+    for mode in ["dashboard", "daylight", "mini", "background"] {
         if std::env::args().any(|arg| arg == format!("--{mode}")) {
             return resident(ui, mode, session);
         }

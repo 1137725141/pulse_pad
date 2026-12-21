@@ -69,12 +69,12 @@ jobs:
         env:
           SLINT_SCALE_FACTOR: "2"
         run: cargo bench --locked --offline --bench macos_resources -- --appearance
-      - name: Measure resident 2x dashboard, Mini and background scheduler
+      - name: Measure 2x dark and light dashboards, Mini and background scheduler
         if: runner.os == 'macOS'
         env:
           SLINT_SCALE_FACTOR: "2"
         run: |
-          for mode in dashboard mini background; do
+          for mode in dashboard daylight mini background; do
             cargo bench --locked --offline --bench macos_resources -- "--$mode"
           done
       - name: Measure 2x AppKit CPU, Memory and local Network rankings

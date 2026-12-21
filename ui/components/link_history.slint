@@ -43,18 +43,28 @@ export component LinkHistory inherits Rectangle {
     }
     Caption { x: 251px; y: 28px; width: 36px; height: 16px; horizontal-alignment: right; text: root.chart.top; }
     Caption { x: 251px; y: 70px; width: 36px; height: 16px; horizontal-alignment: right; text: "0"; }
-    Caption { x: 13px; y: 81px; height: 17px; text: root.chart.span < 60 ? root.chart.span + " 秒前" : root.chart.span / 60 + " 分钟前"; font-size: 10px; }
-    Caption { x: 214px; y: 81px; width: 35px; height: 17px; text: "现在"; font-size: 10px; horizontal-alignment: right; }
-    Caption { x: 13px; y: 98px; width: 276px; height: 21px; text: root.chart.stats; color: Theme.text; font-size: 12px; }
-    Caption { x: 13px; y: 119px; width: 243px; height: 20px;
-        color: root.chart.changes.length > 0 ? Theme.amber : Theme.muted;
-        text: root.chart.changes.length > 0 ? root.chart.changes[root.current] +
-            (root.chart.changes.length > 1 ? "   " + (root.current+1) + "/" + root.chart.changes.length + " ›" : "") :
-            root.chart.count + " 次采样  ·  缺测留白"; }
-    if !root.full-day && root.chart.changes.length > 1: TouchArea {
-        x: 9px; y: 118px; width: 223px; height: 26px; mouse-cursor: pointer;
-        clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
+    if root.chart.changes.length == 0: Rectangle {
+        x: 13px; y: 81px; height: 17px; width: parent.width - 26px;
+        Caption { x: 0px; height: parent.height; text: root.chart.span < 60 ? root.chart.span + " 秒前" : root.chart.span / 60 + " 分钟前"; font-size: 10px; }
+        Caption { x: 201px; width: 35px; height: parent.height; text: "现在"; font-size: 10px; horizontal-alignment: right; }
     }
+    if root.chart.changes.length > 0: Caption {
+        x: 13px; y: 81px; width: parent.width - 26px; height: 18px; color: Theme.amber;
+        text: root.chart.changes[root.current] +
+            (root.chart.changes.length > 1 ? "   " + (root.current+1) + "/" + root.chart.changes.length + " ›" : "");
+        font-family: Theme.label-font(self.text);
+        if !root.full-day && root.chart.changes.length > 1: TouchArea {
+            mouse-cursor: pointer; accessible-role: button; accessible-label: "查看下一次线路切换";
+            clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
+        }
+    }
+    Caption { x: 13px; y: 98px; width: 276px; height: 21px; text: root.chart.stats; color: Theme.text; font-size: 12px; }
+    Caption { x: 13px; y: 119px; width: root.metrics ? 116px : 175px; height: 20px;
+        text: root.chart.count + " 次  ·  缺测留白"; }
+    if !root.full-day && root.metrics: Action { x: 130px; y: 118px; width: 57px; height: 23px; label: "资源";
+        family: Theme.label-font(self.label); type-size: 11px; ink: Theme.selected-ink; triggered => {root.select("resources");} }
+    if !root.full-day: Action { x: 188px; y: 118px; width: 55px; height: 23px; label: "诊断";
+        family: Theme.label-font(self.label); type-size: 11px; ink: Theme.selected-ink; triggered => {root.select("diagnosis");} }
     if root.full-day: Rectangle {
         x: 0px; y: 29px; width: parent.width; height: 115px; background: Theme.popup; border-radius: 8px;
         for external[i] in [false,true]: Rectangle {

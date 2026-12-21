@@ -196,6 +196,9 @@ impl Session {
         }
     }
     pub(super) fn desktop_action(self: &Rc<Self>, ui: &App, action: &str) {
+        if ui.get_installing() && !matches!(action, "lock" | "unlock") {
+            return;
+        }
         match action {
             "instance" => {
                 if self.instance.borrow().as_ref().is_some_and(|i| i.toggled()) {
@@ -230,6 +233,9 @@ impl Session {
         }
     }
     pub(super) fn close(&self, ui: &App, force: bool) {
+        if ui.get_installing() {
+            return;
+        }
         if !self.flush(ui) {
             return;
         }
@@ -274,6 +280,7 @@ impl Session {
     pub(super) fn terminate(self: &Rc<Self>, ui: &App, row: i32) {
         if self.selected.get() != 0
             || ui.get_masked()
+            || self.follows.borrow().visible()
             || ui.get_grouped()
             || !matches!(ui.get_drawer_key().as_str(), "cpu" | "memory")
         {
@@ -323,7 +330,7 @@ impl Session {
                 }
             });
     }
-    pub(super) fn check_alerts(&self, ui: &App) {
+    pub(super) fn check_alerts(&self, ui: &App, now: Instant) {
         if !self.cfg.borrow().alerts_enabled {
             return;
         }
@@ -331,9 +338,10 @@ impl Session {
         let summary = &monitor.latest;
         for text in self.alerts.borrow_mut().sample(
             summary.temperature,
-            summary.memory.map(|m| m.percent()),
+            summary.memory,
+            self.cfg.borrow().pressure_alerts,
             summary.storage.map(|s| s.free_percent),
-            Instant::now(),
+            now,
         ) {
             self.remind(ui, text, false);
         }

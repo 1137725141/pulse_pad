@@ -1,0 +1,76 @@
+import { Theme, Action, HostReview, ReviewMode, Dot } from "../theme.slint";
+
+component Tab inherits Action {
+    ink: Theme.label; type-size: 11px; family: Theme.label-font(self.label);
+}
+component Label inherits Text {
+    color: Theme.label; font-size: 11px; font-family: Theme.label-font(self.text);
+    vertical-alignment: center; overflow: elide;
+}
+
+// The three views share the 146px link drawer. Only the visible view owns a plot.
+export component ReviewPanel inherits Rectangle {
+    in property <bool> metrics;
+    callback select(string);
+    height: 146px;
+    Rectangle { x: 12px; y: 0px; width: parent.width - 24px; height: 1px; background: Theme.edge; }
+    if HostReview.mode == ReviewMode.diagnosis: Rectangle {
+        x: 13px; y: 6px; width: parent.width - 26px; height: 108px;
+        Dot { x: 1px; y: 8px; level: HostReview.diagnosis.level; }
+        Label { x: 16px; y: 0px; height: 23px; width: parent.width - 16px; text: HostReview.diagnosis.title;
+            font-size: 13px; color: Theme.text; }
+        Label { x: 1px; y: 25px; height: 37px; width: parent.width - 2px; text: HostReview.diagnosis.reason;
+            font-size: 12px; wrap: word-wrap; }
+        Rectangle { x: 0px; y: 65px; width: parent.width; height: 42px;
+            border-radius: 7px; background: Theme.selection;
+            Label { x: 8px; width: parent.width - 16px; height: parent.height;
+                color: Theme.text; text: HostReview.diagnosis.next; wrap: word-wrap; font-size: 12px; }
+        }
+    }
+    if HostReview.mode == ReviewMode.resources: Rectangle {
+        x: 12px; y: 5px; width: parent.width - 24px; height: 110px;
+        Rectangle { x: 0px; y: 0px; width: 144px; height: 22px; border-radius: 7px; background: Theme.field;
+            for field[i] in ["CPU","内存","磁盘"]: Tab {
+                x: 48px * i; width: 48px; height: parent.height; label: field; selected: HostReview.metric == i;
+                triggered => { root.select(["cpu-trend","memory-trend","disk-trend"][i]); }
+            }
+        }
+        Rectangle { x: parent.width - 116px; y: 0px; width: 116px; height: 22px; border-radius: 7px; background: Theme.field;
+            for hours[i] in ["1h","6h","24h"]: Tab {
+                x: 38px * i + 1px; width: 38px; height: parent.height; label: hours; selected: HostReview.span == i;
+                triggered => { root.select(["hour","six-hours","day"][i]); }
+            }
+        }
+        if HostReview.chart.stats != "": Rectangle {
+            x: 0px; y: 26px; width: parent.width; height: 84px;
+            property <bool> inspecting: HostReview.cursor.note != "";
+            for level[i] in ["100","50","0"]: Rectangle {
+                x: 0px; y: i * 21px + 3px; width: 238px; height: 1px; background: Theme.divider;
+                Label { x: 240px; y: -8px; height: 16px; width: 33px; horizontal-alignment: right;
+                    font-size: 10px; color: Theme.muted; text: level + "%"; }
+            }
+            Image { x: 0px; y: 0px; width: 238px; height: 48px; source: HostReview.chart.plot; }
+            if self.inspecting: Rectangle { x: round(HostReview.cursor.x) * 1px; y: 3px; width: 1px; height: 43px;
+                background: Theme.selected-ink.with-alpha(0.85); }
+            TouchArea {
+                x: 0px; y: 0px; width: 238px; height: 48px; mouse-cursor: crosshair;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.move { HostReview.inspect(self.mouse-x / 1px); }
+                }
+                changed has-hover => { if !self.has-hover { HostReview.inspect(-1); } }
+            }
+            Label { x: 0px; y: 48px; height: 16px; width: parent.width;
+                text: parent.inspecting ? HostReview.cursor.note : HostReview.chart.note + "  ·  缺测留白";
+                color: parent.inspecting ? Theme.selected-ink : Theme.muted; }
+            Label { x: 0px; y: 65px; height: 19px; width: parent.width;
+                text: parent.inspecting ? HostReview.cursor.stats : HostReview.chart.stats; font-size: 12px; color: Theme.text; }
+        }
+        if HostReview.chart.stats == "": Label { x: 2px; y: 31px; width: parent.width - 4px; height: 68px;
+            horizontal-alignment: center; text: "此时段暂无有效样本\n采集后会自动更新"; font-size: 12px; }
+    }
+    Tab { x: 11px; y: 118px; width: 72px; height: 23px; label: "线路趋势"; ink: Theme.selected-ink; triggered => {root.select("line");} }
+    if root.metrics: Tab { x: 89px; y: 118px; width: 80px; height: 23px;
+        label: HostReview.mode == ReviewMode.diagnosis ? "资源趋势" : "状态诊断"; ink: Theme.selected-ink;
+        triggered => {root.select(HostReview.mode == ReviewMode.diagnosis ? "resources" : "diagnosis");} }
+    Tab { x: 244px; y: 118px; width: 46px; height: 23px; label: "收起"; triggered => {root.select("hide-review");} }
+}

@@ -10,6 +10,7 @@ mod desktop_session;
 mod desktop_state;
 mod focus;
 mod insights;
+mod inspection;
 mod memo;
 mod memo_page;
 mod memo_tools;
@@ -25,6 +26,7 @@ mod repository;
 mod singleton;
 mod traffic_view;
 mod update;
+mod watch_view;
 mod window_geometry;
 
 use collectors::{Detail, Workers};
@@ -44,6 +46,7 @@ slint::include_modules!();
 enum UpdateReply {
     Checked(Option<update::Available>),
     Downloaded(update::Staged, PathBuf),
+    Installed,
 }
 type UpdateResult = (String, Result<UpdateReply, String>);
 
@@ -101,12 +104,16 @@ struct Session {
     workers: Workers,
     cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
     update_tag: RefCell<Option<update::Available>>,
+    installing_update: Cell<bool>,
     running_image: std::fs::Metadata,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
     update_rx: std::sync::mpsc::Receiver<UpdateResult>,
     disk: RefCell<insights::Disk>,
     snapshots: RefCell<insights::Snapshots>,
-    disk_cache: RefCell<Option<Vec<DetailRow>>>,
+    browser: RefCell<inspection::Browser>,
+    follows: RefCell<watch_view::Follows>,
+    click_timer: Timer,
+    cursor: Cell<Option<(i32, f32)>>,
     busy: Cell<bool>,
     occluded: Cell<bool>,
     view_paused: Cell<bool>,
@@ -176,6 +183,7 @@ impl Session {
             sampler: RefCell::new(sampler),
             disk: RefCell::new(insights::Disk::open(&dir)),
             snapshots: Default::default(),
+            follows: RefCell::new(watch_view::Follows::new(&cfg.watched_apps)),
             selected: Cell::new(0),
             host_rows: Default::default(),
             journal: RefCell::new(remote::Journal::open(&dir, &cfg.remote_hosts)),
@@ -225,10 +233,13 @@ impl Session {
             workers,
             cpu_cache: Default::default(),
             update_tag: Default::default(),
+            installing_update: Cell::new(false),
             running_image: std::fs::metadata(std::env::current_exe()?)?,
             update_tx,
             update_rx,
-            disk_cache: Default::default(),
+            browser: Default::default(),
+            click_timer: Default::default(),
+            cursor: Default::default(),
             busy: Cell::new(false),
             view_paused: Cell::new(false),
             occluded: Cell::new(false),
@@ -252,6 +263,7 @@ impl Session {
         } else {
             hosts[self.selected.get() - 1].monitor.as_ref().unwrap()
         };
+        self.update_cursor(ui, monitor);
         let drawer = ui.get_drawer_key();
         if matches!(drawer.as_str(), "cpu" | "memory") {
             let peak = monitor.peak(drawer == "memory");
@@ -409,6 +421,10 @@ impl Session {
     }
 
     fn reset_drawer(&self, ui: &App) {
+        self.clear_cursor(ui);
+        self.click_timer.stop();
+        self.browser.borrow_mut().reset();
+        ui.global::<Inspection>().set_directory(Default::default());
         self.app_traffic_view(TrafficPeriod::Closed);
         ui.set_app_traffic(Default::default());
         self.reset_confirmation(ui);
@@ -420,6 +436,8 @@ impl Session {
         ui.set_peak_label("".into());
         ui.set_health(model(Vec::new()));
         ui.set_drawer_key("".into());
+        self.follows.borrow_mut().interrupt();
+        self.close_watch(ui);
         self.update_rows(Vec::new());
         ui.set_detail_status("".into());
     }
@@ -427,6 +445,9 @@ impl Session {
     fn pause_view(&self, ui: &App) {
         self.app_traffic_view(TrafficPeriod::Closed);
         if !self.view_paused.replace(true) {
+            self.clear_cursor(ui);
+            self.follows.borrow_mut().interrupt();
+            self.click_timer.stop();
             self.cancel(ui);
             if let Some(i) = self.selected.get().checked_sub(1) {
                 let mut hosts = self.hosts.borrow_mut();
@@ -447,6 +468,9 @@ impl Session {
             return;
         }
         if kind == Detail::Storage {
+            if self.browser.borrow().stopped {
+                return;
+            }
             let m = self.monitor.borrow();
             if let Some(disk) = m.latest.storage {
                 ui.set_disk_change(
@@ -456,7 +480,7 @@ impl Session {
                         .into(),
                 );
             }
-            if let Some(cache) = self.disk_cache.borrow().as_ref() {
+            if let Some(cache) = self.browser.borrow().current.rows.as_ref() {
                 if ui.get_detail_labels().row_count() == 0 {
                     ui.set_detail_status(if cache.is_empty() {
                         "无可读目录".into()
@@ -467,12 +491,18 @@ impl Session {
                 }
                 return;
             }
-            ui.set_detail_status("正在统计根目录…".into());
+            ui.set_detail_status("正在统计目录…".into());
         }
         if self.workers.request(
             kind,
             self.cfg.borrow().group_processes_by_app,
             ui.get_process_query().trim(),
+            if kind == Detail::Storage {
+                self.browser.borrow().current.path.clone()
+            } else {
+                PathBuf::new()
+            },
+            self.watch_targets(ui),
         ) {
             self.busy.set(true);
             ui.set_loading(kind == Detail::Storage);
@@ -498,10 +528,19 @@ impl Session {
             };
             if reply.detail != Detail::Storage {
                 *self.identities.borrow_mut() = reply.identities;
+                self.follows.borrow_mut().groups = reply.group_names;
+                if !ui.get_masked() && !self.locked.get() {
+                    self.follows.borrow_mut().accept(reply.watched);
+                }
+                self.render_watches(ui);
                 self.publish_pids(ui);
             }
             if reply.detail == Detail::Storage {
-                self.disk.borrow_mut().compare(&mut rows);
+                let mut browser = self.browser.borrow_mut();
+                browser.current.entries = reply.directories;
+                if browser.current.path == Path::new("/") {
+                    self.disk.borrow_mut().compare(&mut rows);
+                }
             }
             let mut rows = monitor::format_rows(reply.detail, rows);
             if reply.detail == Detail::Cpu {
@@ -513,7 +552,7 @@ impl Session {
                 }
             }
             if reply.detail == Detail::Storage {
-                self.disk_cache.replace(Some(rows.clone()));
+                self.browser.borrow_mut().current.rows = Some(rows.clone());
             }
             let status = match (rows.is_empty(), reply.detail) {
                 (true, _) if !reply.query.is_empty() => "没有匹配的名称",
@@ -586,7 +625,7 @@ impl Session {
                 d.reading(reading);
             }
         }
-        self.check_alerts(ui);
+        self.check_alerts(ui, now);
         self.observe_insights(ui, now, hidden);
         true
     }
@@ -596,6 +635,9 @@ impl Session {
     }
 
     fn refresh_at(&self, ui: &App, cause: Refresh, now: Instant) {
+        if ui.get_installing() {
+            return;
+        }
         let hidden = self.position.is_tucked()
             || self.locked.get()
             || self.occluded.get()
@@ -696,6 +738,7 @@ impl Session {
                 ui.set_show_traffic(false);
             }
             ui.set_drawer_key(key.into());
+            self.render_watches(ui);
             ui.set_detail_status("正在采样…".into());
             if key == "cpu" && self.selected.get() == 0 {
                 self.refresh(ui, Refresh::OpenCpu);
@@ -823,7 +866,22 @@ impl Session {
         self.cfg.borrow_mut().privacy_mask = masked;
         ui.set_masked(masked);
         if masked {
+            if self.selected.get() == 0
+                && matches!(ui.get_drawer_key().as_str(), "cpu" | "memory")
+                && !self.follows.borrow().targets().is_empty()
+            {
+                self.cancel(ui);
+            }
+            self.follows.borrow_mut().interrupt();
+            self.close_watch(ui);
             self.snapshots.borrow_mut().cancel();
+            self.click_timer.stop();
+            if self.selected.get() == 0
+                && ui.get_drawer_key() == "storage"
+                && !ui.global::<Inspection>().get_directory().is_empty()
+            {
+                self.reset_drawer(ui);
+            }
         }
         if let Some(d) = self.desktop.borrow().as_ref() {
             d.set_clipboard_paused(masked || self.locked.get() || ui.get_privacy_minutes() > 0);
@@ -852,6 +910,7 @@ impl Session {
         });
         self.publish_task_clock(ui, &self.memo.borrow());
         self.publish_hosts();
+        self.render_watches(ui);
         self.render_cards(ui);
         if ui.get_drawer_key() == "network" && !ui.get_vps() {
             self.probes
@@ -949,6 +1008,7 @@ impl Session {
         if ui.get_grouped() == grouped {
             return;
         }
+        self.close_watch(ui);
         ui.set_grouped(grouped);
         self.publish_pids(ui);
         if self.selected.get() != 0 {
@@ -1002,6 +1062,7 @@ impl Session {
         } else {
             None
         };
+        self.installing_update.set(install);
         ui.set_updating(true);
         ui.set_update_status(
             if install {
@@ -1020,7 +1081,16 @@ impl Session {
                     std::env::current_exe()
                         .map_err(|e| e.to_string())
                         .and_then(|exe| {
-                            update::download(&repo, &tag, &exe)
+                            let progress = |text: &str| {
+                                let repo = repo.clone();
+                                let message = text.to_string();
+                                let _ = weak.upgrade_in_event_loop(move |ui| {
+                                    if ui.get_updating() && ui.get_github_repo().trim() == repo {
+                                        ui.set_update_status(message.into());
+                                    }
+                                });
+                            };
+                            update::download(&repo, &tag, &exe, &progress)
                                 .map(|tmp| UpdateReply::Downloaded(tmp, exe))
                         })
                 } else {
@@ -1031,6 +1101,7 @@ impl Session {
                 }
             });
         if let Err(e) = job {
+            self.installing_update.set(false);
             ui.set_updating(false);
             ui.set_update_status(format!("无法启动更新任务 ({e})").into());
         }
@@ -1040,8 +1111,12 @@ impl Session {
         let Ok((repo, result)) = self.update_rx.try_recv() else {
             return;
         };
+        let attempted_install = self.installing_update.replace(false) || ui.get_installing();
         ui.set_updating(false);
-        if repo != self.cfg.borrow().github_repo.trim() {
+        ui.set_installing(false);
+        if repo != self.cfg.borrow().github_repo.trim()
+            && !matches!(result, Ok(UpdateReply::Installed))
+        {
             return;
         }
         match result {
@@ -1062,12 +1137,45 @@ impl Session {
                     ui.set_update_status("保存数据失败，更新已中止".into());
                     return;
                 }
-                match update::replace_and_restart(tmp, &exe, &self.running_image) {
-                    Ok(()) => self.quit(),
-                    Err(e) => ui.set_update_status(e.into()),
+                // Keep the single-instance lock until the worker completes.
+                // Input is blocked only while files are being exchanged. The
+                // native event loop remains responsive during window preflight.
+                ui.set_installing(true);
+                ui.set_updating(true);
+                ui.set_update_status("正在替换已校验的程序…".into());
+                let weak = ui.as_weak();
+                let tx = self.update_tx.clone();
+                let running = self.running_image.clone();
+                let started = std::thread::Builder::new()
+                    .name("pulse-restart".into())
+                    .spawn(move || {
+                        let progress = |message: &str| {
+                            let message = message.to_string();
+                            let _ = weak.upgrade_in_event_loop(move |ui| {
+                                if ui.get_installing() {
+                                    ui.set_update_status(message.into());
+                                }
+                            });
+                        };
+                        let result = update::replace_and_restart(tmp, &exe, &running, &progress)
+                            .map(|_| UpdateReply::Installed);
+                        if tx.send((repo, result)).is_ok() {
+                            let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_update_ready());
+                        }
+                    });
+                if started.is_err() {
+                    ui.set_installing(false);
+                    ui.set_updating(false);
+                    ui.set_update_status("无法启动更新任务，旧版本未改变".into());
                 }
             }
-            Err(e) => ui.set_update_status(e.into()),
+            Ok(UpdateReply::Installed) => self.quit(),
+            Err(e) => {
+                ui.set_update_status(e.into());
+                if attempted_install && !ui.get_settings() {
+                    self.feedback(ui, "更新失败，请在设置查看原因");
+                }
+            }
         }
     }
 
@@ -1084,6 +1192,10 @@ impl Session {
                 });
             }};
         }
+        self.connect_inspection(ui);
+        bind!(on_folder_error, |s, w| {
+            s.feedback(&w, "无法打开文件管理器");
+        });
         bind!(on_resize_frame, |s, w, height| {
             let size = window_geometry::resize(w.window(), height);
             s.fit_frame(&w, size);
@@ -1115,6 +1227,7 @@ impl Session {
                 2 => &mut cfg.edge_hide,
                 3 => &mut cfg.tray_cpu,
                 4 => &mut cfg.filter_sensitive,
+                5 => &mut cfg.pressure_alerts,
                 _ => return,
             };
             *flag = !*flag;
@@ -1133,12 +1246,7 @@ impl Session {
         });
         bind!(on_copy_reading, |s, w, text| {
             if !w.get_masked() && !s.locked.get() && !text.trim().is_empty() {
-                let value = if w.get_drawer_key() == "storage" && s.selected.get() == 0 {
-                    s.disk.borrow().original(&text).to_owned()
-                } else {
-                    text.to_string()
-                };
-                s.copy_note(&w, &value);
+                s.copy_note(&w, &text);
                 let message = w.get_copy_status();
                 s.feedback(&w, &message);
             }
@@ -1255,6 +1363,7 @@ impl Session {
             if s.selected.get() == 0 && matches!(w.get_drawer_key().as_str(), "cpu" | "memory") {
                 let query = text.chars().take(96).collect::<String>();
                 if w.get_process_query().as_str() != query {
+                    s.click_timer.stop();
                     w.set_process_query(query.into());
                     s.reset_confirmation(&w);
                     s.identities.borrow_mut().clear();
@@ -1268,6 +1377,9 @@ impl Session {
             s.group(&w, value);
         });
         bind!(on_repo_change, |s, w, text| {
+            if w.get_installing() {
+                return;
+            }
             s.cfg.borrow_mut().github_repo = text.to_string();
             w.set_github_repo(text);
             s.update_tag.take();
@@ -1337,11 +1449,13 @@ impl Session {
                 s.configure_host(
                     &w,
                     index,
-                    &name,
-                    &address,
-                    metrics,
-                    &secret_input,
-                    &public_address,
+                    remote::HostForm {
+                        name: &name,
+                        address: &address,
+                        metrics,
+                        secret_input: &secret_input,
+                        public_address: &public_address,
+                    },
                     delete,
                 )
                 .err()
@@ -1383,7 +1497,7 @@ impl Session {
                     s.poll_hosts(&w, true, true);
                     return;
                 }
-                s.disk_cache.replace(None);
+                s.browser.borrow_mut().refresh();
                 s.update_rows(Vec::new());
                 s.request(&w);
             }
@@ -1466,11 +1580,6 @@ impl Session {
             if s.system_light.replace(light) != light && s.cfg.borrow().theme == ThemeMode::System {
                 s.update_appearance(&w);
             }
-        });
-        #[cfg(target_os = "macos")]
-        bind!(on_native_opacity, |s, w, alpha| {
-            w.window()
-                .with_winit_window(|native| platform::window_opacity(native, alpha.into()));
         });
         bind!(on_pin, |s, w| {
             let pinned = !w.get_pinned();
@@ -1556,6 +1665,20 @@ impl Session {
                 event::{ElementState, WindowEvent},
                 keyboard::Key,
             };
+            if matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::Ime(_)
+                    | WindowEvent::Touch(_)
+            ) && weak
+                .upgrade()
+                .and_then(|s| s.ui.upgrade())
+                .is_some_and(|w| w.get_installing())
+            {
+                return EventResult::PreventDefault;
+            }
             match event {
                 WindowEvent::Resized(_) => {
                     if let Some(s) = weak.upgrade().filter(|s| s.position.input_changed.get()) {
@@ -1696,10 +1819,6 @@ impl Session {
                                 if let Some(theme) = native.theme() {
                                     ui.invoke_system_theme(theme == winit::window::Theme::Light);
                                 }
-                                platform::window_opacity(
-                                    native,
-                                    ui.global::<Theme>().get_surface_opacity().into(),
-                                )
                             });
                         }
                     }

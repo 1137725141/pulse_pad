@@ -41,7 +41,7 @@ export component SettingsPage inherits Rectangle {
     // At the bottom of the scroll view, align the preceding groups to whole
     // rows. Otherwise a fragment of the Mini label peeks out under the header.
     private property <length> extra: root.section < 0 ? 0px :
-        [298px,246px,210px,108px,134px,254px,4 * 48px + 8px][root.section];
+        [Theme.supports-alpha ? 298px : 318px,246px,274px,108px,134px,254px,4 * 48px + 8px][root.section];
     private property <length> origin: 48px * root.section + 42px;
     function show(index: int) {
         root.confirm = -1;
@@ -199,6 +199,11 @@ export component SettingsPage inherits Rectangle {
                     label: "VPS 后台守护  ·  30s"; checked: root.vps-background; triggered => {root.toggle-background();} }
                 Hint { x: 12px; y: 182px; height: 20px;
                     text: "各主机的通知策略在 VPS 编辑页调整"; }
+                Toggle { x: 12px; y: 206px; height: 30px; width: parent.width - 24px;
+                    label: "内存预警优先看系统压力"; family: Theme.label-font(self.label);
+                    checked: root.preferences[5]; triggered => {root.preference(5);} }
+                Hint { x: 12px; y: 236px; height: 32px; width: parent.width - 24px;
+                    text: root.preferences[5] ? "持续紧绷 10 秒提醒，缺少压力数据时\n回退到占用超过 90% 持续 10 秒。" : "占用超过 90% 持续 10 秒时提醒。"; }
             }
             if root.section == 3: Rectangle {
                 x: 0px; y: root.origin; width: parent.width; height: root.extra;

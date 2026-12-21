@@ -44,6 +44,17 @@ pub struct Memory {
 }
 
 impl Memory {
+    pub fn measured_pressure(&self) -> bool {
+        self.pressure != Pressure::Unknown && (cfg!(target_os = "macos") || self.psi.is_some())
+    }
+    pub fn warning(&self) -> bool {
+        if self.measured_pressure() {
+            self.pressure == Pressure::Critical
+        } else {
+            self.percent() > 90.
+        }
+    }
+
     pub fn percent(&self) -> f64 {
         self.used as f64 * 100.0 / self.total.max(1) as f64
     }

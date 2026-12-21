@@ -17,8 +17,8 @@ pub fn window_attributes(attrs: WindowAttributes) -> WindowAttributes {
     attrs.with_transparent(true)
 }
 pub fn supports_alpha(_: &Window) -> bool {
-    // softbuffer's CoreGraphics path uses kCGImageAlphaNoneSkipFirst.
-    false
+    // The software layer consumes Slint's premultiplied ARGB pixels.
+    true
 }
 // All callers run on the AppKit event thread. Keep the NSView borrow scoped
 // to the live Winit handle, including during a move between displays.
@@ -93,14 +93,35 @@ pub fn set_content_limits(native: &Window, pixels: slint::PhysicalSize) {
     });
 }
 
-pub fn window_opacity(native: &Window, alpha: f64) {
-    with_view(native, |view| {
-        if let Some(window) = view.window() {
-            if unsafe { window.alphaValue() } != alpha {
-                unsafe { window.setAlphaValue(alpha) };
-            }
-        }
-    });
-}
-
 pub const NETWORK_EXCLUDE: &[&str] = &["lo*", "awdl*", "llw*", "anpi*", "bridge*", "gif*", "stf*"];
+
+pub fn open_folder(path: PathBuf, ui: slint::Weak<crate::App>) {
+    use objc2::{
+        class, msg_send, msg_send_id,
+        rc::{autoreleasepool, Retained},
+        runtime::AnyObject,
+    };
+    use std::os::unix::ffi::OsStrExt;
+    // Use the native file representation so non-UTF-8 names are preserved.
+    // NSWorkspace runs on the AppKit event thread and owns no retained URL.
+    let ok = std::ffi::CString::new(path.as_os_str().as_bytes()).is_ok_and(|p| {
+        autoreleasepool(|_| unsafe {
+            let ws: Retained<AnyObject> = msg_send_id![class!(NSWorkspace), sharedWorkspace];
+            let url: Option<Retained<AnyObject>> = msg_send_id![
+                class!(NSURL),
+                fileURLWithFileSystemRepresentation: p.as_ptr()
+                isDirectory: true
+                relativeToURL: std::ptr::null::<AnyObject>()
+            ];
+            url.is_some_and(|url| {
+                let opened: bool = msg_send![&*ws, openURL: &*url];
+                opened
+            })
+        })
+    });
+    if !ok {
+        if let Some(ui) = ui.upgrade() {
+            ui.invoke_folder_error();
+        }
+    }
+}

@@ -1,4 +1,4 @@
-use super::super::{display, group_label};
+use super::super::display;
 use std::{fs, path::Path};
 
 fn unescape(unit: &str) -> Option<String> {
@@ -76,9 +76,6 @@ impl Usage {
     pub fn pages(&self) -> u64 {
         self.private + self.shared
     }
-    pub fn label(&self, name: &str) -> String {
-        group_label(name, self.count)
-    }
 }
 
 pub fn statm(bytes: &[u8]) -> Option<(u64, u64)> {
@@ -132,7 +129,10 @@ mod tests {
             u.add_memory(rss, shared);
         }
         assert_eq!(u.pages(), 170);
-        assert_eq!(u.label("Chrome"), "Chrome (18)");
+        assert_eq!(
+            crate::collectors::group_label("Chrome", u.count),
+            "Chrome (18)"
+        );
         assert!(statm(b"42 19").is_none());
     }
 }

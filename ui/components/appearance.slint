@@ -103,8 +103,23 @@ export component Appearance inherits Rectangle {
             triggered => { editor.save(); } }
     }
     Label { x: 12px; y: 68px; height: 20px; text: Theme.light ? "日间不透明度" : "深色不透明度"; }
+    Rectangle {
+        x: 101px; y: 68px; width: 131px; height: 20px; border-radius: 7px; background: Theme.field;
+        for label[i] in ["通透","均衡","清晰"]: Action {
+            x: 1px + i * 43px; height: parent.height; width: 43px;
+            property <int> amount: Theme.light ? [68,86,96][i] : [62,80,90][i];
+            label: label; type-size: 11px; family: Theme.label-font(self.label);
+            description: label + " " + self.amount + "%"; ink: Theme.label;
+            selected: round(Theme.panel-opacity * 100) == self.amount;
+            triggered => { root.opacity-change(self.amount / 100); }
+        }
+    }
     Label { x: parent.width - 66px; y: 68px; width: 54px; height: 20px; color: Theme.text;
         font-family: Theme.numbers; horizontal-alignment: right; text: round(100 * Theme.panel-opacity) + "%"; }
+    if !Theme.supports-alpha: Hint {
+        x: 12px; y: 294px; width: parent.width - 24px; height: 20px;
+        text: "桌面不支持透明合成，已保留偏好"; color: Theme.amber;
+    }
     // Keep the native widget's keyboard, drag and accessibility behaviour.
     // Render our own track so the current tint and contrast apply here too.
     Rectangle {

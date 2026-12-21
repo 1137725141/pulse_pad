@@ -128,3 +128,61 @@ pub fn autostart_path() -> io::Result<PathBuf> {
 }
 
 pub const NETWORK_EXCLUDE: &[&str] = &["lo", "veth*", "br-*"];
+
+// Percent encode path bytes, preserving the separator. D-Bus receives one
+// file URI, even for a name containing whitespace, '#' or non-UTF8 bytes.
+fn folder_uri(path: &std::path::Path) -> String {
+    use std::{fmt::Write, os::unix::ffi::OsStrExt};
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(byte as char);
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri
+}
+
+pub fn open_folder(path: std::path::PathBuf, ui: slint::Weak<crate::App>) {
+    static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    if OPENING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let on_failure = ui.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pulse-folder".into())
+        .spawn(move || {
+            let opened = || -> zbus::Result<()> {
+                let bus = zbus::blocking::Connection::session()?;
+                let proxy = zbus::blocking::Proxy::new(
+                    &bus,
+                    "org.freedesktop.FileManager1",
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1",
+                )?;
+                proxy.call("ShowFolders", &(vec![folder_uri(&path)], ""))
+            };
+            let result = opened();
+            OPENING.store(false, Ordering::Release);
+            if result.is_err() {
+                let _ = ui.upgrade_in_event_loop(|ui| ui.invoke_folder_error());
+            }
+        });
+    if spawned.is_err() {
+        OPENING.store(false, Ordering::Release);
+        if let Some(ui) = on_failure.upgrade() {
+            ui.invoke_folder_error();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn folder_uri_escapes_fragment_query_and_spaces() {
+    assert_eq!(
+        folder_uri(std::path::Path::new("/a b/#?%")),
+        "file:///a%20b/%23%3F%25"
+    );
+}

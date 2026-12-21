@@ -1,0 +1,62 @@
+import { Inspection, Theme, Action, Chip } from "../theme.slint";
+
+component Reading inherits Rectangle {
+    in property <string> title;
+    in property <string> current;
+    in property <string> peak;
+    in property <color> accent;
+    in property <image> plot;
+    border-radius: 9px; background: Theme.field;
+    Text { x: 10px; y: 7px; height: 15px; text: root.title; font-size: 11px;
+        color: Theme.small-ink(root.accent); font-family: Theme.ui-font; }
+    Text { x: 10px; y: 19px; height: 28px; width: parent.width - 15px; text: root.current;
+        font-size: self.text.character-count >= 7 ? 14px : 17px; overflow: elide;
+        font-family: Theme.numbers; color: Theme.text; vertical-alignment: center; }
+    Rectangle { x: 27px; y: 86px; height: 1px; width: 72px; background: Theme.divider; }
+    Image { x: (parent.width - self.width) / 2; width: 80px; y: 89px - self.height;
+        height: self.width * root.plot.height / max(1, root.plot.width); source: root.plot; }
+    Text { x: 10px; y: 92px; height: 16px; width: parent.width - 16px; text: "峰值  " + root.peak;
+        font-size: 11px; font-family: Theme.label-font(self.text); color: Theme.muted; overflow: elide; }
+}
+
+export component ProcessInspector inherits Rectangle {
+    clip: true;
+    Action { x: 0px; y: 4px; height: 21px; width: 48px; label: "← 返回";
+        family: Theme.label-font(self.label); type-size: 11px; ink: Theme.selected-ink;
+        triggered => {Inspection.watch("back", -1);} }
+    Text { x: 53px; y: 4px; width: parent.width - 157px; height: 21px; text: Inspection.process.label;
+        color: Theme.text; font-family: Theme.label-font(self.text); font-size: 13px; vertical-alignment: center; overflow: elide; }
+    Action { x: parent.width - 103px; y: 4px; height: 22px; width: 40px; type-size: 11px;
+        label: "复制"; description: "复制名称"; ink: Theme.label; family: Theme.label-font(self.label); triggered => {Inspection.watch("copy", -1);} }
+    Chip { x: parent.width - 62px; y: 4px; height: 22px; width: 61px;
+        label: Inspection.process.pinned ? "取消关注" : "+ 关注"; type-size: 11px;
+        active: Inspection.process.pinned; triggered => {Inspection.watch("pin", -1);} }
+    Text { x: 3px; y: 30px; width: parent.width - 6px; height: 17px; text: Inspection.process.info;
+        font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.muted; overflow: elide; }
+    for cpu[i] in [true,false]: Reading {
+        x: i * (self.width + 6px); y: 51px; width: (parent.width - 6px) / 2; height: 113px;
+        title: cpu ? "CPU" : "MEMORY";
+        accent: cpu ? Theme.cpu : Theme.memory;
+        current: cpu ? Inspection.process.cpu : Inspection.process.memory;
+        peak: cpu ? Inspection.process.peak-cpu : Inspection.process.peak-memory;
+        plot: cpu ? Inspection.process.cpu-chart : Inspection.process.memory-chart;
+    }
+    Text { x: 3px; y: 170px; height: 17px; text: "近 60 秒   ·   " + Inspection.process.hint;
+        font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.muted; }
+}
+
+export component WatchRows inherits Rectangle {
+    Text { x: 3px; y: 3px; height: 17px; font-family: Theme.label-font(self.text); font-size: 11px;
+        text: "固定关注   " + Inspection.pins.length + " / 3"; color: Theme.selected-ink; }
+    for item[i] in Inspection.pins: Rectangle {
+        y: 21px + i * 20px; height: 20px; width: parent.width;
+        border-radius: 5px; background: hit.has-hover ? Theme.selection : Theme.field;
+        Text { x: 4px; width: parent.width - 149px; height: parent.height; text: item.label;
+            font-family: Theme.label-font(self.text); color: Theme.text; font-size: 12px;
+            vertical-alignment: center; overflow: elide; }
+        Text { x: parent.width - 143px; width: 138px; height: parent.height; text: item.value;
+            color: Theme.label; font-size: 11px; vertical-alignment: center; horizontal-alignment: right;
+            font-family: Theme.label-font(self.text); overflow: elide; }
+        hit := TouchArea { mouse-cursor: pointer; clicked => { Inspection.watch("select", i); } }
+    }
+}

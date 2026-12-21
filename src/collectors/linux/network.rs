@@ -18,7 +18,11 @@ fn update(network: &mut Network, text: &str, now: Instant) -> Vec<Rate> {
         };
         Some((name, rx, tx))
     });
-    network.update(counters, now)
+    network.sample(now, false, |add| {
+        for (name, rx, tx) in counters {
+            add(name, rx, tx);
+        }
+    })
 }
 #[cfg(test)]
 mod tests {

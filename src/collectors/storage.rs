@@ -14,7 +14,7 @@ pub struct Capacity {
 pub fn capacity() -> Option<Capacity> {
     let mut buf = std::mem::MaybeUninit::uninit();
     // SAFETY: the path is NUL-terminated and statvfs initializes buf on success.
-    if unsafe { libc::statvfs(b"/\0".as_ptr().cast(), buf.as_mut_ptr()) } != 0 {
+    if unsafe { libc::statvfs(c"/".as_ptr(), buf.as_mut_ptr()) } != 0 {
         return None;
     }
     let s = unsafe { buf.assume_init() };
@@ -93,8 +93,66 @@ fn directory_size(
 }
 
 pub fn largest(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(String, u64)>> {
-    let dev = fs::metadata(root).ok()?.dev();
+    Some(
+        children(root, cancelled)?
+            .into_iter()
+            .map(|(path, bytes)| (path.to_string_lossy().into_owned(), bytes))
+            .collect(),
+    )
+}
+
+// The desktop navigates by the actual directory entry, never by a possibly
+// elided, annotated or lossy display name. Recheck ancestors on each scan:
+// a cached directory may have been replaced with a symlink or a mount.
+fn checked_device(root: &Path, mounts: &HashSet<PathBuf>) -> Option<u64> {
+    if !root.is_absolute() {
+        return None;
+    }
+    let mut p = PathBuf::from("/");
+    let dev = fs::symlink_metadata(&p).ok()?.dev();
+    for component in root.components().skip(1) {
+        let std::path::Component::Normal(name) = component else {
+            return None;
+        };
+        p.push(name);
+        if mounts.contains(&p) {
+            return None;
+        }
+        let m = fs::symlink_metadata(&p).ok()?;
+        if !m.is_dir() || m.dev() != dev {
+            return None;
+        }
+    }
+    Some(dev)
+}
+
+pub fn browsable(path: &Path) -> bool {
+    checked_device(path, &mountpoints()).is_some()
+}
+
+pub fn desktop_children(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(PathBuf, u64)>> {
     let mounts = mountpoints();
+    let dev = checked_device(root, &mounts)?;
+    scan(root, dev, &mounts, cancelled)
+}
+
+fn children(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(PathBuf, u64)>> {
+    // Temporary test trees may live on another volume. Enforce root-volume
+    // boundaries for the desktop walk without assuming how /tmp is mounted.
+    let mounts = mountpoints();
+    let m = fs::symlink_metadata(root).ok()?;
+    if !m.is_dir() {
+        return None;
+    }
+    scan(root, m.dev(), &mounts, cancelled)
+}
+
+fn scan(
+    root: &Path,
+    dev: u64,
+    mounts: &HashSet<PathBuf>,
+    cancelled: impl Fn() -> bool,
+) -> Option<Vec<(PathBuf, u64)>> {
     let mut top = Vec::new();
     for entry in fs::read_dir(root).ok()?.flatten() {
         if cancelled() {
@@ -107,13 +165,13 @@ pub fn largest(root: &Path, cancelled: impl Fn() -> bool) -> Option<Vec<(String,
         if !meta.is_dir() || meta.dev() != dev || mounts.contains(&path) {
             continue;
         }
-        let Some(size) = directory_size(&path, dev, &mounts, &cancelled, 32_768) else {
+        let Some(size) = directory_size(&path, dev, mounts, &cancelled, 32_768) else {
             if cancelled() {
                 return None;
             }
             continue;
         };
-        top.push((path.to_string_lossy().into_owned(), size));
+        top.push((path, size));
         top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         top.truncate(5);
     }
@@ -137,6 +195,22 @@ mod tests {
             .map(|(p, _)| Path::new(p).file_name().unwrap())
             .collect();
         assert_eq!(names, ["8", "7", "6", "5", "4"]);
+    }
+
+    #[test]
+    fn cached_children_cannot_cross_a_new_mount_or_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let a = root.join("a");
+        fs::create_dir_all(a.join("b")).unwrap();
+        std::os::unix::fs::symlink(&a, root.join("alias")).unwrap();
+        let mounts = HashSet::from([a.clone()]);
+        assert!(checked_device(&a.join("b"), &mounts).is_none());
+        assert!(checked_device(&root.join("alias/b"), &HashSet::new()).is_none());
+        assert!(checked_device(Path::new("relative"), &HashSet::new()).is_none());
+        assert!(checked_device(Path::new("/../"), &HashSet::new()).is_none());
+        assert!(browsable(Path::new("/")));
+        assert_eq!(children(&a, || false).unwrap()[0].0, a.join("b"));
     }
 
     #[test]

@@ -12,35 +12,42 @@ pub(super) struct Source {
     names: HashMap<i32, Option<Rc<str>>>,
 }
 
+fn read_pcbs(key: &CStr, dst: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = dst.len();
+    let out = if dst.is_empty() {
+        ptr::null_mut()
+    } else {
+        dst.as_mut_ptr().cast()
+    };
+    // SAFETY: a null output asks for the size. Otherwise n bounds the write
+    // to the supplied slice. Never parse partial data even on ENOMEM.
+    if unsafe { libc::sysctlbyname(key.as_ptr(), out, &mut n, ptr::null_mut(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(n)
+}
+
 fn snapshot<'a>(key: &CStr, buffer: &'a mut Vec<u8>) -> Option<&'a [u8]> {
-    let mut n = 0;
-    // Ask for the estimated size first. Cap and reuse the same buffer for
-    // both protocols, even if the host has an unusual number of open sockets.
-    if unsafe { libc::sysctlbyname(key.as_ptr(), ptr::null_mut(), &mut n, ptr::null_mut(), 0) } != 0
-        || n == 0
-        || n > LIMIT
-    {
+    // Both protocols share one bounded buffer. After warm-up a snapshot
+    // takes one sysctl; query the size again only if the table has grown.
+    if !buffer.is_empty() {
+        match read_pcbs(key, buffer) {
+            Ok(n) => return buffer.get(..n),
+            Err(e) if e.raw_os_error() == Some(libc::ENOMEM) => (),
+            Err(_) => return None,
+        }
+    }
+    let n = read_pcbs(key, &mut []).ok()?;
+    if n == 0 || n > LIMIT {
         return None;
     }
-    if buffer.len() < n {
+    if n > buffer.len() {
         let capacity = n.next_multiple_of(65536);
         buffer.try_reserve_exact(capacity - buffer.len()).ok()?;
         buffer.resize(capacity, 0);
     }
-    n = buffer.len();
-    if unsafe {
-        libc::sysctlbyname(
-            key.as_ptr(),
-            buffer.as_mut_ptr().cast(),
-            &mut n,
-            ptr::null_mut(),
-            0,
-        )
-    } != 0
-    {
-        return None;
-    }
-    buffer.get(..n)
+    let len = read_pcbs(key, buffer).ok()?;
+    buffer.get(..len)
 }
 
 impl Source {
@@ -99,8 +106,11 @@ mod tests {
         .unwrap();
         assert!(found, "missing current user's TCP byte counters");
         let mut flows = vec![];
-        Source::default()
-            .sample(&mut flows, &AtomicBool::new(false))
-            .unwrap();
+        let mut source = Source::default();
+        for _ in 0..2 {
+            flows.clear();
+            source.sample(&mut flows, &AtomicBool::new(false)).unwrap();
+            assert!((1..=LIMIT).contains(&source.buffer.len()));
+        }
     }
 }

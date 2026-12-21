@@ -3,6 +3,16 @@ use crate::{agent::credential, App, Session};
 use std::net::IpAddr;
 
 pub(crate) const LIMIT: usize = 3;
+
+// Borrow field values only during submission. Don't retain or log the form.
+pub(crate) struct HostForm<'a> {
+    pub name: &'a str,
+    pub address: &'a str,
+    pub metrics: bool,
+    pub secret_input: &'a str,
+    pub public_address: &'a str,
+}
+
 // Keep installer and updater as separate, explicit user actions. Neither
 // clipboard command is constructed from a host, URL or credential.
 macro_rules! guide_command {
@@ -194,11 +204,7 @@ impl Session {
         &self,
         ui: &App,
         index: i32,
-        name: &str,
-        address: &str,
-        metrics: bool,
-        secret_input: &str,
-        public_address: &str,
+        form: HostForm<'_>,
         delete: bool,
     ) -> Result<(), &'static str> {
         if ui.get_masked() {
@@ -219,8 +225,14 @@ impl Session {
                 return Err("最多添加三台主机");
             }
             let old = i.checked_sub(1).and_then(|idx| next.get(idx));
-            let mut new =
-                HostConfig::edit(old, name, address, metrics, secret_input, public_address)?;
+            let mut new = HostConfig::edit(
+                old,
+                form.name,
+                form.address,
+                form.metrics,
+                form.secret_input,
+                form.public_address,
+            )?;
             new.policy = old.map_or_else(Default::default, |c| c.policy);
             if ui.get_policy_delay() >= 0 {
                 new.policy.minutes = ui.get_policy_delay() as u64;
@@ -274,11 +286,12 @@ impl Session {
         }
         drop(hosts);
         drop(cfg);
-        if !secret_input.trim().is_empty() {
+        let entered = form.secret_input.trim();
+        if !entered.is_empty() {
             self.clipboard
                 .borrow_mut()
                 .0
-                .retain(|v| v.0.trim() != secret_input.trim());
+                .retain(|v| v.0.trim() != entered);
             self.publish_clipboard(ui);
         }
         self.clear_trend(ui);
