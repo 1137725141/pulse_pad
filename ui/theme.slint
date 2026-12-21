@@ -9,6 +9,7 @@ export global Theme {
     in-out property <string> custom-hex;
     pure callback resolve-tint(string, bool, bool) -> color;
     in-out property <bool> high-contrast;
+    in-out property <bool> supports-alpha;
     in-out property <bool> auto-fade;
     in-out property <bool> faded;
     in-out property <float> panel-opacity: 0.90;
@@ -34,6 +35,13 @@ export global Theme {
     out property <color> edge: high-contrast ? frame : light ? #22416532 : #ffffff2b;
     out property <color> divider: high-contrast ? frame : light ? #2241651d : #ffffff12;
     out property <color> field: (light ? #ebf0f7 : #111722).with-alpha(layer-alpha(0.97, 0.92));
+    // Only the ARGB path stacks two translucent surfaces. At the 50% stop,
+    // a 60% white card over the panel leaves 20% of the desktop visible.
+    // Keep editors and open drawers on the denser reading surfaces above.
+    out property <float> daylight-glass: light && supports-alpha && !high-contrast ? 1 - surface-opacity : 0;
+    out property <color> metric-card: card.transparentize(0.60 * daylight-glass);
+    out property <color> metric-hover: hover.transparentize(0.40 * daylight-glass);
+    out property <color> toolbar: light ? field.transparentize(0.20 * daylight-glass) : card;
     out property <color> popup: light ? #f8fbff : #202734;
     out property <color> row-hover: light ? #23528b10 : #ffffff0d;
     out property <color> text: light ? (high-contrast ? #020a18 : #132139) : high-contrast ? #ffffff : #f7f8fb;

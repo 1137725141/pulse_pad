@@ -1,5 +1,7 @@
 use super::*;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::software_renderer::{
+    MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
+};
 use slint::platform::{
     self, Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
 };
@@ -83,6 +85,24 @@ impl Desktop {
                 vec![slint::Rgb8Pixel::default(); 320 * self.window.size().height as usize];
             renderer.render(&mut pixels, 320);
         });
+    }
+
+    fn glass_frame(&self, scale: f32, percent: i32) -> (Vec<PremultipliedRgbaColor>, usize) {
+        self.ui
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        self.ui.set_ui_scale_percent(percent);
+        let size = window_geometry::frame_pixels(self.ui.get_frame_height(), scale);
+        self.window.set_size(size);
+        let w = size.width as usize;
+        let mut frame = vec![PremultipliedRgbaColor::default(); w * size.height as usize];
+        self.ui.window().request_redraw();
+        self.window.draw_if_needed(|renderer| {
+            renderer.render(&mut frame, w);
+        });
+        (frame, w)
     }
 
     fn click(&self, x: f32, y: f32) {
@@ -473,10 +493,100 @@ fn day_and_night_toolbar_icons_and_reused_frames_match_at_each_scale() {
     }
 }
 
+// Premultiplied channels give the result on black. Measure text only, away
+// from icons and dividers, and require multiple strokes at 4.5:1.
+fn assert_daylight_text(
+    frame: &[PremultipliedRgbaColor],
+    width: usize,
+    scale: f32,
+    labels: &[(&str, f32, f32, f32)],
+) {
+    let pos = |n: f32| (n * scale).round() as usize;
+    for &(label, left, right, center) in labels {
+        let mut bright = 0_f32;
+        let mut samples = Vec::new();
+        for y in pos(center - 9.)..pos(center + 9.) {
+            for x in pos(left)..pos(right) {
+                let p = frame[y * width + x];
+                let v =
+                    renderer::luminance(slint::Color::from_rgb_u8(p.red, p.green, p.blue)) + 0.05;
+                bright = bright.max(v);
+                samples.push(v);
+            }
+        }
+        let ink = samples.into_iter().filter(|v| *v * 4.5 <= bright).count();
+        assert!(
+            ink as f32 >= 12. * scale * scale,
+            "{label} at {scale}x ({ink} pixels)"
+        );
+    }
+}
+
+#[test]
+fn daylight_glass_tracks_the_slider_on_collapsed_metrics_only() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_supports_alpha(true);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    d.session.values.set_row_data(
+        3,
+        CardValues {
+            primary: "↑ 16.3 KB/s".into(),
+            secondary: "↓ 8.7 KB/s".into(),
+            ..Default::default()
+        },
+    );
+    for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+        for (opacity, expected) in [(0.50, 204), (0.80, 245), (1., 255)] {
+            d.ui.invoke_opacity_change(opacity);
+            let (frame, w) = d.glass_frame(scale, percent);
+            let pos = |n: f32| (n * scale).round() as usize;
+            let alpha = |x, y| frame[pos(y) * w + pos(x)].alpha;
+            assert!(alpha(170., 8.).abs_diff((opacity * 255.).round() as u8) <= 2);
+            // Read the clear strip between the plot and text on each card.
+            for y in [72., 138., 204., 270.] {
+                let a = alpha(100., y);
+                assert!(a.abs_diff(expected) <= 3, "{a} at {y}, {opacity}, {scale}x");
+            }
+            if opacity == 0.50 {
+                for x in [58., 224.] {
+                    assert!(alpha(x, 19.).abs_diff(227) <= 3, "toolbar at {scale}x");
+                }
+                assert_daylight_text(
+                    &frame,
+                    w,
+                    scale,
+                    &[
+                        ("CPU", 105., 138., 57.),
+                        ("upload", 106., 197., 279.),
+                        ("download", 206., 298., 279.),
+                    ],
+                );
+            }
+        }
+    }
+
+    d.ui.invoke_opacity_change(0.50);
+    let card_alpha = || {
+        let (frame, w) = d.glass_frame(1., 100);
+        frame[72 * w + 100].alpha
+    };
+    d.ui.set_drawer_key("cpu".into());
+    assert!(card_alpha().abs_diff(242) <= 3);
+    d.ui.set_drawer_key("".into());
+    d.ui.invoke_toggle_contrast();
+    assert_eq!(card_alpha(), 255);
+    d.ui.invoke_toggle_contrast();
+    d.ui.set_supports_alpha(false);
+    assert_eq!(card_alpha(), 255);
+    d.ui.set_supports_alpha(true);
+    d.ui.invoke_change_theme(ThemeMode::Dark);
+    d.ui.invoke_opacity_change(0.50);
+    assert!(card_alpha().abs_diff(184) <= 3);
+}
+
 #[test]
 fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
-    use slint::platform::software_renderer::PremultipliedRgbaColor;
-
     let d = Desktop::new();
     // Desktop::new skips the production entry point. Dynamic CJK labels
     // must use the shipped Reading and Notes faces, not a host fallback.
@@ -493,19 +603,7 @@ fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
     d.click(120., 383.);
     d.advance(300);
     for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
-        d.ui.window()
-            .dispatch_event(WindowEvent::ScaleFactorChanged {
-                scale_factor: scale,
-            });
-        d.ui.set_ui_scale_percent(percent);
-        let size = window_geometry::frame_pixels(d.ui.get_frame_height(), scale);
-        d.window.set_size(size);
-        let w = size.width as usize;
-        let mut frame = vec![PremultipliedRgbaColor::default(); w * size.height as usize];
-        d.ui.window().request_redraw();
-        d.window.draw_if_needed(|renderer| {
-            renderer.render(&mut frame, w);
-        });
+        let (frame, w) = d.glass_frame(scale, percent);
         let pos = |n: f32| (n * scale).round() as usize;
         let alpha = |x, y| frame[pos(y) * w + pos(x)].alpha;
         // A genuine 80% glass gap remains between the controls. Protect the
@@ -523,35 +621,21 @@ fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
                 "background bleeding through at {x},{y} at {scale}x"
             );
         }
-        // Premultiplied channels are the result on black. Require multiple
-        // strokes at 4.5:1 within the text, away from icons and dividers.
-        for (label, left, right, center) in [
-            ("scale", 66., 117., 54.),
-            ("compact", 131., 171., 54.),
-            ("standard", 178., 219., 54.),
-            ("login", 185., 270., 95.),
-            ("privacy", 185., 270., 143.),
-            ("version", 185., 270., 191.),
-            ("update", 22., 110., 328.),
-            ("check", 26., 93., 383.),
-        ] {
-            let mut bright = 0_f32;
-            let mut samples = Vec::new();
-            for y in pos(center - 9.)..pos(center + 9.) {
-                for x in pos(left)..pos(right) {
-                    let p = frame[y * w + x];
-                    let v = renderer::luminance(slint::Color::from_rgb_u8(p.red, p.green, p.blue))
-                        + 0.05;
-                    bright = bright.max(v);
-                    samples.push(v);
-                }
-            }
-            let ink = samples.into_iter().filter(|v| *v * 4.5 <= bright).count();
-            assert!(
-                ink as f32 >= 12. * scale * scale,
-                "{label} at {scale}x ({ink} pixels)"
-            );
-        }
+        assert_daylight_text(
+            &frame,
+            w,
+            scale,
+            &[
+                ("scale", 66., 117., 54.),
+                ("compact", 131., 171., 54.),
+                ("standard", 178., 219., 54.),
+                ("login", 185., 270., 95.),
+                ("privacy", 185., 270., 143.),
+                ("version", 185., 270., 191.),
+                ("update", 22., 110., 328.),
+                ("check", 26., 93., 383.),
+            ],
+        );
     }
 }
 

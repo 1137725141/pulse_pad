@@ -153,7 +153,7 @@ export component App inherits Window {
     in property <bool> settings;
     in property <string> selected-interface;
     in property <int> completed;
-    in property <bool> supports-alpha;
+    in-out property <bool> supports-alpha <=> Theme.supports-alpha;
     in property <int> ui-scale-percent: 100;
     callback change-scale(int);
     in property <int> interval: 1;

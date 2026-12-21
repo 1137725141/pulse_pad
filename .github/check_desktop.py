@@ -1174,7 +1174,8 @@ def verify_desktop_events(binary, temp):
 def verify_retina(binary, temp):
     config = temp / "retina"
     config.mkdir()
-    (config / "config.toml").write_text("auto_check_updates = false\nui_scale_percent = 85\n")
+    (config / "config.toml").write_text(
+        "auto_check_updates = false\nui_scale_percent = 85\nlight_window_opacity = 0.50\n")
     (config / "memos.json").write_text(json.dumps({"tasks": [{"text": "今日测试文字"}]}))
     env = dict(os.environ, PULSE_PAD_CONFIG_DIR=str(config), WINIT_X11_SCALE_FACTOR="2")
     env.pop("WAYLAND_DISPLAY", None)
@@ -1183,6 +1184,19 @@ def verify_retina(binary, temp):
                      app.pid, "--name", "^PulsePad$").splitlines()[0]
         wait_for(lambda: "544x527" in output("xdotool", "getwindowgeometry", win),
                  "2x launch did not restore compact dimensions")
+        # Check the live ARGB surface at the most transparent daylight setting.
+        # Keep the pointer in the toolbar until all four idle cards are sampled.
+        output("xdotool", "mousemove", "--window", win, 362, 32, "click", 1)
+        wait_for(lambda: abs(alpha(win, 289, 14) - 128) <= 2, "compact daylight panel")
+        day = capture(win)
+        levels = [day(170, round(y * 1.7)) >> 24 for y in (72, 138, 204, 270)]
+        assert all(abs(a - 204) <= 3 for a in levels), levels
+        assert contrast(day, (179, 80, 55, 31), 0) >= 4.5
+        output("xdotool", "mousemove", "--window", win, 170, 122)
+        wait_for(lambda: 211 <= alpha(win, 170, 122) <= 222, "compact daylight hover")
+        output("xdotool", "mousemove", "--window", win, 362, 32, "click", 1)
+        wait_for(lambda: abs(alpha(win, 289, 14) - 230) <= 2, "compact night panel")
+        print(f"2x daylight at 50%: collapsed card alpha {levels} / 255", flush=True)
         output("xdotool", "mousemove", "--window", win, 457, 32, "click", 1)
         wait_for(lambda: "544x728" in output("xdotool", "getwindowgeometry", win), "2x compact settings")
         output("xdotool", "mousemove", "--window", win, 340, 92, "click", 1)

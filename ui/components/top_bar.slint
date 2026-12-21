@@ -28,7 +28,7 @@ export component TopBar inherits Rectangle {
     }
     segments := Rectangle {
         x: 11px; y: 7px; width: 141px; height: 24px;
-        border-radius: 12px; background: Theme.light ? Theme.field : Theme.card; border-width: 1px; border-color: Theme.divider;
+        border-radius: 12px; background: Theme.toolbar; border-width: 1px; border-color: Theme.divider;
         selection := Motion { target: 2px + root.current * 46px; }
         if !root.settings: Rectangle {
             x: selection.value; y: 2px; width: 45px; height: 20px;
@@ -45,7 +45,7 @@ export component TopBar inherits Rectangle {
     }
     if Theme.light: Rectangle {
         x: tools.x; y: tools.y; width: tools.width; height: tools.height;
-        border-radius: 9px; background: Theme.field;
+        border-radius: 9px; background: Theme.toolbar;
     }
     tools := HorizontalLayout {
         x: parent.width - self.width - 10px; y: 6px; width: 110px; height: 26px; spacing: 2px;

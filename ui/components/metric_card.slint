@@ -55,8 +55,14 @@ export component MetricCard inherits Rectangle {
     callback refresh();
     height: root.natural-height;
     border-radius: 11px;
-    background: hit.pressed ? Theme.edge : root.expanded ? Theme.open : hit.has-hover ? Theme.hover : Theme.card;
+    private property <color> surface: root.expanded ? Theme.open : hit.has-hover ? Theme.metric-hover : Theme.metric-card;
+    background: !hit.pressed ? surface : Theme.light && Theme.supports-alpha ? surface.darker(0.06) : Theme.edge;
     border-width: 1px; border-color: root.expanded ? Theme.edge : Theme.divider;
+
+    // Preserve coloured numerals on dark wallpapers without tinting the plots.
+    pure function reading-ink(ink: color) -> color {
+        return root.expanded || Theme.daylight-glass == 0 ? ink : ink.darker(0.90 * Theme.daylight-glass);
+    }
 
     property <bool> is-network: root.slot.key == "network";
     property <bool> disk: root.slot.key == "storage";
@@ -89,7 +95,7 @@ export component MetricCard inherits Rectangle {
             border-radius: 8px; background: self.ink.with-alpha(0.12);
             property <color> ink: root.slot.key == "memory" ? (root.data.badge == "压力紧绷" ? Theme.red : Theme.amber) : root.data.accent;
             badge-text := Text {
-                text: root.slot.key == "cpu" ? root.data.badge + "°C" : root.data.badge; color: parent.ink; font-size: 10px; font-family: root.slot.key == "memory" ? Theme.captions : Theme.numbers;
+                text: root.slot.key == "cpu" ? root.data.badge + "°C" : root.data.badge; color: root.reading-ink(parent.ink); font-size: 10px; font-family: root.slot.key == "memory" ? Theme.captions : Theme.numbers;
                 vertical-alignment: center; horizontal-alignment: center;
             }
         }
@@ -100,7 +106,7 @@ export component MetricCard inherits Rectangle {
             x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
             height: parent.height; text: root.values.primary; font-family: Theme.numbers;
             font-size: root.values.primary.character-count > 17 ? 15px : root.values.primary.character-count > 13 ? 18px : 20px; overflow: elide;
-            color: root.surge ? Theme.amber : Theme.text; vertical-alignment: center;
+            color: root.surge ? root.reading-ink(Theme.amber) : Theme.text; vertical-alignment: center;
         }
         extra := Text {
             x: root.disk ? value.width + 5px : parent.width - self.preferred-width;
@@ -117,7 +123,7 @@ export component MetricCard inherits Rectangle {
             horizontal-stretch: 1; min-width: 0px;
             text: upload ? root.values.primary : root.values.secondary;
             font-family: Theme.numbers; font-size: self.text.character-count > 11 ? 12px : 14px; overflow: elide;
-            color: upload ? Theme.upload : Theme.download; vertical-alignment: center;
+            color: root.reading-ink(upload ? Theme.upload : Theme.download); vertical-alignment: center;
         }
     }
     Image {
