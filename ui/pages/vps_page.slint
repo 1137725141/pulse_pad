@@ -349,7 +349,9 @@ export component VpsPage inherits Rectangle {
     }
     if !root.help && root.editing < 0: Rectangle {
         Caption { x: 6px; y: 0px; height: 26px; text: "主机  " + root.hosts.length + " / 3"; color: Theme.text; }
-        if !root.masked: Button { x: root.hosts.length == 3 ? 220px : 140px; y: 0px; width: 77px; label: "接入指南"; triggered => { root.confirming = false; root.help = true; } }
+        if !root.masked: Button { x: root.hosts.length == 3 ? 220px : 140px; y: 0px; width: 77px; label: "接入指南";
+            family: Theme.light ? Theme.captions : Theme.label-font(self.label);
+            triggered => { root.confirming = false; root.help = true; } }
         if !root.masked && root.hosts.length < 3: Primary { x: 226px; y: 0px; width: 73px; label: "+ 添加"; clicked => { root.edit(0); } }
         if root.hosts.length == 0: Rectangle {
             y: 36px; height: 306px; width: parent.width; border-radius: 12px;
@@ -364,7 +366,9 @@ export component VpsPage inherits Rectangle {
             Caption { y: 125px; height: 24px; width: parent.width; horizontal-alignment: center; color: Theme.text; font-size: 16px; text: "添加第一台主机"; }
             Caption { y: 160px; height: 22px; width: parent.width; horizontal-alignment: center; text: "最多 3 台，填地址即可测 TCP 延迟"; }
             Caption { y: 183px; height: 22px; width: parent.width; horizontal-alignment: center; text: "接入采集端可看资源和 Top 10 进程"; }
-            if !root.masked: Button { x: 65px; y: 233px; width: 170px; label: "如何接入采集端  ›"; ink: Theme.accent; triggered => { root.confirming = false; root.help = true; } }
+            if !root.masked: Button { x: 65px; y: 233px; width: 170px; label: "如何接入采集端  ›"; ink: Theme.selected-ink;
+                family: Theme.light ? Theme.captions : Theme.label-font(self.label);
+                triggered => { root.confirming = false; root.help = true; } }
         }
         for host[i] in root.hosts: ServerCard {
             masked: root.masked;

@@ -474,6 +474,85 @@ fn day_and_night_toolbar_icons_and_reused_frames_match_at_each_scale() {
 }
 
 #[test]
+fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
+    use slint::platform::software_renderer::PremultipliedRgbaColor;
+
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_supports_alpha(true);
+    d.ui.invoke_change_theme(ThemeMode::Light);
+    d.ui.invoke_change_accent(Accent::Violet);
+    d.ui.invoke_opacity_change(0.80);
+    d.ui.invoke_open_settings();
+    d.ui.set_autostart(true);
+    d.ui.set_update_status("已是最新版本".into());
+    d.draw();
+    d.click(120., 383.);
+    d.advance(300);
+    for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        d.ui.set_ui_scale_percent(percent);
+        let size = window_geometry::frame_pixels(d.ui.get_frame_height(), scale);
+        d.window.set_size(size);
+        let w = size.width as usize;
+        let mut frame = vec![PremultipliedRgbaColor::default(); w * size.height as usize];
+        d.ui.window().request_redraw();
+        d.window.draw_if_needed(|renderer| {
+            renderer.render(&mut frame, w);
+        });
+        let pos = |n: f32| (n * scale).round() as usize;
+        let alpha = |x, y| frame[pos(y) * w + pos(x)].alpha;
+        // A genuine 80% glass gap remains between the controls. Protect the
+        // actual reading surfaces from unrelated text behind the window.
+        assert!(alpha(170., 8.).abs_diff(204) <= 2);
+        for (x, y) in [
+            (58., 18.),
+            (224., 19.),
+            (54., 57.),
+            (173., 191.),
+            (157., 345.),
+        ] {
+            assert!(
+                alpha(x, y) >= 248,
+                "background bleeding through at {x},{y} at {scale}x"
+            );
+        }
+        // Premultiplied channels are the result on black. Require multiple
+        // strokes at 4.5:1 within the text, away from icons and dividers.
+        for (label, left, right, center) in [
+            ("scale", 66., 117., 54.),
+            ("compact", 131., 171., 54.),
+            ("standard", 178., 219., 54.),
+            ("login", 185., 270., 95.),
+            ("privacy", 185., 270., 143.),
+            ("version", 185., 270., 191.),
+            ("update", 22., 110., 328.),
+            ("check", 26., 93., 383.),
+        ] {
+            let mut bright = 0_f32;
+            let mut samples = Vec::new();
+            for y in pos(center - 9.)..pos(center + 9.) {
+                for x in pos(left)..pos(right) {
+                    let p = frame[y * w + x];
+                    let v = renderer::luminance(slint::Color::from_rgb_u8(p.red, p.green, p.blue))
+                        + 0.05;
+                    bright = bright.max(v);
+                    samples.push(v);
+                }
+            }
+            let ink = samples.into_iter().filter(|v| *v * 4.5 <= bright).count();
+            assert!(
+                ink as f32 >= 12. * scale * scale,
+                "{label} at {scale}x ({ink} pixels)"
+            );
+        }
+    }
+}
+
+#[test]
 fn opening_cpu_drawer_allows_a_full_interval_after_the_baseline() {
     let d = Desktop::new();
     let ticks = Rc::new(Cell::new(0));

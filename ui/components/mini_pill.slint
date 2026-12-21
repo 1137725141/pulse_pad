@@ -9,7 +9,7 @@ component Reading inherits Rectangle {
     Text {
         x: 0px; height: parent.height; text: root.title;
         font-family: Theme.numbers; font-size: 11px; letter-spacing: 0.4px;
-        color: root.accent; vertical-alignment: center;
+        color: Theme.small-ink(root.accent); vertical-alignment: center;
     }
     number := Text {
         x: 32px; height: parent.height; text: root.value == "" ? "--" : root.value;
@@ -83,7 +83,7 @@ export component MiniPill inherits Rectangle {
         spacing: 2px;
         if root.options.cpu: Text {
             min-width: 0px; horizontal-stretch: 5; text: "CPU " + (root.cpu == "" ? "--" : round(root.cpu.to-float()) + "%");
-            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.cpu; overflow: elide;
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.small-ink(Theme.cpu); overflow: elide;
             vertical-alignment: center; horizontal-alignment: center;
         }
         if root.options.memory: Text {
@@ -93,12 +93,12 @@ export component MiniPill inherits Rectangle {
         }
         if root.options.network: Text {
             min-width: 0px; horizontal-stretch: 4; text: "↑" + root.up;
-            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.upload;
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.small-ink(Theme.upload);
             vertical-alignment: center; horizontal-alignment: center;
         }
         if root.options.network: Text {
             min-width: 0px; horizontal-stretch: 4; text: "↓" + root.down;
-            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.download;
+            font-family: Theme.numbers; font-size: root.options.timer ? 11px : 14px; color: Theme.small-ink(Theme.download);
             vertical-alignment: center; horizontal-alignment: center;
         }
     }
@@ -134,7 +134,7 @@ export component MiniPill inherits Rectangle {
             Text {
                 x: dial.x + dial.width + 6px; height: parent.height; text: root.time;
                 font-size: 14px; font-family: Theme.numbers; vertical-alignment: center;
-                color: root.running || root.paused ? timer.accent : Theme.text;
+                color: root.running || root.paused ? Theme.small-ink(timer.accent) : Theme.text;
             }
             hit := TouchArea { mouse-cursor: pointer; clicked => { root.action("toggle"); } }
         }

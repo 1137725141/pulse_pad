@@ -22,18 +22,24 @@ export global Theme {
     out property <color> glass-top: light ? #eff3f9 : #191e27;
     out property <color> glass-bottom: light ? #dfe6ef : #10141c;
     out property <color> frame: light ? #1e3b61.with-alpha(high-contrast ? 0.44 : 0.18) : (high-contrast ? #ffffff68 : #ffffff30);
-    out property <color> card: (light ? #ffffff : #2a313e).with-alpha(high-contrast ? 1 : 0.88 * surface-opacity);
-    out property <color> hover: (light ? #e0edfc : #343d4b).with-alpha(high-contrast ? 1 : 0.94 * surface-opacity);
-    out property <color> open: (light ? #f9fcff : #2c3543).with-alpha(high-contrast ? 1 : 0.96 * surface-opacity);
+    // Keep the full glass range on the window. A second full-strength fade
+    // behind fine dark type lets text on the desktop show through the letters.
+    pure function layer-alpha(day: float, night: float) -> float {
+        if high-contrast { return 1; }
+        return light ? day - 0.20 * (1 - surface-opacity) : night * surface-opacity;
+    }
+    out property <color> card: (light ? #ffffff : #2a313e).with-alpha(layer-alpha(0.96, 0.88));
+    out property <color> hover: (light ? #e0edfc : #343d4b).with-alpha(layer-alpha(0.98, 0.94));
+    out property <color> open: (light ? #f9fcff : #2c3543).with-alpha(layer-alpha(1, 0.96));
     out property <color> edge: high-contrast ? frame : light ? #22416532 : #ffffff2b;
     out property <color> divider: high-contrast ? frame : light ? #2241651d : #ffffff12;
-    out property <color> field: (light ? #ebf0f7 : #111722).with-alpha(high-contrast ? 1 : 0.92 * surface-opacity);
+    out property <color> field: (light ? #ebf0f7 : #111722).with-alpha(layer-alpha(0.97, 0.92));
     out property <color> popup: light ? #f8fbff : #202734;
     out property <color> row-hover: light ? #23528b10 : #ffffff0d;
     out property <color> text: light ? (high-contrast ? #020a18 : #132139) : high-contrast ? #ffffff : #f7f8fb;
-    out property <color> label: high-contrast ? text : light ? #40516b : #b5bdcb;
-    out property <color> muted: light ? (high-contrast ? #273a54 : #52647b) : high-contrast ? #d4dfef : #929cae;
-    out property <color> tool: high-contrast ? text : light ? #465974 : #ffffff78;
+    out property <color> label: high-contrast ? text : light ? #223650 : #b5bdcb;
+    out property <color> muted: light ? (high-contrast ? #192e48 : #2c415b) : high-contrast ? #d4dfef : #929cae;
+    out property <color> tool: high-contrast ? text : light ? #2d425e : #ffffff78;
     out property <color> bright: light ? #0a1830 : #ffffffef;
     // Metric and warning colours keep their meaning across all tints.
     out property <color> cpu: light ? (high-contrast ? #004695 : #105ebb) : high-contrast ? #98caff : #66adff;
@@ -50,6 +56,12 @@ export global Theme {
         return value == Accent.violet ? memory : value == Accent.teal ? upload : value == Accent.orange ? amber : cpu;
     }
     out property <color> accent: swatch(tint);
+    // Small coloured text loses contrast on tinted controls and bare glass.
+    // Keep chart strokes, swatches and solid buttons at their original hue.
+    public pure function small-ink(ink: color) -> color {
+        return light ? ink.darker(0.45) : ink;
+    }
+    out property <color> selected-ink: small-ink(accent);
     out property <color> on-accent: light ? #ffffff : #101c30;
     out property <color> selection: accent.with-alpha(high-contrast ? 0.23 : 0.13);
     out property <color> gauge-track: light ? #213d61.with-alpha(high-contrast ? 0.27 : 0.14) : high-contrast ? #ffffff45 : #ffffff1d;
@@ -125,6 +137,13 @@ export struct ReminderDraft { recurrence: int, date: string, time: string }
 export enum HitType { task, note, clip }
 export struct SearchHit { kind: HitType, key: int, preview: string }
 
+// At 85% on a 1x display, a logical 11px CJK label loses entire strokes.
+export component Hint inherits Text {
+    font-family: Theme.label-font(self.text);
+    font-size: Theme.light ? max(12px, 11phx) : 11px;
+    color: Theme.muted; vertical-alignment: center;
+}
+
 export component Action inherits Rectangle {
     in property <string> label;
     in property <image> icon;
@@ -143,7 +162,7 @@ export component Action inherits Rectangle {
     accessible-role: button;
     accessible-label: root.description;
     accessible-action-default => { if root.available { root.triggered(); } }
-    in property <color> foreground: !root.available ? Theme.muted : root.selected ? Theme.accent : hit.has-hover ? Theme.bright : root.ink;
+    in property <color> foreground: !root.available ? Theme.muted : root.selected ? Theme.selected-ink : hit.has-hover ? Theme.bright : root.ink;
     if root.use-icon: Image {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         width: 14px; height: 14px; source: root.icon; colorize: root.foreground;

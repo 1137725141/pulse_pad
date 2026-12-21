@@ -1,5 +1,5 @@
 import { Slider } from "std-widgets.slint";
-import { Theme, ThemeMode, Accent, Action, Toggle } from "../theme.slint";
+import { Theme, ThemeMode, Accent, Hint, Action, Toggle } from "../theme.slint";
 
 component Label inherits Text {
     font-family: Theme.label-font(self.text); font-size: 12px; color: Theme.label;
@@ -29,8 +29,8 @@ export component Appearance inherits Rectangle {
         for mode[i] in [ThemeMode.light, ThemeMode.dark, ThemeMode.system]: Action {
             x: 2px + i * self.width; y: 2px; width: (parent.width - 4px) / 3; height: 25px;
             label: ["日间", "深色", "跟随系统"][i]; selected: Theme.mode == mode;
-            family: Theme.label-font(self.label); type-size: 12px; ink: Theme.label;
-            background: self.selected ? Theme.selection : self.hovered ? Theme.divider : transparent;
+            family: Theme.label-font(self.label); type-size: Theme.light ? max(12px, 11phx) : 12px; ink: Theme.label;
+            background: self.selected ? (Theme.light ? Theme.open : Theme.selection) : self.hovered ? Theme.divider : transparent;
             triggered => { root.change-theme(mode); }
         }
     }
@@ -141,6 +141,6 @@ export component Appearance inherits Rectangle {
             else { root.pass(); }
         }
     }
-    Label { x: 12px; y: 274px; height: 18px; font-size: 11px; color: Theme.muted;
+    Hint { x: 12px; y: 274px; height: 18px;
         text: "再次启动恢复操作  ·  Ctrl / Cmd + Shift + X"; }
 }

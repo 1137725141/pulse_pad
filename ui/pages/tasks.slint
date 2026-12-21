@@ -160,8 +160,9 @@ export component Tasks inherits Rectangle {
         Action {
             x: root.completed > 0 ? 105px : 161px; y: parent.height - 26px; width: root.completed > 0 ? 102px : 137px; height: 24px;
             label: root.clock.today == 0 ? "专注统计  ›" : root.completed > 0 ? root.clock.rounds + "轮 · " + root.clock.today + "m  ›" : "今日 " + root.clock.rounds + " 轮 · " + root.clock.today + "m  ›";
-            description: "最近七天专注"; family: Theme.label-font(self.label); type-size: 11px; ink: Theme.memory;
-            background: self.hovered ? Theme.hover : Theme.memory.with-alpha(0.08);
+            description: "最近七天专注"; family: Theme.light && root.clock.today == 0 ? Theme.captions : Theme.label-font(self.label);
+            type-size: Theme.light ? max(12px, 11phx) : 11px; ink: Theme.small-ink(Theme.memory);
+            background: self.hovered ? Theme.hover : Theme.light ? Theme.field : Theme.memory.with-alpha(0.08);
             triggered => {root.weekly = true;}
         }
         if root.completed > 0: Action {

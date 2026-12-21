@@ -28,7 +28,7 @@ export component TopBar inherits Rectangle {
     }
     segments := Rectangle {
         x: 11px; y: 7px; width: 141px; height: 24px;
-        border-radius: 12px; background: Theme.light ? Theme.edge : Theme.card; border-width: 1px; border-color: Theme.divider;
+        border-radius: 12px; background: Theme.light ? Theme.field : Theme.card; border-width: 1px; border-color: Theme.divider;
         selection := Motion { target: 2px + root.current * 46px; }
         if !root.settings: Rectangle {
             x: selection.value; y: 2px; width: 45px; height: 20px;
@@ -37,10 +37,15 @@ export component TopBar inherits Rectangle {
         }
         for title[i] in ["监控", "备忘", "VPS"]: Action {
             x: 2px + i * 46px; y: 2px; width: 45px; height: 20px; border-radius: 10px;
-            label: title; ink: !root.settings && i == root.current ? Theme.accent : Theme.label; type-size: 12px;
+            label: title; ink: !root.settings && i == root.current ? Theme.selected-ink : Theme.label;
+            type-size: Theme.light ? max(12px, 11phx) : 12px;
             background: self.pressed ? Theme.edge : self.hovered && (root.settings || i != root.current) ? Theme.divider : transparent;
             triggered => { if i == 2 { root.open-vps(); } else { root.page(i == 1); } }
         }
+    }
+    if Theme.light: Rectangle {
+        x: tools.x; y: tools.y; width: tools.width; height: tools.height;
+        border-radius: 9px; background: Theme.field;
     }
     tools := HorizontalLayout {
         x: parent.width - self.width - 10px; y: 6px; width: 110px; height: 26px; spacing: 2px;
