@@ -478,6 +478,9 @@ fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
     use slint::platform::software_renderer::PremultipliedRgbaColor;
 
     let d = Desktop::new();
+    // Desktop::new skips the production entry point. Dynamic CJK labels
+    // must use the shipped Reading and Notes faces, not a host fallback.
+    renderer::notes_font::register(d.ui.window());
     d.session.clock.stop();
     d.ui.set_supports_alpha(true);
     d.ui.invoke_change_theme(ThemeMode::Light);
