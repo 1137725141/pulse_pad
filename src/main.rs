@@ -295,6 +295,15 @@ impl Session {
         if ui.get_memory_line().as_str() != monitor.memory_line {
             ui.set_memory_line(monitor.memory_line.as_str().into());
         }
+        // Slint 1.12 keeps only three dirty rectangles. When both end cards
+        // change, separate plots and labels can merge across the entire window.
+        // Let each card group its own damage using its actual layout.
+        let changing = |i: usize| {
+            (ui.get_vps() || !cfg.hidden.iter().any(|key| key == CARDS[i]))
+                && self.values.row_data(i).as_ref() != Some(&monitor.values[i])
+        };
+        ui.global::<Theme>()
+            .set_batch_readings(changing(0) && changing(3));
         // Slot geometry depends only on card identity/order. Image updates can
         // invalidate the small plot without invalidating the card layout.
         for (i, reading) in monitor.cards.iter().enumerate() {
@@ -1947,6 +1956,16 @@ fn initialize(
     ui.set_preferences(cfg.preferences());
     ui.set_pinned(cfg.always_on_top);
     let theme = ui.global::<Theme>();
+    let window = ui.as_weak();
+    theme.on_group_reading(move |x, y, width, height| {
+        use slint::private_unstable_api::re_exports::{LogicalRect, WindowInner};
+        let Some(ui) = window.upgrade() else { return };
+        let rect = LogicalRect::new((x, y).into(), (width, height).into());
+        WindowInner::from_pub(ui.window())
+            .window_adapter()
+            .renderer()
+            .mark_dirty_region(rect.into());
+    });
     let ui_font = theme.get_ui_font();
     let notes_font = theme.get_notes_font();
     let reading_font = slint::SharedString::from("PulsePad Reading");

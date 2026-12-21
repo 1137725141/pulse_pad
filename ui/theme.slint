@@ -25,6 +25,8 @@ export global Inspection {
 }
 
 export global Theme {
+    in-out property <bool> batch-readings;
+    callback group-reading(length, length, length, length);
     in-out property <ThemeMode> mode;
     in-out property <Accent> tint;
     in-out property <string> custom-hex;

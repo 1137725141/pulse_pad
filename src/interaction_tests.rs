@@ -1398,6 +1398,98 @@ fn mini_preferences_and_clipboard_actions_are_shared_and_ephemeral() {
 }
 
 #[test]
+fn simultaneous_readings_repaint_only_the_changed_bands() {
+    use RepaintBufferType::{NewBuffer, ReusedBuffer};
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_supports_alpha(true);
+    d.ui.set_animate_drawer(false);
+    for (scale, percent) in [(1., 100), (0.85, 85), (2., 100), (1.7, 85)] {
+        d.ui.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        d.ui.set_ui_scale_percent(percent);
+        let size = window_geometry::frame_pixels(310., scale);
+        d.window.set_size(size);
+        let mut pixels =
+            vec![PremultipliedRgbaColor::default(); (size.width * size.height) as usize];
+        let paint = |kind, dst: &mut [PremultipliedRgbaColor]| {
+            d.ui.window().request_redraw();
+            let mut area = 0u32;
+            d.window.draw_if_needed(|r| {
+                r.set_repaint_buffer_type(kind);
+                area = r
+                    .render(dst, size.width as usize)
+                    .iter()
+                    .map(|(_, s)| s.width * s.height)
+                    .sum();
+            });
+            area
+        };
+        let update = |i: usize, n: u8| {
+            let scale = renderer::raster_scale(scale) as u32;
+            let h = if i == 0 { 16 } else { 42 };
+            let mut chart = slint::SharedPixelBuffer::new(80 * scale, h * scale);
+            chart
+                .make_mut_slice()
+                .fill(slint::Rgb8Pixel::new(n, 128, 210));
+            let mut monitor = d.session.monitor.borrow_mut();
+            monitor.charts[i] = slint::Image::from_rgb8(chart);
+            let (primary, secondary) = match i {
+                0 => (format!("{n}.1%"), format!("{n}%")),
+                1 => (format!("{n}.1 / 64.0 GiB"), String::new()),
+                _ => (format!("↑ {n} KB/s"), format!("↓ {n}.0 MB/s")),
+            };
+            monitor.values[i] = CardValues {
+                level: 8,
+                primary: primary.into(),
+                secondary: secondary.into(),
+            };
+        };
+        for (n, light) in [(8, false), (10, true)] {
+            d.ui.invoke_change_theme(if light {
+                ThemeMode::Light
+            } else {
+                ThemeMode::Dark
+            });
+            for i in [0, 1, 3] {
+                update(i, n);
+            }
+            d.session.render_cards(&d.ui);
+            d.advance(1);
+            paint(NewBuffer, &mut pixels);
+            paint(ReusedBuffer, &mut pixels);
+            assert_eq!(paint(ReusedBuffer, &mut pixels), 0);
+            for i in [0, 1, 3] {
+                update(i, n + 1);
+            }
+            d.session.render_cards(&d.ui);
+            d.advance(1);
+            let area = paint(ReusedBuffer, &mut pixels);
+            // Three 60px cards change, but only their readings and traces
+            // should need paint. The storage card and glass gaps stay intact.
+            assert!(
+                area > 0 && area * 3 < size.width * size.height,
+                "unexpected damage {area} at {scale}x"
+            );
+            assert_eq!(paint(ReusedBuffer, &mut pixels), 0, "idle at {scale}x");
+            let mut reference = vec![PremultipliedRgbaColor::default(); pixels.len()];
+            paint(NewBuffer, &mut reference);
+            assert_eq!(
+                pixels
+                    .iter()
+                    .zip(reference)
+                    .position(|(a, b)| (a.red, a.green, a.blue, a.alpha)
+                        != (b.red, b.green, b.blue, b.alpha)),
+                None,
+                "{scale}x"
+            );
+        }
+    }
+}
+
+#[test]
 fn reused_drawer_frames_match_full_redraw_at_both_display_scales() {
     use RepaintBufferType::{NewBuffer, ReusedBuffer};
     let d = Desktop::new();

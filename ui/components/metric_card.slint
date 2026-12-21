@@ -29,6 +29,15 @@ export component MetricCard inherits Rectangle {
     in property <CardSlot> slot;
     in property <CardData> data;
     in property <CardValues> values;
+    private property <length> reading-y: 24px;
+    private property <length> reading-height: 30px;
+    private property <length> band-y: min(graph.y, root.reading-y);
+    changed values => {
+        if Theme.batch-readings && (root.slot.key == "cpu" || root.is-network) && !root.reviewing {
+            Theme.group-reading(root.absolute-position.x + graph.x, root.absolute-position.y + root.band-y,
+                root.width - graph.x - 9px, root.reading-y + root.reading-height - root.band-y);
+        }
+    }
     private property <int> level: root.values.level;
     private property <int> prior: -1;
     private property <bool> surge;
@@ -72,7 +81,7 @@ export component MetricCard inherits Rectangle {
     if !root.disk: Rectangle {
         x: 10px; y: 48px; width: 74px; height: 1px; background: Theme.divider;
     }
-    Image { x: 7px; y: 51px - self.height; width: 80px;
+    graph := Image { x: 7px; y: 51px - self.height; width: 80px;
         height: self.width * root.chart.height / max(1, root.chart.width); source: root.chart; }
     if root.disk: Text {
         x: 7px; y: 9px; width: 80px; height: 42px; text: root.data.gauge-label;
@@ -122,7 +131,7 @@ export component MetricCard inherits Rectangle {
         }
     }
     if !root.is-network: Rectangle {
-        visible: !root.reviewing; x: 95px; y: 24px; width: parent.width - 105px; height: 30px;
+        visible: !root.reviewing; x: 95px; y: root.reading-y; width: parent.width - 105px; height: root.reading-height;
         value := Text {
             x: 0px; y: 0px; width: min(self.preferred-width, parent.width - extra.preferred-width - 5px);
             height: parent.height; text: root.values.primary; font-family: Theme.numbers;
@@ -137,7 +146,7 @@ export component MetricCard inherits Rectangle {
         }
     }
     if root.is-network: HorizontalLayout {
-        visible: !root.reviewing; x: 95px; y: 24px; height: 30px; width: parent.width - 104px; spacing: 4px;
+        visible: !root.reviewing; x: 95px; y: root.reading-y; height: root.reading-height; width: parent.width - 104px; spacing: 4px;
         // A new array of rate strings destroys both delegates on every tick.
         // Slint 1.12 invalidates the whole window when a delegate is removed.
         for upload in [true, false]: Text {
