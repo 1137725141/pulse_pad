@@ -4,7 +4,19 @@
 
 只想使用应用时，按[下载与启动](../README.md#下载与启动)选择预编译文件即可。以下命令均从仓库根目录执行。使用稳定版 Rust，`Cargo.toml` 声明最低版本为 1.85。首次构建要联网下载锁定的依赖，包括 softbuffer 的固定 Git 提交。项目采用 Rust、Slint、Winit 和软件渲染。随包 Noto 字形采用 [SIL Open Font License](../ui/assets/OFL.txt)。
 
-[Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [测试](#离线测试) · [性能数据](#如何读性能数据) · [长测](#可选的-8-小时稳定性检测)
+[Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [测试](#离线测试) · [性能数据](#如何读性能数据) · [长测](#可选的-8-小时稳定性检测)
+
+## Windows
+
+安装稳定版 Rust 的 x64 MSVC 工具链、Visual Studio C++ 生成工具和 Windows SDK。在 PowerShell 中构建与 CI 同规格的独立程序。打包脚本会检查版本、架构与图形子系统，并启动临时窗口做预检。
+
+```powershell
+$env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
+cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc
+./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
+```
+
+产物位于 `target/windows/pulse_pad-windows-x86_64.exe`。Windows CI 跑离线测试、成品更新与回滚，并通过 [.github/check_windows.py](../.github/check_windows.py) 使用临时配置验证真实窗口、单例与资源占用。每组预热 10 秒、采样至少 61 秒。
 
 ## Ubuntu
 
@@ -139,8 +151,8 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 ## 发布与兼容
 
-推送至 main 或提交 PR 时，[Desktop CI](../.github/workflows/ci.yml) 在 Ubuntu 和 Apple Silicon 上分别测试并构建，Mac 额外验证打包签名及应用更新回滚。8 小时长测独立运行。
+推送至 main 或提交 PR 时，[Desktop CI](../.github/workflows/ci.yml) 在 Ubuntu、Apple Silicon 和 Windows x64 上分别测试并构建，Mac 额外验证打包签名及应用更新回滚。8 小时长测独立运行。
 
-[发布工作流](../.github/workflows/release.yml) 核对版本并合并两个平台的 SHA-256 清单。`pulse_pad` 与 `pulse_pad-linux-x86_64` 内容相同，前者保留给旧版 Linux 更新器。Mac 安装包和更新程序来自同一次签名。提交、脱敏检查与发版要求见 [AGENTS.md](../AGENTS.md)。
+[发布工作流](../.github/workflows/release.yml) 核对版本并合并三个平台的 SHA-256 清单。`pulse_pad` 与 `pulse_pad-linux-x86_64` 内容相同，前者保留给旧版 Linux 更新器。Mac 安装包和更新程序来自同一次签名。提交、脱敏检查与发版要求见 [AGENTS.md](../AGENTS.md)。
 
 [返回首页](../README.md) · [桌面指南](guide.md) · [VPS 指南](vps.md)

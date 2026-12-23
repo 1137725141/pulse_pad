@@ -3077,6 +3077,8 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+ "windows",
+ "windows-sys 0.60.2",
  "x11rb",
  "zbus",
 ]
@@ -3784,6 +3786,7 @@ dependencies = [
  "rustix 0.38.44",
  "softbuffer 0.4.6 (git+https://github.com/rust-windowing/softbuffer?rev=ad3bd6d2f930391e5840752a0f4514874821d5ea)",
  "tiny-xlib",
+ "windows-sys 0.60.2",
  "x11rb",
 ]
 

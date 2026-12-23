@@ -65,6 +65,21 @@ impl Power {
             let reading = linux::read(std::path::Path::new("/sys/class/power_supply"));
             #[cfg(target_os = "macos")]
             let reading = macos::read();
+            #[cfg(windows)]
+            let reading = {
+                use windows_sys::Win32::System::Power::*;
+                let mut s = SYSTEM_POWER_STATUS::default();
+                (unsafe { GetSystemPowerStatus(&mut s) } != 0
+                    && s.BatteryFlag & 128 == 0
+                    && s.BatteryLifePercent <= 100)
+                    .then(|| Battery {
+                        charge: percentage(s.BatteryLifePercent as f64, 100.).unwrap_or_default(),
+                        discharging: s.ACLineStatus == 0,
+                        charging: s.BatteryFlag & 8 != 0,
+                        minutes: (s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime / 60),
+                        ..Default::default()
+                    })
+            };
             self.last = Some(now);
             self.discharging = reading.as_ref().is_some_and(|r| r.discharging);
             self.labels = reading.map(|r| r.labels()).unwrap_or_default();

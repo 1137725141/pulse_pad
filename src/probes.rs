@@ -4,7 +4,6 @@ use slint::{ComponentHandle, Model};
 use std::{
     io,
     net::{IpAddr, TcpStream, ToSocketAddrs},
-    os::fd::AsRawFd,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -95,6 +94,32 @@ fn source_timing(source: IpAddr) -> LinkTiming {
 // A TUN stack can finish connect() locally. Wait on the very same socket
 // for the configured service to speak first. Never send or inspect payload.
 // EOF and errors also wake poll, so require actual queued bytes.
+#[cfg(windows)]
+fn first_byte(stream: &TcpStream, dial: Instant, deadline: Instant) -> Option<u64> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::*;
+    let mut fd = WSAPOLLFD {
+        fd: stream.as_raw_socket() as _,
+        events: POLLIN,
+        revents: 0,
+    };
+    let timeout = deadline
+        .checked_duration_since(Instant::now())?
+        .as_nanos()
+        .div_ceil(1_000_000) as i32;
+    let mut queued = 0;
+    if unsafe { WSAPoll(&mut fd, 1, timeout) } <= 0
+        || unsafe { ioctlsocket(fd.fd, FIONREAD, &mut queued) } != 0
+        || queued == 0
+    {
+        return None;
+    }
+    let now = Instant::now();
+    (now <= deadline).then(|| now.duration_since(dial).as_millis() as u64)
+}
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(unix)]
 fn first_byte(stream: &TcpStream, dial: Instant, deadline: Instant) -> Option<u64> {
     let mut fd = libc::pollfd {
         fd: stream.as_raw_fd(),

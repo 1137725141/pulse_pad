@@ -6,21 +6,33 @@ pub use linux::*;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+#[cfg(unix)]
+pub fn autostart_enabled(file: &std::path::Path) -> bool {
+    file.is_file()
+}
+#[cfg(any(all(unix, test), target_os = "macos"))]
 mod launch_agent;
 
+#[cfg(unix)]
 use crate::config::atomic_write;
+#[cfg(unix)]
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
 fn home() -> io::Result<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing absolute HOME"))
 }
+#[cfg(unix)]
 pub fn set_autostart(file: &Path, enabled: bool, exe: &Path) -> io::Result<()> {
     if enabled {
         atomic_write(file, entry(exe)?.as_bytes())
@@ -34,6 +46,7 @@ pub fn set_autostart(file: &Path, enabled: bool, exe: &Path) -> io::Result<()> {
 
 // Block termination signals before creating threads. Both the GUI and
 // headless agent can then flush their state from the normal event loop.
+#[cfg(unix)]
 pub fn block_termination(signals: &[libc::c_int]) -> io::Result<libc::sigset_t> {
     unsafe {
         let mut set = std::mem::zeroed();
@@ -51,6 +64,7 @@ pub fn block_termination(signals: &[libc::c_int]) -> io::Result<libc::sigset_t> 
     }
 }
 
+#[cfg(unix)]
 pub fn watch_termination(
     set: libc::sigset_t,
     mut keep_listening: impl FnMut() -> bool + Send + 'static,

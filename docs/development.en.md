@@ -6,7 +6,19 @@ For everyday use, [download a prebuilt release](README.en.md#download-and-run). 
 
 PulsePad uses Slint with Winit and software rendering. Native collectors read operating system counters directly. The bundled Noto glyphs are covered by the [SIL Open Font License](../ui/assets/OFL.txt).
 
-[Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [Tests](#offline-tests) · [Performance](#reading-the-benchmarks) · [Endurance](#optional-eight-hour-test)
+[Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [Tests](#offline-tests) · [Performance](#reading-the-benchmarks) · [Endurance](#optional-eight-hour-test)
+
+## Windows
+
+Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK. From PowerShell, build the same standalone executable as CI. The package script verifies the version, architecture and GUI subsystem and launches a temporary window.
+
+```powershell
+$env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
+cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc
+./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
+```
+
+The output is `target/windows/pulse_pad-windows-x86_64.exe`. Windows CI runs the offline tests, tests a packaged upgrade and rollback and uses [.github/check_windows.py](../.github/check_windows.py) for an isolated real-window test. Each usage sample follows a ten-second warm-up and covers at least 61 seconds.
 
 ## Ubuntu
 
@@ -132,6 +144,6 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 [Desktop CI](../.github/workflows/ci.yml) runs on pushes to main and pull requests. The Mac job also checks signing and exercises a packaged app upgrade and rollback. The endurance check runs independently.
 
-[The release workflow](../.github/workflows/release.yml) checks the package version and creates one SHA-256 list for both platforms. The `pulse_pad` download is identical to `pulse_pad-linux-x86_64` for older Linux clients. The Mac bundle and update executable come from a single signing pass. See [AGENTS.md](../AGENTS.md) for repository checks and release rules.
+[The release workflow](../.github/workflows/release.yml) checks the package version and creates one SHA-256 list for all three platforms. The `pulse_pad` download is identical to `pulse_pad-linux-x86_64` for older Linux clients. The Mac bundle and update executable come from a single signing pass. See [AGENTS.md](../AGENTS.md) for repository checks and release rules.
 
 [Back to PulsePad](README.en.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md)

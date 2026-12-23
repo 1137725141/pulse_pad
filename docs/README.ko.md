@@ -6,7 +6,7 @@
 
 **작은 데스크톱 패널에서 컴퓨터 상태를 확인하고, 할 일을 적고, 서버를 살펴보세요.**
 
-[설치 방법](#다운로드-및-실행) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+[설치 방법](#다운로드-및-실행) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ![PulsePad의 시스템 모니터, 한 줄 Mini, 밝은 테마의 할 일 목록과 VPS 세 대의 상태](images/overview.png)
 
@@ -42,6 +42,19 @@ grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
   ./pulse_pad-linux-x86_64
 ```
 
+### Windows 10 / 11 · x64
+
+**`pulse_pad-windows-x86_64.exe`** 파일과 같은 릴리스의 체크섬 목록을 다운로드하세요. 다운로드 폴더에서 PowerShell을 열고 아래 명령으로 검증한 다음 실행 파일을 두 번 클릭하세요. Rust를 설치할 필요가 없습니다. 앱 내 업데이트를 위해 쓰기 권한이 있는 폴더에 보관하세요.
+
+```powershell
+$file = 'pulse_pad-windows-x86_64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
+'SHA-256 OK'
+```
+
+실행 파일에는 아직 디지털 서명이 없습니다. 출처와 체크섬을 확인하고 Windows 보안 안내를 따르세요. 데이터는 `%LOCALAPPDATA%\PulsePad`에 저장됩니다. Windows에서는 실시간 속도, 장치 전체 트래픽과 최근 7일 통계를 볼 수 있습니다. 앱별 트래픽 순위는 Ubuntu와 macOS에서만 지원합니다.
+
 ### macOS · Apple Silicon
 
 처음 설치할 때는 `PulsePad-macos-arm64.tar.gz` 파일을 검증하세요.
@@ -52,7 +65,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 `OK`가 표시되면 압축을 풀고 **PulsePad.app** 을 응용 프로그램 폴더로 옮겨 여세요. 앱에는 임시 서명이 적용되어 있으며 Apple의 공증을 받지 않았습니다. 처음 실행할 때 차단되면 출처를 신뢰할 수 있는지 확인한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기** 를 선택하세요.
 
-두 운영체제 모두 톱니바퀴 → **版本与更新** 에서 업데이트를 확인할 수 있습니다. PulsePad를 다시 실행하면 기존 창을 표시하거나 숨깁니다.
+세 운영체제 모두 톱니바퀴 → **版本与更新** 에서 업데이트를 확인할 수 있습니다. PulsePad를 다시 실행하면 기존 창을 표시하거나 숨깁니다.
 
 ## 키보드 단축키
 

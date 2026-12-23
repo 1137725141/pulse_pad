@@ -1,4 +1,5 @@
 pub mod app_traffic;
+mod capacity;
 #[cfg(any(test, target_os = "macos"))]
 mod darwin;
 pub mod memory;
@@ -8,8 +9,12 @@ pub mod native;
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 pub mod native;
+#[cfg(windows)]
+#[path = "windows/mod.rs"]
+pub mod native;
 pub mod network;
 use native::Processes;
+#[cfg_attr(windows, path = "windows/storage.rs")]
 pub mod storage;
 pub mod summary;
 pub mod traffic;
@@ -105,7 +110,7 @@ impl Workers {
                                     entries
                                         .into_iter()
                                         .map(|(p, b)| {
-                                            let name = if directory == std::path::Path::new("/") {
+                                            let name = if directory == storage::root() {
                                                 p.as_os_str()
                                             } else {
                                                 p.file_name().unwrap_or_default()

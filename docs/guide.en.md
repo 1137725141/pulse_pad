@@ -10,7 +10,7 @@ Start by hovering over a bump in the CPU graph. You can check what memory and ne
 
 The current UI uses Simplified Chinese. The labels below match what you see on screen. Shortcuts apply while PulsePad has keyboard focus. Use Control for the number keys on both platforms.
 
-| Action | Ubuntu | macOS |
+| Action | Ubuntu / Windows | macOS |
 | --- | --- | --- |
 | Monitor 监控 / Pad 备忘 / VPS | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | `⌃1` / `⌃2` / `⌃3` |
 | Add task / new note | `Ctrl+T` / `Ctrl+N` | `⌘T` / `⌘N` |
@@ -35,6 +35,8 @@ printf '%s\n' "$HOME/.local/bin/pulse_pad"
 - Click a reading to jump to that card if it is enabled. Double-click the blank area to return to the full panel. In **外观与窗口**, adjust edge snapping, side hiding or click-through. Move the pointer back to the side edge to reveal a tucked-away panel. Window placement depends on the desktop. PulsePad remembers positions by display layout.
 
 ## Local monitor
+
+**Windows specifics.** The panel reads the system drive, even when the executable lives on another drive. Folder sizes are logical file sizes. Unreadable folders and reparse points such as junctions are skipped. Hard links can be counted more than once. Process memory is the working set, so totals by executable name can include shared pages more than once. The memory drawer shows page file usage. The CPU temperature badge is hidden. Confirming a close request sends WM_CLOSE to visible app windows and leaves background services alone.
 
 ### Compare the last minute
 
@@ -79,6 +81,8 @@ Open **Storage** to compare free space with the first readings today and seven d
 A directory change compares matching top-level folders from two requested scans. Nested paths stay out of disk history. On a remote host you can inspect only the root ranking.
 
 ## Network and traffic
+
+Windows shows interface rates and traffic totals for common Ethernet, Wi-Fi and cellular adapter names. The seven-day view is available. App-level traffic rankings below are specific to Ubuntu and macOS.
 
 Choose an interface under **网络与预警** or leave it on automatic. A competing interface must carry 20% more traffic for four continuous seconds before PulsePad switches. If the active interface disappears, it switches immediately.
 
@@ -134,7 +138,7 @@ For older changes, open **备忘与隐私** in settings. Pick a local backup by 
 
 In **外观与窗口**, choose light, dark or **跟随系统** to follow your OS. Clicking the sun or moon switches back to manual selection. Choose an accent or enter a six-digit RGB value. High contrast and fading on pointer exit are optional. The top of Settings offers 85% and 100% scale.
 
-Opacity ranges from 50% to 100%. The dark and light defaults are 90% and 96%. On macOS and composited X11 the backgrounds vary while text stays opaque. Wayland and X11 without compositing currently use a solid background. Optional fading takes effect after half a second outside the panel and leaves the saved settings unchanged.
+Opacity ranges from 50% to 100%. The dark and light defaults are 90% and 96%. On Windows, macOS and composited X11 the backgrounds vary while text stays opaque. Wayland and X11 without compositing currently use a solid background. Optional fading takes effect after half a second outside the panel and leaves the saved settings unchanged.
 
 ## Data and settings
 
@@ -142,8 +146,9 @@ Opacity ranges from 50% to 100%. The dark and light defaults are 90% and 96%. On
 | --- | --- |
 | Ubuntu | `~/.config/pulse_pad/` or `$XDG_CONFIG_HOME/pulse_pad/` |
 | macOS | `~/Library/Application Support/pulse_pad/` |
+| Windows | `%LOCALAPPDATA%\PulsePad` |
 
-An absolute `PULSE_PAD_CONFIG_DIR` overrides either location. Quit before copying or editing files. Back up `config.toml` and `memos.json` together. Keep traffic ledgers on their original machines. Menu changes are saved automatically. For manual changes, edit existing keys and restart. See the [larger example in the Chinese guide](guide.md#数据与配置).
+An absolute `PULSE_PAD_CONFIG_DIR` overrides the platform default. Quit before copying or editing files. Back up `config.toml` and `memos.json` together. Keep traffic ledgers on their original machines. Menu changes are saved automatically. For manual changes, edit existing keys and restart. See the [larger example in the Chinese guide](guide.md#数据与配置).
 
 ```toml
 theme = "system"
@@ -155,6 +160,8 @@ auto_check_updates = false
 ## Updates and removal
 
 Open **版本与更新 → 检查更新**. The default source is `1137725141/pulse_pad`. **更新并重启** downloads the matching file and SHA-256 list, saves your work and replaces the executable. A failed startup check triggers rollback. The install location must be writable. Check the update panel for errors. Desktop updates leave your [VPS agent](vps.en.md#updating-an-agent) untouched.
+
+Windows updates use `pulse_pad-windows-x86_64.exe`. The updater renames the old image in place, validates the new window and rolls back if startup fails. Launch at login uses a shortcut in your own Startup folder. To uninstall, disable it, quit and delete the executable.
 
 Turn off launch at login before removing or relocating the app. On Ubuntu, delete the downloaded executable or use `./uninstall.sh` in the source tree for a launcher installation. On Mac, quit and move PulsePad.app to the Trash. Your data stays in the directory above.
 

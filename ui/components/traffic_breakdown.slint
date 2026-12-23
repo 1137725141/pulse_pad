@@ -157,7 +157,7 @@ export component TrafficBreakdown inherits Rectangle {
         x: 0px; y: i * Theme.period-pitch; width: parent.width; height: Theme.period-pitch;
         border-radius: 6px;
         background: choice.pressed ? Theme.edge : self.selected ? Theme.field : choice.has-hover ? Theme.row-hover : transparent;
-        Image {
+        if !root.info.totals-only: Image {
             x: 4px; y: 7px; width: 8px; height: 8px; image-fit: contain;
             source: parent.selected ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
             colorize: parent.selected ? Theme.accent : Theme.muted;
@@ -180,6 +180,7 @@ export component TrafficBreakdown inherits Rectangle {
             vertical-alignment: center; horizontal-alignment: right;
         }
         choice := TouchArea {
+            enabled: !root.info.totals-only;
             mouse-cursor: pointer; accessible-role: button; accessible-label: label.text + "应用流量";
             accessible-action-default => { root.select-period(period); }
             clicked => { root.select-period(period); }

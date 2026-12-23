@@ -78,14 +78,18 @@ pub fn run() -> io::Result<()> {
     let listener = TcpListener::bind(listen)?;
     // Wake the blocking poll on service stop or Ctrl+C. Only the event loop
     // touches the ledger, so termination cannot race an in-flight checkpoint.
+    #[cfg(unix)]
     let signals = crate::platform::block_termination(&[libc::SIGTERM, libc::SIGINT])?;
+    #[cfg(unix)]
     let (stop, mut wake) = std::os::unix::net::UnixStream::pair()?;
+    #[cfg(unix)]
     crate::platform::watch_termination(signals, move || {
         let _ = wake.write_all(&[1]);
         false
     })?;
     let mut service = Service::new(&key);
     drop(key);
+    #[cfg(unix)]
     use std::os::fd::AsRawFd;
     let dir = crate::config::directory().ok().or_else(|| {
         if std::env::var_os("PULSE_PAD_CONFIG_DIR").is_some() {
@@ -98,6 +102,7 @@ pub fn run() -> io::Result<()> {
     service
         .sampler
         .track(dir.map(|p| p.join("agent-traffic.json")));
+    #[cfg(unix)]
     let mut events = [listener.as_raw_fd(), stop.as_raw_fd()].map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
@@ -120,6 +125,7 @@ pub fn run() -> io::Result<()> {
         // Both streams own the descriptors for the entire poll. Idle ticks
         // keep the ledger current even when every desktop is disconnected.
         let ms = tick.saturating_duration_since(t).as_millis().max(1) as i32;
+        #[cfg(unix)]
         match unsafe { libc::poll(events.as_mut_ptr(), events.len() as _, ms) } {
             0 => continue,
             -1 => {
@@ -131,9 +137,25 @@ pub fn run() -> io::Result<()> {
             }
             _ => {}
         }
+        #[cfg(unix)]
         if events[1].revents != 0 {
             service.sampler.idle_traffic(now());
             return Ok(());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawSocket;
+            use windows_sys::Win32::Networking::WinSock::*;
+            let mut socket = WSAPOLLFD {
+                fd: listener.as_raw_socket() as _,
+                events: POLLIN,
+                revents: 0,
+            };
+            match unsafe { WSAPoll(&mut socket, 1, ms) } {
+                0 => continue,
+                -1 => return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() })),
+                _ => {}
+            }
         }
         match listener.accept() {
             Ok((stream, _)) => {
@@ -249,7 +271,7 @@ impl Service {
         std::thread::Builder::new()
             .name("agent-storage".into())
             .spawn(move || {
-                let rows = storage::largest(Path::new("/"), || false)
+                let rows = storage::largest(&storage::root(), || false)
                     .map(|r| r.into_iter().map(|(n, v)| (n, v as f64)).collect());
                 let _ = tx.send(rows);
             })

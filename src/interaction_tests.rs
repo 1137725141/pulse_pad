@@ -50,7 +50,7 @@ impl Desktop {
         let session = initialize(
             &ui,
             dir.clone(),
-            dir.join("login-entry"),
+            dir.join("login-entry.lnk"),
             Config::default(),
             Memo::default(),
         )
@@ -704,6 +704,21 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     d.ui.invoke_toggle("storage".into());
     assert_eq!(d.config().hidden, ["storage"]);
     assert_eq!(d.ui.get_cards().row_count(), 4);
+    #[cfg(windows)]
+    let interface = d
+        .session
+        .monitor
+        .borrow()
+        .latest
+        .network
+        .iter()
+        .find(|r| d.config().network.visible(&r.name))
+        .unwrap()
+        .name
+        .clone();
+    #[cfg(windows)]
+    let loopback = interface.as_str();
+    #[cfg(unix)]
     let loopback = if cfg!(target_os = "macos") {
         "lo0"
     } else {
@@ -908,6 +923,7 @@ fn note_back_and_window_close_flush_last_keystroke() {
 }
 
 #[test]
+#[cfg(unix)]
 fn local_network_period_rows_switch_independent_top_fives_and_collapse() {
     let d = Desktop::new();
     // Use a real on-disk ledger but keep the rankings deterministic even
@@ -2308,7 +2324,12 @@ fn network_buttons_and_task_outlines_survive_compact_and_retina_scaling() {
     for scale in scales {
         let visible = frame(scale);
         // Look in the empty padding beside the labels. Text alone must not pass.
-        for (left, right) in [(21., 91.), (97., 160.)] {
+        let edges: &[(f32, f32)] = if cfg!(windows) {
+            &[(21., 84.)]
+        } else {
+            &[(21., 91.), (97., 160.)]
+        };
+        for &(left, right) in edges {
             for edge in [left, right] {
                 assert!(
                     visible(edge - 2., 309., edge + 2., 317., 110),
@@ -2342,6 +2363,7 @@ fn network_buttons_and_task_outlines_survive_compact_and_retina_scaling() {
 }
 
 #[test]
+#[cfg(unix)]
 fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
     let d = Desktop::new();
     d.click(120., 270.);
@@ -2376,6 +2398,7 @@ fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
 }
 
 #[test]
+#[cfg(unix)]
 fn live_app_drawer_has_five_aligned_rows_and_opens_both_totals_in_place() {
     let d = Desktop::new();
     d.click(120., 270.);
@@ -3080,19 +3103,19 @@ fn storage_navigates_cached_entries_and_stop_does_not_write_nested_history() {
     d.session.clock.stop();
     let history = d.dir.join("disk-history.json");
     let before = std::fs::read(&history).ok();
-    let folder = PathBuf::from("/sample folder");
+    let folder = collectors::storage::root().join("sample folder");
     let label = DetailRow {
         label: "/sample folder   +2 MiB".into(),
         value: "1.5 GiB".into(),
     };
     d.session.browser.borrow_mut().current.rows = Some(vec![label.clone()]);
-    d.session.browser.borrow_mut().current.entries = vec![folder];
+    d.session.browser.borrow_mut().current.entries = vec![folder.clone()];
     d.ui.invoke_activate("storage".into());
     d.draw();
     let inspect = d.ui.global::<Inspection>();
     d.click(81., 286.);
     d.advance(200);
-    assert_eq!(inspect.get_directory(), "/sample folder");
+    assert_eq!(inspect.get_directory().as_str(), folder.to_string_lossy());
     assert!(d.ui.get_loading());
     d.click(275., 246.);
     assert!(!d.ui.get_loading());
@@ -3200,4 +3223,19 @@ fn failed_restart_rolls_back_outside_the_gui_loop_and_unblocks_input() {
     assert!(!d.ui.get_installing() && !d.ui.get_updating());
     assert!(d.ui.get_update_status().contains("更换"));
     assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_network_shows_interface_totals_and_week_without_app_tracking() {
+    let d = Desktop::new();
+    d.click(120., 270.);
+    d.draw();
+    assert!(d.ui.get_app_traffic().totals_only);
+    d.click(53., 312.);
+    d.draw();
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Week);
+    d.click(53., 312.);
+    d.click(43., 340.);
+    assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
 }

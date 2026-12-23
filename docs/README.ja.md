@@ -6,7 +6,7 @@
 
 **デスクトップの片隅で、PC の負荷を確認し、メモを取り、サーバーの様子をチェック。**
 
-[インストール手順](#ダウンロードと起動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+[インストール手順](#ダウンロードと起動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ![PulsePad の監視パネル、1 行の Mini、ライトテーマのタスク一覧、3 台の VPS](images/overview.png)
 
@@ -42,6 +42,19 @@ grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
   ./pulse_pad-linux-x86_64
 ```
 
+### Windows 10 / 11 · x64
+
+**`pulse_pad-windows-x86_64.exe`** と同じリリースのチェックサム一覧をダウンロードします。ダウンロード先で PowerShell を開き、次のコマンドで確認後、実行ファイルをダブルクリックします。Rust のインストールは不要です。アプリ内更新のため、書き込み可能なフォルダーに置いてください。
+
+```powershell
+$file = 'pulse_pad-windows-x86_64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
+'SHA-256 OK'
+```
+
+実行ファイルは未署名です。配布元とチェックサムを確認し、Windows のセキュリティ案内に従ってください。保存先は `%LOCALAPPDATA%\PulsePad` です。Windows では現在の通信速度、端末全体の通信量と直近 7 日間の統計を表示します。アプリ別の通信量ランキングは Ubuntu と macOS で利用できます。
+
 ### macOS · Apple Silicon
 
 初回は `PulsePad-macos-arm64.tar.gz` をダウンロードして検証します。
@@ -52,7 +65,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 `OK` と表示されたら展開し、**PulsePad.app** を「アプリケーション」にドラッグして開きます。アプリはアドホック署名済みで、Apple の公証は受けていません。初回起動がブロックされた場合は、配布元を信頼できることを確認してから「システム設定 → プライバシーとセキュリティ → このまま開く」を選択してください。
 
-どちらの環境でも歯車 → **版本与更新** で更新を確認できます。再度起動すると、既存のウィンドウの表示と非表示が切り替わります。
+どの環境でも歯車 → **版本与更新** で更新を確認できます。再度起動すると、既存のウィンドウの表示と非表示が切り替わります。
 
 ## ショートカット
 

@@ -8,14 +8,20 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    ffi::CStr,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr},
     sync::OnceLock,
     time::{Duration, Instant},
 };
 
 // Instant alone can exclude suspend time. Anchor a suspend-aware OS clock in
 // Instant's domain so existing differential samplers can use the same timestamps.
+#[cfg(windows)]
+fn boot_clock() -> Option<Duration> {
+    Some(Duration::from_millis(unsafe {
+        windows_sys::Win32::System::SystemInformation::GetTickCount64()
+    }))
+}
+#[cfg(unix)]
 fn boot_clock() -> Option<Duration> {
     #[cfg(target_os = "linux")]
     let clock = libc::CLOCK_BOOTTIME;
@@ -88,6 +94,11 @@ impl Addresses {
 }
 
 // Both the address drawer and VPS probes need the interface that owns an IP.
+#[cfg(windows)]
+pub(crate) use native::for_each_address;
+#[cfg(unix)]
+use std::{ffi::CStr, net::Ipv6Addr};
+#[cfg(unix)]
 pub(crate) fn for_each_address(mut visit: impl FnMut(&str, IpAddr)) -> bool {
     let mut head = std::ptr::null_mut();
     if unsafe { libc::getifaddrs(&mut head) } != 0 {

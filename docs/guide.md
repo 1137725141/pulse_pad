@@ -10,7 +10,7 @@
 
 以下快捷键在 PulsePad 窗口获得焦点时生效。切页用的是数字键，Mac 上也按 Control。
 
-| 操作 | Ubuntu | macOS |
+| 操作 | Ubuntu / Windows | macOS |
 | --- | --- | --- |
 | 监控 / 备忘 / VPS | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | `⌃1` / `⌃2` / `⌃3` |
 | 新增待办 / 新建笔记 | `Ctrl+T` / `Ctrl+N` | `⌘T` / `⌘N` |
@@ -38,6 +38,8 @@ printf '%s\n' "$HOME/.local/bin/pulse_pad"
 - **鼠标穿透**　在「外观与窗口」中开启后，可直接操作面板后方的窗口，仅本次有效。有键盘焦点时按 `Ctrl+Shift+X` 或 `⌘⇧X` 切换。如果点不到窗口，再启动一次程序或用托盘的显示菜单即可恢复。
 
 ## 本机监控
+
+**Windows 读数说明**　Storage 监控 Windows 所在的系统盘，与程序放在哪个盘无关。目录按文件逻辑大小估算，跳过无权限目录和目录联接等重解析点，硬链接可能重复计数。进程内存取工作集，同名程序相加可能重复计算共享页。内存抽屉显示分页文件用量，CPU 不显示温度。确认关闭进程时向可见窗口发送 WM_CLOSE，不强制终止后台服务。
 
 ### 回看最近一分钟
 
@@ -81,6 +83,8 @@ Top 10 的单进程视图提供结束按钮，第二次在 3 秒内确认才发�
 macOS 通过 Mach 读取总 CPU 和单核峰值，缺少温度读数时隐藏温度徽章。内存使用内部页减去可清除页，再加 wired 页和压缩器页。Top 10 从 libproc 读取各进程的 CPU 和物理内存占用（physical footprint），按最外层 `.app` 分组后求和。网络读取 AF_LINK 接口计数，保留 `en*` 和 `utun*`，默认隐藏回环及系统辅助接口。根目录排名只计算根卷内可读的目录，跳过 `/System/Volumes`、外部卷以及位于其他设备的 Data 卷 firmlink。
 
 ## 网络与流量
+
+Windows 提供网卡实时速率、常见以太网、无线和移动网络接口的整机流量及七日统计。下文的应用流量排行仅适用于 Ubuntu 与 macOS。
 
 在「设置 → 网络与预警」指定网卡，或让 PulsePad 自动选择。候选网卡的吞吐量连续 4 秒高出当前网卡 20% 才会切换。当前网卡消失时立即重选。每张网卡各自保留 60 秒上下行历史。
 
@@ -179,7 +183,7 @@ macOS 用原生 NSPasteboard，在剪贴板页和复制后短时加快检查。X
 
 ## 数据与配置
 
-Ubuntu 默认目录为 `~/.config/pulse_pad/`，支持 `XDG_CONFIG_HOME`。macOS 默认目录为 `~/Library/Application Support/pulse_pad/`。两端设置绝对路径 `PULSE_PAD_CONFIG_DIR` 可直接指定存放文件的目录。首次启动会生成 `config.toml`，备忘保存在同目录的 `memos.json`。迁移数据目录前先退出程序，将上述文件复制到新目录。同一台机器如需继续统计流量，请一并迁移已有的 `traffic.json` 或 `agent-traffic.json`，不要跨主机复用计数。编辑 TOML 后重启。
+Ubuntu 默认目录为 `~/.config/pulse_pad/`，支持 `XDG_CONFIG_HOME`。macOS 默认目录为 `~/Library/Application Support/pulse_pad/`。Windows 默认目录为 `%LOCALAPPDATA%\PulsePad`。三端设置绝对路径 `PULSE_PAD_CONFIG_DIR` 可直接指定存放文件的目录。首次启动会生成 `config.toml`，备忘保存在同目录的 `memos.json`。迁移数据目录前先退出程序，将上述文件复制到新目录。同一台机器如需继续统计流量，请一并迁移已有的 `traffic.json` 或 `agent-traffic.json`，不要跨主机复用计数。编辑 TOML 后重启。
 
 下面是示例配置。先退出 PulsePad，按需修改现有键，避免重复定义表。网卡名仅作示意。网卡过滤支持精确名称和末尾带 `*` 的前缀，单独开关优先于过滤条件。旧版的 `pinned` 设置会继续生效。可在文件末尾加入[网络检查](#地址与可选的-tcp-检查)或[远端主机](vps.md#可选的手动配置)。
 
@@ -226,6 +230,8 @@ docker0 = false
 展开设置中的「版本与更新」可查看当前版本，更新仓库默认预填 `1137725141/pulse_pad`，可自行覆盖。启动检查和手动检查都在后台运行，支持 `HTTPS_PROXY`、`https_proxy`、`ALL_PROXY`、`all_proxy` 和 `NO_PROXY`。
 
 齿轮上的小圆点表示有新版本。点击「更新并重启」会下载对应平台的二进制及同版校验清单，按 SHA-256 校验、保存配置和备忘、原子替换并重启。下载时能看到进度和已收大小，服务器未提供总大小时只显示已收大小。下载或校验出错时保留原程序。窗口预检和替换在后台进行，交接期间暂时锁定操作。重启前会单独验证新版本的原生窗口初始化，再交接单例锁。安装位置权限、启动与网络错误均显示在更新卡片中。更新来源由设置中的 GitHub 仓库决定。
+
+Windows 使用 `pulse_pad-windows-x86_64.exe`。更新时将正在运行的程序在原目录改名保留，验证新窗口，启动失败时恢复旧文件。开机自启使用当前用户启动文件夹中的快捷方式。卸载前关闭自启并退出，删除程序文件即可，用户数据保留。
 
 Linux 优先取 `pulse_pad-linux-x86_64`，旧 Release 可回退到 `pulse_pad`。Mac 取 `pulse_pad-macos-arm64`。已安装的应用还会校验同版压缩包，核对二进制与签名资源，然后原子切换 `Contents`。更新需要当前用户对安装位置有写权限。
 

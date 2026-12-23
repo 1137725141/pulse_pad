@@ -165,7 +165,7 @@ export struct SpeedRow {
 export struct DayRow { label: string, up: string, down: string, fraction: float }
 export struct WeekUsage { days: [DayRow], coverage: int, up: string, down: string }
 export struct AppTraffic {
-    period: TrafficPeriod, saved: bool, today-up: string, today-down: string,
+    period: TrafficPeriod, totals-only: bool, saved: bool, today-up: string, today-down: string,
     month-up: string, month-down: string, caption: string,
     uploads: [DetailRow], downloads: [DetailRow],
     speeds: [SpeedRow], week: WeekUsage,

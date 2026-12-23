@@ -61,11 +61,25 @@ pub fn now() -> u64 {
         .as_millis() as u64
 }
 
+#[cfg(unix)]
+pub(crate) use libc::mktime;
+#[cfg(windows)]
+extern "C" {
+    #[link_name = "_mktime64"]
+    pub(crate) fn mktime(time: *mut libc::tm) -> libc::time_t;
+}
 pub(crate) fn local_date(ms: u64) -> Option<libc::tm> {
     let seconds = libc::time_t::try_from(ms / 1000).ok()?;
     let mut tm = MaybeUninit::uninit();
     // localtime_r initializes tm on success and uses caller-owned storage.
-    unsafe { (!libc::localtime_r(&seconds, tm.as_mut_ptr()).is_null()).then(|| tm.assume_init()) }
+    #[cfg(windows)]
+    unsafe {
+        (libc::localtime_s(tm.as_mut_ptr(), &seconds) == 0).then(|| tm.assume_init())
+    }
+    #[cfg(unix)]
+    unsafe {
+        (!libc::localtime_r(&seconds, tm.as_mut_ptr()).is_null()).then(|| tm.assume_init())
+    }
 }
 
 pub fn timestamp(ms: u64, list: bool) -> String {

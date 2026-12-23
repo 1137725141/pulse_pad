@@ -11,7 +11,7 @@ pub(crate) fn draft(at: u64, tomorrow: bool) -> ReminderDraft {
         t.tm_mday += 1;
         t.tm_isdst = -1;
         // Normalize calendar days, including month rollovers and DST.
-        if unsafe { libc::mktime(&mut t) } < 0 {
+        if unsafe { crate::memo::mktime(&mut t) } < 0 {
             return ReminderDraft::default();
         }
     }
@@ -67,7 +67,7 @@ fn parse(date: &str, time: &str) -> Option<u64> {
     (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min) = expected;
     t.tm_sec = 0;
     t.tm_isdst = -1;
-    let secs = u64::try_from(unsafe { libc::mktime(&mut t) }).ok()?;
+    let secs = u64::try_from(unsafe { crate::memo::mktime(&mut t) }).ok()?;
     ((t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min) == expected).then_some(secs * 1000)
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn next(at: u64, now: u64, kind: u8) -> Option<u64> {
         day.tm_min = original.tm_min;
         day.tm_sec = 0;
         day.tm_isdst = -1;
-        let stamp = u64::try_from(unsafe { libc::mktime(&mut day) })
+        let stamp = u64::try_from(unsafe { crate::memo::mktime(&mut day) })
             .ok()?
             .checked_mul(1000)?;
         if stamp > now

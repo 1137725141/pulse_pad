@@ -3,8 +3,12 @@ name = "pulse_pad"
 version = "1.9.0"
 edition = "2021"
 rust-version = "1.85"
-description = "A compact Ubuntu and macOS system monitor and notepad"
+description = "A compact Ubuntu, Windows and macOS system monitor and notepad"
 publish = false
+
+[[bin]]
+name = "pulse_pad"
+path = "src/entry.rs"
 
 [dependencies]
 semver = "1"
@@ -18,6 +22,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 slint = { version = "=1.12.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows-sys = { version = "0.60.2", features = [
+    "Wdk_System_SystemInformation", "Win32_System_WindowsProgramming", "Win32_System_RemoteDesktop", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security",
+    "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Power",
+    "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation",
+    "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "=5.7.1"

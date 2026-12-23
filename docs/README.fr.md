@@ -6,7 +6,7 @@
 
 **Surveillez votre ordinateur, prenez des notes et suivez vos serveurs dans un petit panneau sur le bureau.**
 
-[Installation](#téléchargement-et-premier-lancement) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+[Installation](#téléchargement-et-premier-lancement) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ![Le moniteur de PulsePad, la vue Mini, une liste de tâches en thème clair et trois VPS](images/overview.png)
 
@@ -42,6 +42,19 @@ grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
   ./pulse_pad-linux-x86_64
 ```
 
+### Windows 10 / 11 · x64
+
+Téléchargez **`pulse_pad-windows-x86_64.exe`** et le fichier de sommes de contrôle de la même version. Ouvrez PowerShell dans le dossier de téléchargement et lancez les commandes ci-dessous. Après vérification, double-cliquez sur le fichier. Rust n’est pas nécessaire. Choisissez un dossier accessible en écriture pour les mises à jour intégrées.
+
+```powershell
+$file = 'pulse_pad-windows-x86_64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
+'SHA-256 OK'
+```
+
+L’exécutable n’est pas signé. Vérifiez la provenance et la somme de contrôle, puis suivez les consignes de sécurité de Windows. Les données sont dans `%LOCALAPPDATA%\PulsePad`. Windows affiche les débits, le trafic total et les sept derniers jours. Les classements par application sont disponibles uniquement sur Ubuntu et macOS.
+
 ### macOS · Apple Silicon
 
 Pour une première installation, vérifiez l’archive `PulsePad-macos-arm64.tar.gz`.
@@ -52,7 +65,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 Une fois le message `OK` affiché, décompressez l’archive, faites glisser **PulsePad.app** dans Applications et ouvrez-la. L’app porte une signature ad hoc et n’a pas été notariée par Apple. Si macOS bloque le premier lancement, assurez-vous de la provenance du fichier avant de choisir **Réglages Système → Confidentialité et sécurité → Ouvrir quand même**.
 
-Sur les deux plateformes, cliquez sur la roue dentée puis sur **版本与更新** pour rechercher les mises à jour. Relancer PulsePad affiche ou masque la fenêtre existante.
+Sur les trois plateformes, cliquez sur la roue dentée puis sur **版本与更新** pour rechercher les mises à jour. Relancer PulsePad affiche ou masque la fenêtre existante.
 
 ## Raccourcis clavier
 

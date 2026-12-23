@@ -6,7 +6,7 @@
 
 **在桌面一角查看系統負載、記下待辦、掌握 VPS 狀態。**
 
-[安裝步驟](#下載與啟動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+[安裝步驟](#下載與啟動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ![PulsePad 的系統監控、單行 Mini、淺色待辦清單和三台 VPS 的狀態](images/overview.png)
 
@@ -42,6 +42,19 @@ grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
   ./pulse_pad-linux-x86_64
 ```
 
+### Windows 10 / 11 · x64
+
+下載 **`pulse_pad-windows-x86_64.exe`** 與同一版本的校驗清單。在下載目錄開啟 PowerShell，執行下列指令。驗證成功後按兩下執行檔即可，不必安裝 Rust。請將檔案放在帳號可寫入的固定資料夾，方便日後在應用程式內更新。
+
+```powershell
+$file = 'pulse_pad-windows-x86_64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
+'SHA-256 OK'
+```
+
+執行檔尚未簽署。請確認下載來源與校驗結果，並遵循 Windows 安全提示。資料存放於 `%LOCALAPPDATA%\PulsePad`。Windows 版提供即時網速、整機流量和七日統計。應用程式流量排行目前僅支援 Ubuntu 和 macOS。
+
 ### macOS · Apple Silicon
 
 首次安裝請先驗證 `PulsePad-macos-arm64.tar.gz` 壓縮檔。
@@ -52,7 +65,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 看到 `OK` 後解壓縮，將 **PulsePad.app** 拖入「應用程式」並開啟。程式採用臨時簽章，未經 Apple 公證。若 macOS 阻擋首次啟動，確認來源可信後，在「系統設定 → 隱私權與安全性」選擇「強制打開」。
 
-兩個平台都可以點齒輪 → **版本与更新** 檢查更新。再次啟動 PulsePad 會顯示或隱藏現有視窗。
+三個平台都可以點齒輪 → **版本与更新** 檢查更新。再次啟動 PulsePad 會顯示或隱藏現有視窗。
 
 ## 常用快速鍵
 

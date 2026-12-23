@@ -2,10 +2,13 @@
 //! global focus totals never travel back in time with a restored note.
 use super::{invalid, Memo, NoteItem, Task};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -44,16 +47,30 @@ fn entry(file: &File, slot: u8) -> io::Result<Entry> {
     }
     Ok(Entry {
         slot,
+        #[cfg(unix)]
         inode: m.ino(),
+        #[cfg(windows)]
+        inode: crate::platform::file_id(file)?,
+
         modified: m.modified()?,
     })
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    let file = options.read(true).open(path)?;
+    #[cfg(windows)]
+    if file.metadata()?.file_attributes()
+        & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+        != 0
+    {
+        return Err(invalid("unexpected snapshot link"));
+    }
+    Ok(file)
 }
 
 fn list(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -268,6 +285,7 @@ mod tests {
         assert_eq!(history.labels(d).unwrap().len(), 5);
         for f in list(d).unwrap() {
             let p = path(d, f.slot);
+            #[cfg(unix)]
             assert_eq!(fs::metadata(&p).unwrap().mode() & 0o777, 0o600);
             assert!(!fs::read_to_string(&p).unwrap().contains("not in history"));
         }
@@ -324,6 +342,9 @@ mod tests {
         assert!(history.restore(d, 0, &mut m).is_err());
         history.labels(d).unwrap();
         assert!(history.restore(d, 0, &mut m).is_err());
+        #[cfg(windows)]
+        fs::create_dir(path(d, 1)).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(d.join("memos.json"), path(d, 1)).unwrap();
         assert!(history.labels(d).is_err());
         assert_eq!(m.tasks[0].text, "keep");

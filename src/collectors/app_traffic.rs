@@ -24,6 +24,25 @@ mod platform;
 #[path = "macos/socket_stats.rs"]
 mod socket_stats;
 
+// Windows interface totals are available without privileges. Do not start
+// a flow worker or enable per-connection tracking on the user's system.
+#[cfg(windows)]
+mod platform {
+    pub const COVERAGE: &str = "采样不可用";
+    #[derive(Default)]
+    pub struct Source;
+    impl Source {
+        pub(super) fn sample(
+            &mut self,
+            _: &mut Vec<super::Flow>,
+            _: &super::AtomicBool,
+        ) -> Option<()> {
+            None
+        }
+    }
+}
+
+#[cfg(unix)]
 const MAX_FLOWS: usize = 4096;
 const MAX_APPS: usize = 512;
 const TOP: usize = 5;
@@ -392,7 +411,7 @@ impl Worker {
             receive,
             live: None,
             expanded,
-            available: thread.is_some(),
+            available: !cfg!(windows) && thread.is_some(),
             last_request: None,
             cadence: Duration::ZERO,
             thread,
@@ -451,7 +470,7 @@ impl Worker {
         // Drain completed work even when skipping this tick. The socket
         // counters are cumulative and keep their own calendar baseline.
         let tick = super::summary::now();
-        if self.due(tick) {
+        if !cfg!(windows) && self.due(tick) {
             if let Some(send) = &self.send {
                 if send
                     .try_send(Job::Sample(SampleTime { now, day, month }))

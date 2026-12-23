@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -332,6 +333,7 @@ pub fn invalid(e: impl std::fmt::Display) -> io::Error {
 
 // Rust uses F_FULLFSYNC for File::sync_all on Apple. Use the directory
 // fsync operation after renaming an already-synced regular file.
+#[cfg(unix)]
 pub fn sync_directory(dir: &fs::File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
     loop {
@@ -358,12 +360,10 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let tmp = dir.join(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-        {
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.write(true).create_new(true).open(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -373,8 +373,13 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, path)?;
-        sync_directory(&fs::File::open(dir)?)
+        #[cfg(unix)]
+        {
+            fs::rename(&tmp, path)?;
+            sync_directory(&fs::File::open(dir)?)
+        }
+        #[cfg(windows)]
+        crate::platform::commit_file(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);

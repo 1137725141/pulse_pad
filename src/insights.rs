@@ -74,7 +74,7 @@ impl Disk {
         };
         t.tm_mday -= 7;
         t.tm_isdst = -1;
-        let prior = unsafe { libc::mktime(&mut t) };
+        let prior = unsafe { crate::memo::mktime(&mut t) };
         let change = |at| {
             traffic::date(at)
                 .and_then(|d| self.days.get(&d))

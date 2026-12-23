@@ -14,7 +14,10 @@ x11-dlopen = ["upstream/x11-dlopen", "tiny-xlib?/dlopen", "x11rb?/dl-libxcb"]
 
 # A crates.io patch can't re-import itself. Pin the original v0.4.6 commit
 # for Wayland, X11 visual validation and the non-SHM fallback.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 upstream = { package = "softbuffer", git = "https://github.com/rust-windowing/softbuffer", rev = "ad3bd6d2f930391e5840752a0f4514874821d5ea", default-features = false }
 
 [dependencies]

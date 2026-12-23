@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -35,10 +35,26 @@ jobs:
           test "$(uname -m)" = arm64
           brew install librsvg
       - name: Fetch locked dependencies and check rendering backends
+        shell: bash
         run: |
           cargo fetch --locked
           cargo tree --locked --offline -e normal --prefix none > "$RUNNER_TEMP/pulse-deps.txt"
           if grep -E '^(i-slint-renderer-(skia|femtovg)|femtovg|skia-safe|ash|glutin|wgpu) v' "$RUNNER_TEMP/pulse-deps.txt"; then exit 1; fi
+      - name: Test, build and exercise the portable Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PULSE_PAD_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'pad-test'
+          $env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
+          cargo test --locked --offline --target x86_64-pc-windows-msvc -- --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked --offline --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
+          $env:PULSE_PAD_PACKAGE_TEST = (Resolve-Path target/windows/pulse_pad-windows-x86_64.exe).Path
+          cargo test --locked --offline --target x86_64-pc-windows-msvc packaged_windows_upgrade -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B .github/check_windows.py $env:PULSE_PAD_PACKAGE_TEST
       - name: Test offline and build Release (Ubuntu)
         if: runner.os == 'Linux'
         run: |

@@ -2,11 +2,11 @@
 
 ## 1. 项目概览
 
-PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控与速记工具。文中命令均在源码仓库根目录运行，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
+PulsePad（`pulse_pad`）是 Ubuntu x86_64、Apple Silicon macOS 和 Windows x64 桌面系统监控与速记工具。文中命令均在源码仓库根目录运行，个人 GitHub 仓库为 [1137725141/pulse_pad](https://github.com/1137725141/pulse_pad)。
 
 - `Cargo.toml`、`Cargo.lock` 管理依赖，`build.rs` 编译 Slint UI 并推导默认更新仓库。
 - `rust-version` 声明可构建锁定依赖和项目源码的最低 Rust 版本。升级工具链时保留旧编译器可用的 API，静态检查可用 `cargo clippy --locked --offline -j 2 --all-targets -- -D warnings`。
-- `src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/collectors/linux/`、`src/collectors/macos/` 实现相同的采样接口，`src/platform/` 负责桌面集成，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
+- `src/entry.rs` 为桌面程序入口，Windows 使用 GUI 子系统。`src/main.rs` 连接窗口、事件与采样，`src/collectors/` 采集指标，`src/collectors/linux/`、`src/collectors/macos/`、`src/collectors/windows/` 实现相同的采样接口，`src/platform/` 负责桌面集成，`src/monitor.rs` 维护监控状态，`src/renderer/` 绘制软件图表。
 - `ui/app.slint` 和 `ui/theme.slint` 定义窗口与主题，`ui/components/`、`ui/pages/` 保存组件和页面。`assets/` 保存桌面图标与入口模板。
 - 根目录的 `install.sh`、`uninstall.sh` 管理当前用户的桌面安装。`.github/check_desktop.py` 做 X11 桌面回归，`.github/workflows/ci.yml` 和 `.github/workflows/release.yml` 分别负责 CI 和标签发版。
 
@@ -18,7 +18,7 @@ PulsePad（`pulse_pad`）是 Ubuntu 与 Apple Silicon macOS 桌面系统监控�
 | 本地调试版 | `./target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
 | 用户数据 | `~/.config/pulse_pad/` | `config.toml` 保存配置，`memos.json` 保存备忘。设置绝对路径 `XDG_CONFIG_HOME` 后，数据位于其 `pulse_pad/` 子目录。 |
 
-macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。两端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
+macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。Windows 使用便携版 `pulse_pad-windows-x86_64.exe`，数据保存在 `%LOCALAPPDATA%\PulsePad`，自启只写当前用户 Startup 目录下的 `PulsePad.lnk`。三端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
 
 ## 3. 技术与性能红线
 
@@ -28,6 +28,12 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 - Release 内存上限为 50,000,000 字节，目标 15–25 MB。Linux 的 `VmRSS`、macOS 进程的 `ri_phys_footprint` 均须严格低于上限。macOS 同时记录 `ri_resident_size`，用于分析共享驻留页等因素。1 秒刷新时，CPU、Memory 的 Top 10 抽屉在按应用和按进程视图下，单核 CPU 占用均须低于 3%。
 - 平台适配通过 `#[cfg(target_os = "...")]` 在编译期选择，平台依赖放入对应的 Cargo target 表。公共 UI、采样调度与历史缓冲复用同一实现。Linux 系统指标直接读取 `/proc`、`/sys`，或使用 `libc::statvfs`、Rust 标准库。采集器禁止派生子进程调用 `ps`、`top`、`df`、`du`、`free`、`sensors` 等命令。macOS 直接使用 Mach、sysctl、libproc、getifaddrs 和 statvfs，采集禁止调用 `vm_stat`、`netstat` 等命令。Apple Silicon 温度保持缺省。
 - 不加 GPU 监控、重型数据库或 `tokio` 等重型异步运行时。配置用 `toml`，备忘用 `serde_json`。沿用 `src/config.rs` 的原子写入，在目标文件同目录写临时文件、同步后 `rename`。
+
+### Windows 平台约束
+
+- Windows 10 / 11 x64 共用 Slint 页面、主题与软件渲染。画布使用一张可复用的自顶向下 DIB 和 `UpdateLayeredWindow`。尺寸变化全绘，禁止保留失效 GDI 句柄。显示、托盘、会话锁定和剪贴板使用原生消息。单例事件按会话和数据目录隔离。Windows 配置写入使用同目录同步临时文件和 `MoveFileExW`。
+- CPU 读取处理器计时，内存压力读取原生低内存信号，分页文件只报实测值。进程读取工作集与启动时间，二次确认后仅请求窗口正常关闭。系统盘按逻辑文件大小排行，跳过重解析点。网络通过 IP Helper 读取真实接口和计数，保留七日视图，隐藏不支持的应用流量排行。Windows 不标注未经确认的 Tailscale 路径。
+- Windows 更新只接受 `pulse_pad-windows-x86_64.exe`，严格核对同版 SHA-256。原目录保留已验证身份的旧程序，新文件窗口预检或进程启动失败须回滚。禁止绕过系统信任检查或要求用户关闭安全保护。
 
 ## 4. 核心 UI 与功能不变量
 
@@ -103,9 +109,11 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，安装测试依赖（含 python3-tk）后运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py`。涉及自动跟随系统时，安装 python3-dbus、python3-gi 和 dbus-daemon，在独立 Xvfb 下运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py`，仅连接测试专用总线，验证主题跟随、锁屏释放进程句柄与解锁恢复。桌面回归不得继承宿主会话总线。涉及画布时在独立 Xvfb 下另跑 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1`，覆盖 1x / 2x 两档缩放、局部重绘与连续 32,768 帧的堆增长及画布释放。`check_desktop.py` 实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜和实时网速榜，在 1 秒刷新下连续采样 60 秒，另从独立进程测量深色监控、日间监控、Mini 与隐藏后台，每组预热 10 秒后测量至少 61 秒。用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
-推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测 CPU 和 Memory 的四种视图，以及本机 Network 的应用流量双榜和实时网速榜。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影、原生整窗 Alpha 和实际像素中背景与文字的不透明度。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。另用四个独立进程分别测深色监控、日间监控、Mini 和后台降频状态，执行相同的内存、净增长及单核 CPU 门禁。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。六种展开状态与四种常驻状态均须输出并通过。
+推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）和 `windows-latest`（MSVC x64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测 CPU 和 Memory 的四种视图，以及本机 Network 的应用流量双榜和实时网速榜。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影、原生整窗 Alpha 和实际像素中背景与文字的不透明度。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。另用四个独立进程分别测深色监控、日间监控、Mini 和后台降频状态，执行相同的内存、净增长及单核 CPU 门禁。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。六种展开状态与四种常驻状态均须输出并通过。
 
-## 6. Git 身份、推送 main、双端 CI 与发版权限
+Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 `scripts/package_windows.ps1`。校验 PE 架构、GUI 子系统、文件版本、成品预检及更新回滚。用 `.github/check_windows.py` 在隔离目录验证真实窗口、单例切换、默认面板和 CPU、Memory 抽屉的资源消耗。每组预热 10 秒后测量至少 61 秒，进程峰值工作集须低于 50,000,000 字节，单核 CPU 须低于 3%。交叉编译不能替代原生 Windows CI。
+
+## 6. Git 身份、推送 main、三端 CI 与发版权限
 
 修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱，不得以全局配置替代本地校验。
 
@@ -124,15 +132,15 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 1. **在原仓库提交并推送。** 第 5 节门禁与上述身份校验通过后，执行 `git add -- <本次改动路径>`，检查 `git diff --cached --check` 与 `git diff --cached`。按第 8 节扫描暂存内容和拟用提交信息，通过后按 Conventional Commits 在 `main` 提交，记录 `git rev-parse HEAD`，再执行 `git push origin main`。
 2. **沙箱审批。** 在 `workspace-write` + `on-request` 下，若 `.git` 只读或网络隔离阻止暂存、提交、推送或查询 CI，直接为对应命令申请沙箱外执行权限。用户放行后在原仓库继续。审批被拒或当前策略无法弹出审批时，报告具体命令、原因和已完成步骤，保留工作区供恢复执行。
-3. **自动跟踪 Desktop CI。** 推送后用 `gh run list -R 1137725141/pulse_pad --workflow ci.yml --branch main --commit <SHA> --event push --json databaseId,status,conclusion` 定位本次提交。用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待两个任务结束，核对 head SHA 及 Ubuntu、macOS 两个 verify 任务均为 success。旧版 gh 缺少过滤参数时，用 Actions REST API 按工作流、分支、事件与完整 SHA 精确匹配，再 watch 对应运行。
+3. **自动跟踪 Desktop CI。** 推送后用 `gh run list -R 1137725141/pulse_pad --workflow ci.yml --branch main --commit <SHA> --event push --json databaseId,status,conclusion` 定位本次提交。用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待三个任务结束，核对 head SHA 及 Ubuntu、macOS、Windows 三个 verify 任务均为 success。旧版 gh 缺少过滤参数时，用 Actions REST API 按工作流、分支、事件与完整 SHA 精确匹配，再 watch 对应运行。
 4. **自动修复上限。** 任一端失败即执行 `gh run view <id> -R 1137725141/pulse_pad --log-failed`，依据日志修复，再执行全套本地门禁、身份校验、暂存扫描、提交、推送和盯盘。单次任务最多自动修复重试三轮。三轮后仍失败，停止并报告失败的 SHA、运行、步骤、根因和未验证项。禁止通过放宽性能门限或跳过检查取得绿灯。
 
-**按当次指令发版。** 日常任务只推送 main。仅当用户在当前对话明确授权发布新版本时，在 main 的双端 Desktop CI 全绿后自动执行以下步骤：
+**按当次指令发版。** 日常任务只推送 main。仅当用户在当前对话明确授权发布新版本时，在 main 的三端 Desktop CI 全绿后自动执行以下步骤：
 
 1. 确认目标版本、标签可用且远端 main 对应已验证的提交。升级 `Cargo.toml` 中的包版本，运行 `cargo update --offline -p pulse_pad` 并核对锁文件差异。
-2. 执行本地测试、Release 构建、身份校验与第 8 节的暂存文件及提交信息扫描。提交 `chore: release vX.Y.Z`，推送 main。按发布提交的 SHA 核验双端 CI。
+2. 执行本地测试、Release 构建、身份校验与第 8 节的暂存文件及提交信息扫描。提交 `chore: release vX.Y.Z`，推送 main。按发布提交的 SHA 核验三端 CI。
 3. 在通过验证的发布提交上执行 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。按标签和 SHA 找到 release.yml 的 **Publish desktop release**，用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待完成。
-4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产和 `SHA256SUMS.txt`。报告 Release 链接与校验结果。
+4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产、Windows x64 便携程序和 `SHA256SUMS.txt`。报告 Release 链接与校验结果。
 
 禁止强推、移动已发布的标签、绕过 `scripts/check_public.py` 或 `.githooks/commit-msg`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
 
@@ -142,7 +150,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 1. **改动**　说明行为变化，列出本次修改的文件。
 2. **验证**　给出 `cargo test` 通过数、`cargo build --release` 状态及警告情况，适用时列出测量条件、VmRSS、单核 CPU 和超限项。
-3. **提交与 CI**　给出提交哈希、`origin/main` 推送结果、当前分支和工作区状态。附上与推送 SHA 对应的 Actions 运行链接，分别列出 Ubuntu 和 macOS 任务结论。有阻塞时写明最后核实的步骤及待验证项。
+3. **提交与 CI**　给出提交哈希、`origin/main` 推送结果、当前分支和工作区状态。附上与推送 SHA 对应的 Actions 运行链接，分别列出 Ubuntu、macOS 和 Windows 任务结论。有阻塞时写明最后核实的步骤及待验证项。
 4. **本地运行**　提醒用户先验证调试效果，由用户自行安装桌面图标版。已授权发版时附标签、发布运行、附件和客户端更新结果。以下两种启动方式任选其一。
 
 **前台运行**

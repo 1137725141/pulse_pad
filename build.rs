@@ -54,6 +54,9 @@ fn scalable_note_masks(name: &str) {
 }
 
 fn main() {
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        windows_resources();
+    }
     scalable_note_masks("notes");
     scalable_note_masks("reading");
     println!("cargo:rerun-if-changed=src/repository.rs");
@@ -97,4 +100,76 @@ fn main() {
     } else {
         std::fs::remove_file(packed).expect("remove unused UI copy");
     }
+}
+
+// Use the target SDK's resource compiler. No icon loader or setup program
+// is needed at runtime. Keep the file version in sync with the Cargo package.
+fn windows_resources() {
+    use std::{env, path::PathBuf, process::Command};
+    println!("cargo:rerun-if-changed=assets/pulse_pad.ico");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let rc = out.join("pulse_pad.rc");
+    let version = env!("CARGO_PKG_VERSION");
+    let numbers = version.replace('.', ",");
+    std::fs::write(
+        &rc,
+        format!(
+            r#"
+1 ICON "assets/pulse_pad.ico"
+1 VERSIONINFO
+FILEVERSION {numbers},0
+PRODUCTVERSION {numbers},0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "FileDescription", "PulsePad\0"
+   VALUE "ProductName", "PulsePad\0"
+   VALUE "FileVersion", "{version}\0"
+   VALUE "ProductVersion", "{version}\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
+"#
+        ),
+    )
+    .unwrap();
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let output = out.join(if msvc { "pulse_pad.res" } else { "pulse_pad.o" });
+    let mut compiler = if msvc {
+        // Cargo can find the MSVC linker even outside a developer shell.
+        let kits = env::var_os("ProgramFiles(x86)")
+            .map(PathBuf::from)
+            .and_then(|p| std::fs::read_dir(p.join("Windows Kits/10/bin")).ok())
+            .and_then(|dirs| {
+                dirs.flatten()
+                    .map(|d| d.path().join("x64/rc.exe"))
+                    .filter(|p| p.is_file())
+                    .max()
+            });
+        let mut cmd = Command::new(kits.unwrap_or_else(|| "rc.exe".into()));
+        cmd.args(["/nologo", "/fo"]).arg(&output).arg(&rc);
+        cmd
+    } else {
+        let mut cmd = Command::new(
+            env::var_os("WINDRES").unwrap_or_else(|| "x86_64-w64-mingw32-windres".into()),
+        );
+        cmd.args(["-O", "coff", "-i"])
+            .arg(&rc)
+            .arg("-o")
+            .arg(&output);
+        cmd
+    };
+    assert!(compiler
+        .status()
+        .expect("run Windows SDK resource compiler")
+        .success());
+    println!("cargo:rustc-link-arg-bin=pulse_pad={}", output.display());
 }

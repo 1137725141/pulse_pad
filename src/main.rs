@@ -23,6 +23,7 @@ mod process_control;
 mod remote;
 mod renderer;
 mod repository;
+#[cfg_attr(windows, path = "platform/windows_instance.rs")]
 mod singleton;
 mod traffic_view;
 mod update;
@@ -105,7 +106,7 @@ struct Session {
     cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
     update_tag: RefCell<Option<update::Available>>,
     installing_update: Cell<bool>,
-    running_image: std::fs::Metadata,
+    running_image: update::Image,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
     update_rx: std::sync::mpsc::Receiver<UpdateResult>,
     disk: RefCell<insights::Disk>,
@@ -234,7 +235,7 @@ impl Session {
             cpu_cache: Default::default(),
             update_tag: Default::default(),
             installing_update: Cell::new(false),
-            running_image: std::fs::metadata(std::env::current_exe()?)?,
+            running_image: update::identity(&std::env::current_exe()?)?,
             update_tx,
             update_rx,
             browser: Default::default(),
@@ -547,7 +548,7 @@ impl Session {
             if reply.detail == Detail::Storage {
                 let mut browser = self.browser.borrow_mut();
                 browser.current.entries = reply.directories;
-                if browser.current.path == Path::new("/") {
+                if browser.current.path == collectors::storage::root() {
                     self.disk.borrow_mut().compare(&mut rows);
                 }
             }
@@ -861,7 +862,7 @@ impl Session {
         self.clear_trend(ui);
         ui.set_settings(entering);
         if entering {
-            ui.set_autostart(self.autostart_file.is_file());
+            ui.set_autostart(platform::autostart_enabled(&self.autostart_file));
         }
         self.render_tasks(ui);
         if ui.get_pad() && !ui.get_settings() && ui.get_notes_tab() {
@@ -1415,7 +1416,7 @@ impl Session {
             let file = &s.autostart_file;
             let result = std::env::current_exe()
                 .and_then(|exe| platform::set_autostart(file, !w.get_autostart(), &exe));
-            w.set_autostart(file.is_file());
+            w.set_autostart(platform::autostart_enabled(file));
             w.set_desktop_status(
                 result
                     .err()
@@ -1807,7 +1808,7 @@ impl Session {
                         return EventResult::PreventDefault;
                     }
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(windows, target_os = "macos"))]
                 WindowEvent::ThemeChanged(theme) => {
                     if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
                         ui.invoke_system_theme(*theme == winit::window::Theme::Light);
@@ -1823,7 +1824,7 @@ impl Session {
                             {
                                 window_geometry::apply_scale(&ui, base);
                             }
-                            #[cfg(target_os = "macos")]
+                            #[cfg(any(windows, target_os = "macos"))]
                             window.with_winit_window(|native| {
                                 if let Some(theme) = native.theme() {
                                     ui.invoke_system_theme(theme == winit::window::Theme::Light);
@@ -1997,7 +1998,7 @@ fn initialize(
     ui.set_version(format!("v{}", update::VERSION).into());
     ui.set_note_count(memo.notes.len() as i32);
     let s = Session::new(ui, dir, autostart_file, cfg, memo)?;
-    ui.set_autostart(s.autostart_file.is_file());
+    ui.set_autostart(platform::autostart_enabled(&s.autostart_file));
     s.connect(ui);
     s.focus_action(ui, "init");
     ui.set_readings(s.readings.clone().into());
@@ -2063,11 +2064,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(all(test, target_os = "macos"))]
     let _isolated_config = measure_macos::isolate()?;
+    #[cfg(unix)]
     let term = platform::block_termination(&[libc::SIGTERM])?;
     let dir = config::directory()?;
     let Some(mut instance) = singleton::Instance::acquire(&dir)? else {
         return Ok(());
     };
+    #[cfg(windows)]
+    update::cleanup_previous();
     let (cfg, memo) = load(&dir)?;
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -2083,7 +2087,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
     instance.watch(ui.as_weak())?;
     *s.instance.borrow_mut() = Some(instance);
+    #[cfg(unix)]
     let window = ui.as_weak();
+    #[cfg(unix)]
     platform::watch_termination(term, move || {
         window
             .upgrade_in_event_loop(|w| w.invoke_desktop_action("quit".into()))

@@ -4,11 +4,9 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
-pub struct Capacity {
-    pub available: f64,
-    pub used_percent: f64,
-    pub free_percent: f64,
+pub use super::capacity::Capacity;
+pub fn root() -> PathBuf {
+    PathBuf::from("/")
 }
 
 pub fn capacity() -> Option<Capacity> {

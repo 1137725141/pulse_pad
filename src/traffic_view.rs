@@ -121,6 +121,7 @@ impl Session {
         let totals = monitor.latest.traffic;
         let mut info = AppTraffic {
             period,
+            totals_only: cfg!(windows),
             saved: tracker.persistent(),
             today_up: total(totals.map(|t| t.today.up)),
             today_down: total(totals.map(|t| t.today.down)),

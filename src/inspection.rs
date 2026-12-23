@@ -11,7 +11,7 @@ fn folder_title(path: &Path) -> String {
     // Keep the current folder recognisable even when the complete path would
     // extend past the edge. Copy/open always receive the untouched PathBuf.
     let name = path.to_string_lossy().replace(char::is_control, " ");
-    if name == "/" {
+    if name == "/" || path == crate::collectors::storage::root() {
         return String::new();
     }
     let mut width = 0;
@@ -42,7 +42,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             current: Folder {
-                path: PathBuf::from("/"),
+                path: crate::collectors::storage::root(),
                 ..Folder::default()
             },
             parents: Vec::new(),
@@ -289,7 +289,9 @@ mod tests {
         assert_eq!(folder_title(Path::new("/")), "");
         let test = PathBuf::from("/").join("目录".repeat(24)).join("a\nb");
         let title = folder_title(&test);
-        assert!(title.starts_with('…') && title.ends_with("/a b"));
+        assert!(
+            title.starts_with('…') && title.ends_with(&format!("{}a b", std::path::MAIN_SEPARATOR))
+        );
         assert!(test.ends_with("a\nb"));
     }
     #[test]

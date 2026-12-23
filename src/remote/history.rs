@@ -608,6 +608,7 @@ impl Journal {
 mod tests {
     use super::*;
     use crate::collectors::traffic::{Bytes, Daily, Totals};
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     fn config() -> HostConfig {
@@ -662,6 +663,7 @@ mod tests {
         assert!(!raw.contains(&conf.url) && !raw.contains(&conf.name));
         assert!(!raw.contains(conf.inline_key.as_deref().unwrap()));
         assert!(!raw.contains("network") && !raw.contains("addresses"));
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
@@ -815,6 +817,7 @@ mod tests {
         for secret in [&conf.name, &conf.url, conf.inline_key.as_ref().unwrap()] {
             assert!(!raw.contains(secret));
         }
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o077,
             0

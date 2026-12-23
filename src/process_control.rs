@@ -7,6 +7,9 @@ pub fn terminate(who: ProcessIdentity) -> Result<(), String> {
     if birth(who.pid) != Some(who.born) {
         return Err("进程已退出或身份已改变".into());
     }
+    #[cfg(windows)]
+    return close_windows(who);
+    #[cfg(unix)]
     if unsafe { libc::kill(who.pid, libc::SIGTERM) } == 0 {
         Ok(())
     } else {
@@ -46,5 +49,42 @@ mod tests {
         })
         .is_err());
         assert!(birth(std::process::id() as i32).is_some());
+    }
+}
+
+#[cfg(windows)]
+use crate::collectors::native::birth;
+
+#[cfg(windows)]
+fn close_windows(who: ProcessIdentity) -> Result<(), String> {
+    use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
+    struct Request {
+        id: ProcessIdentity,
+        sent: bool,
+    }
+    unsafe extern "system" fn visit(window: HWND, param: LPARAM) -> i32 {
+        let req = &mut *(param as *mut Request);
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        if pid as i32 == req.id.pid
+            && IsWindowVisible(window) != 0
+            && GetWindow(window, GW_OWNER).is_null()
+            && birth(req.id.pid) == Some(req.id.born)
+        {
+            req.sent |= PostMessageW(window, WM_CLOSE, 0, 0) != 0;
+        }
+        1
+    }
+    let mut req = Request {
+        id: who,
+        sent: false,
+    };
+    unsafe {
+        EnumWindows(Some(visit), std::ptr::from_mut(&mut req) as isize);
+    }
+    if req.sent {
+        Ok(())
+    } else {
+        Err("没有可关闭的窗口".into())
     }
 }

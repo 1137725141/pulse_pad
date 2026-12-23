@@ -60,8 +60,27 @@ jobs:
           name: macos
           path: target/macos/
           if-no-files-found: error
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -Dwarnings -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and preflight the portable Windows app
+        shell: pwsh
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/windows/pulse_pad-windows-x86_64.exe
+          if-no-files-found: error
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -70,13 +89,28 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      - name: Verify both builds and publish one release
+      - name: Verify all three builds and publish one release
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cmp pulse_pad pulse_pad-linux-x86_64
-          set -- pulse_pad pulse_pad-linux-x86_64 pulse_pad-macos-arm64 PulsePad-macos-arm64.tar.gz
+          set -- pulse_pad pulse_pad-linux-x86_64 pulse_pad-macos-arm64 PulsePad-macos-arm64.tar.gz pulse_pad-windows-x86_64.exe
           sha256sum "$@" > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" "$@" SHA256SUMS.txt --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"
+          cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          ### 下载 · Downloads
+
+          | Platform | File |
+          | --- | --- |
+          | Windows 10 / 11 x64 | `pulse_pad-windows-x86_64.exe` |
+          | Ubuntu x86_64 | `pulse_pad-linux-x86_64` |
+          | macOS Apple Silicon | `PulsePad-macos-arm64.tar.gz` |
+
+          Windows 使用便携版。请从本页下载程序与 `SHA256SUMS.txt` 并验证后运行。Windows 版暂未签名。
+          The Windows app is portable and unsigned. Verify it against this release’s SHA-256 list before running.
+
+          [中文安装指南](https://github.com/1137725141/pulse_pad#下载与启动) · [Installation guide](https://github.com/1137725141/pulse_pad/blob/main/docs/README.en.md#download-and-run)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$@" SHA256SUMS.txt --verify-tag --generate-notes \
+            --notes-file "$RUNNER_TEMP/desktop-notes.md" --repo "$GITHUB_REPOSITORY"

@@ -14,6 +14,8 @@ For latency alone, save the service and click its reading for a [five-minute gra
 
 [Install the agent](#set-up-a-resource-host) · [Diagnose](#diagnose-a-problem) · [Alerts](#alerts-and-traffic-budgets) · [Update](#updating-an-agent) · [Manual setup](#manual-setup) · [API](#read-only-api)
 
+The Windows desktop can monitor the same hosts. On Windows the Tailscale direct or relay label is unavailable. Latency measurements and agent data still work. The installation steps below target Ubuntu servers.
+
 ## Set up a resource host
 
 The agent uses the same executable as the desktop app. It runs without a display, tray, clipboard or desktop updater. It serves HTTP. **Use an encrypted private network such as Tailscale and restrict access to your own devices. Keep the agent port private.**

@@ -2,13 +2,30 @@ use crate::repository::slug;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+#[cfg(any(unix, test))]
+use std::fs;
+#[cfg(unix)]
+use std::fs::File;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tempfile::NamedTempFile;
+
+#[cfg(unix)]
+pub type Image = fs::Metadata;
+#[cfg(unix)]
+pub fn identity(path: &Path) -> io::Result<Image> {
+    fs::metadata(path)
+}
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::replace;
+#[cfg(windows)]
+pub use windows::{cleanup_previous, identity, Image};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BINARY_LIMIT: u64 = 96 * 1024 * 1024;
@@ -117,6 +134,7 @@ fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option
     }
     let candidates: &[&str] = match (os, arch) {
         ("linux", "x86_64") => &["pulse_pad-linux-x86_64", "pulse_pad"],
+        ("windows", "x86_64") => &["pulse_pad-windows-x86_64.exe"],
         ("macos", "aarch64") => &["pulse_pad-macos-arm64"],
         _ => return Err("当前平台没有更新包".into()),
     };
@@ -225,6 +243,7 @@ fn receive(
     if total == 0 || hash.finalize()[..] != expected {
         return Err("SHA-256 校验失败".into());
     }
+    #[cfg(unix)]
     if !name.ends_with(".tar.gz") {
         file.as_file()
             .set_permissions(fs::Permissions::from_mode(0o755))
@@ -275,11 +294,13 @@ pub fn download(
 pub fn replace_and_restart(
     staged: Staged,
     exe: &Path,
-    running: &fs::Metadata,
+    running: &Image,
     status: &dyn Fn(&str),
 ) -> Result<()> {
     let launch = |path: &Path| {
         let mut command = Command::new(path);
+        #[cfg(windows)]
+        command.env("PULSE_PAD_OLD_ID", running.to_string());
         command.env("PULSE_PAD_RESTART_FROM", std::process::id().to_string());
         // Desktop launchers may leave the process in a deleted working directory.
         if let Some(dir) = path.parent() {
@@ -336,6 +357,7 @@ fn preflight(path: &Path) -> io::Result<()> {
     }
 }
 
+#[cfg(unix)]
 fn lock_running(dir: &Path, exe: &Path, running: &fs::Metadata) -> Result<File> {
     let lock = File::open(dir).map_err(local_error)?;
     use std::os::fd::AsRawFd;
@@ -349,10 +371,11 @@ fn lock_running(dir: &Path, exe: &Path, running: &fs::Metadata) -> Result<File> 
     Ok(lock)
 }
 
+#[cfg(unix)]
 fn replace(
     staged: NamedTempFile,
     exe: &Path,
-    running: &fs::Metadata,
+    running: &Image,
     launch: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<()> {
     let dir = exe.parent().ok_or("找不到安装目录")?;
@@ -424,6 +447,7 @@ mod tests {
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn restart_preflight_checks_arguments_exit_status_and_loader_failure() {
         let dir = tempfile::tempdir().unwrap();
@@ -497,7 +521,7 @@ mod tests {
             )
             .unwrap()
         };
-        let id = fs::metadata(&exe).unwrap();
+        let id = identity(&exe).unwrap();
         assert!(replace(staged(), &exe, &id, |_| Err(io::Error::other(
             "cannot launch"
         )))
@@ -512,6 +536,7 @@ mod tests {
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn verified_payload_can_be_executed_after_replace() {
         let tmp = tempfile::tempdir().unwrap();
@@ -531,9 +556,10 @@ mod tests {
 
     #[test]
     fn select_platform_assets_and_verify_only_the_matching_digest() {
-        let json = br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},{"name":"pulse_pad-macos-arm64"},{"name":"SHA256SUMS.txt"}]}"#;
+        let json = br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},{"name":"pulse_pad-macos-arm64"},{"name":"pulse_pad-windows-x86_64.exe"},{"name":"SHA256SUMS.txt"}]}"#;
         for (os, arch, asset) in [
             ("macos", "aarch64", "pulse_pad-macos-arm64"),
+            ("windows", "x86_64", "pulse_pad-windows-x86_64.exe"),
             ("linux", "x86_64", "pulse_pad-linux-x86_64"),
         ] {
             assert_eq!(
@@ -566,6 +592,7 @@ mod tests {
         let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  pulse_pad\n";
         let staged = stage(dir.path(), sum, "pulse_pad", &b"abc"[..]).unwrap();
         assert_eq!(fs::read(staged.path()).unwrap(), b"abc");
+        #[cfg(unix)]
         assert_eq!(
             staged.as_file().metadata().unwrap().permissions().mode() & 0o777,
             0o755

@@ -6,7 +6,7 @@
 
 **Monitor your computer, jot down tasks and check your servers in one small desktop panel.**
 
-[Install](#download-and-run) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+[Install](#download-and-run) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ![PulsePad showing local metrics, the single-line Mini view, a light task list and three VPS cards](images/overview.png)
 
@@ -42,6 +42,19 @@ grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
   ./pulse_pad-linux-x86_64
 ```
 
+### Windows 10 / 11 · x64
+
+Download **`pulse_pad-windows-x86_64.exe`** and the matching checksum file. Run the following in PowerShell from the download folder. After verification, double-click the executable. No installer or Rust toolchain is required. Keep it in a folder your account can write to for in-app updates.
+
+```powershell
+$file = 'pulse_pad-windows-x86_64.exe'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
+'SHA-256 OK'
+```
+
+The executable is unsigned. Verify the source and checksum and follow Windows security guidance. Data lives in `%LOCALAPPDATA%\PulsePad`. Windows shows live network speeds, machine totals and seven days of traffic. Per-app traffic rankings are available on Ubuntu and macOS only.
+
 ### macOS · Apple Silicon
 
 For a first installation, verify the `PulsePad-macos-arm64.tar.gz` archive.
@@ -52,7 +65,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 After you see `OK`, unpack the archive, drag **PulsePad.app** to Applications and open it. The app has an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, confirm that you trust the download before selecting **System Settings → Privacy & Security → Open Anyway**.
 
-On either platform, use the gear icon → **版本与更新** to check for updates. Launching PulsePad a second time shows or hides the existing window.
+On all three platforms, use the gear icon → **版本与更新** to check for updates. Launching PulsePad a second time shows or hides the existing window.
 
 ## Shortcuts
 

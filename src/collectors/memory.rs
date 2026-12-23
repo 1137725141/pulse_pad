@@ -45,7 +45,8 @@ pub struct Memory {
 
 impl Memory {
     pub fn measured_pressure(&self) -> bool {
-        self.pressure != Pressure::Unknown && (cfg!(target_os = "macos") || self.psi.is_some())
+        self.pressure != Pressure::Unknown
+            && (cfg!(any(windows, target_os = "macos")) || self.psi.is_some())
     }
     pub fn warning(&self) -> bool {
         if self.measured_pressure() {

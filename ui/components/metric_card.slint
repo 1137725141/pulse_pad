@@ -192,7 +192,8 @@ export component MetricCard inherits Rectangle {
         if root.show-periods: Rectangle {
             x: 0px; y: 3px; height: 20px; width: 139px;
             for tab[i] in ["实时网速", "近 7 天"]: Chip {
-                x: i * 76px; y: 0px; width: i == 0 ? 70px : 63px; height: parent.height; label: tab;
+                visible: i != 0 || !root.app-traffic.totals-only;
+                x: root.app-traffic.totals-only ? 0px : i * 76px; y: 0px; width: i == 0 ? 70px : 63px; height: parent.height; label: tab;
                 active: i == 0 ? root.app-traffic.period == TrafficPeriod.live-down || root.app-traffic.period == TrafficPeriod.live-up : root.app-traffic.period == TrafficPeriod.week;
                 description: (self.active ? "收起" : "查看") + tab;
                 triggered => { root.traffic-period(self.active ? root.app-traffic.period : i == 0 ? TrafficPeriod.live-down : TrafficPeriod.week); }

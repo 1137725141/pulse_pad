@@ -6,7 +6,11 @@ mod diagnosis;
 mod history;
 mod quota;
 mod resources;
+mod route;
+#[cfg(unix)]
 mod routes;
+#[cfg(windows)]
+use route as routes;
 mod transport;
 mod trend;
 use crate::{

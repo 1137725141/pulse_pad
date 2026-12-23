@@ -18,21 +18,7 @@ const SOCKET: &str = "/var/run/tailscaled.socket";
 const BUDGET: Duration = Duration::from_millis(200);
 const MAX_BYTES: usize = 512 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Route {
-    Direct,
-    PeerRelay,
-    Relay(String),
-}
-impl Route {
-    pub fn code(&self) -> &str {
-        match self {
-            Self::Direct => "direct",
-            Self::PeerRelay => "peer",
-            Self::Relay(code) => code,
-        }
-    }
-}
+pub(super) use super::route::Route;
 
 #[derive(Deserialize)]
 struct Status<'a> {

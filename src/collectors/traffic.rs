@@ -90,6 +90,20 @@ pub fn uptime_label(seconds: u64) -> String {
 }
 
 fn physical(name: &str) -> bool {
+    #[cfg(windows)]
+    if [
+        "Ethernet",
+        "Wi-Fi",
+        "WLAN",
+        "Cellular",
+        "以太网",
+        "无线网络连接",
+    ]
+    .iter()
+    .any(|prefix| name.starts_with(prefix))
+    {
+        return true;
+    }
     // Count common Ethernet (including cloud virtual NICs), Wi-Fi and cellular
     // adapters. Do not count the same bytes again on VPNs, bridges or containers.
     ["en", "eth", "wl", "ww", "usb", "rmnet", "em", "venet"]
@@ -119,10 +133,10 @@ pub(crate) fn periods(timestamp: u64) -> Option<(u64, u64)> {
     local.tm_sec = 0;
     local.tm_isdst = -1;
     // localtime_r provided a valid, initialized local calendar.
-    let day = u64::try_from(unsafe { libc::mktime(&mut local) }).ok()?;
+    let day = u64::try_from(unsafe { crate::memo::mktime(&mut local) }).ok()?;
     local.tm_mday = 1;
     local.tm_isdst = -1;
-    let month = u64::try_from(unsafe { libc::mktime(&mut local) }).ok()?;
+    let month = u64::try_from(unsafe { crate::memo::mktime(&mut local) }).ok()?;
     Some((day, month))
 }
 
@@ -498,6 +512,7 @@ mod tests {
     }
     #[test]
     fn legacy_ledger_accepts_desktop_rankings_and_keeps_them_private_on_restart() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("traffic.json");
@@ -539,6 +554,7 @@ mod tests {
         let reopened = Tracker::open(Some(path.clone()));
         assert_eq!(reopened.rankings(false).up, [("Files".into(), 15)]);
         assert_eq!(reopened.rankings(true).down, [("Files".into(), 70)]);
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
             0
