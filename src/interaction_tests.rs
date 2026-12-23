@@ -1944,7 +1944,7 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
             ""
         );
     };
-    let wait = |ready: fn(&ServerRow) -> bool| {
+    let wait = |stage: &str, ready: fn(&ServerRow) -> bool| {
         let limit = Instant::now() + Duration::from_secs(5);
         loop {
             d.session.deliver_hosts(&d.ui);
@@ -1952,7 +1952,13 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
             if ready(&row) {
                 return row;
             }
-            assert!(Instant::now() < limit, "timed out waiting for both links");
+            assert!(
+                Instant::now() < limit,
+                "{stage}: agent={:?}, comparison={:?}, has summary={}",
+                row.ping.status,
+                row.public_ping.status,
+                row.memory >= 0.
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     };
@@ -1973,7 +1979,9 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     let service = public.local_addr().unwrap().to_string();
     d.ui.invoke_open_vps();
     save(0, &key, &service);
-    let online = wait(|r| r.public_ping.status == LinkState::Connected && r.memory >= 0.);
+    let online = wait("both online", |r| {
+        r.public_ping.status == LinkState::Connected && r.memory >= 0.
+    });
     assert_eq!(online.ping.status, LinkState::Connected);
     assert!(online.problem.is_empty());
     worker.join().unwrap();
@@ -1997,7 +2005,14 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     // and the credential, even when the new public service refuses connections.
     let closed = listen().local_addr().unwrap().to_string();
     save(1, "", &closed);
-    let private_only = wait(|r| r.public_ping.status == LinkState::Offline);
+    // Winsock can retry a refused loopback connection beyond the 1.5 s
+    // probe budget. Either failure must discard the previous latency.
+    let private_only = wait("comparison failed", |r| {
+        r.public_ping.status == LinkState::Offline
+            || (cfg!(windows) && r.public_ping.status == LinkState::Timeout)
+    });
+    assert_eq!(private_only.public_ping.ms, 0);
+    assert_eq!(private_only.ping, online.ping);
     assert_eq!(private_only.memory, online.memory);
     assert_eq!(private_only.level, online.level);
     assert!(private_only.problem.is_empty());
@@ -2006,8 +2021,9 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     // With the agent gone, its link goes offline independently of the public one.
     save(1, "", &service);
     d.session.poll_hosts(&d.ui, true, false);
-    let public_only =
-        wait(|r| r.public_ping.status == LinkState::Connected && !r.problem.is_empty());
+    let public_only = wait("agent failed", |r| {
+        r.public_ping.status == LinkState::Connected && !r.problem.is_empty()
+    });
     assert_eq!(public_only.level, -1);
     assert_eq!(public_only.memory, online.memory);
     verify_tcp_only(&public);

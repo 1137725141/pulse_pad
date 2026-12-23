@@ -8,8 +8,15 @@ use std::{
 pub struct Focus {
     minutes: u64,
     remaining: Duration,
-    deadline: Option<Instant>,
+    state: State,
     link: Option<Link>,
+}
+
+#[derive(Clone, Copy)]
+enum State {
+    Stopped,
+    Running(Instant),
+    Paused,
 }
 
 #[derive(Clone, Copy)]
@@ -23,7 +30,7 @@ impl Focus {
         Self {
             minutes,
             remaining: Duration::from_secs(minutes * 60),
-            deadline: None,
+            state: State::Stopped,
             link: None,
         }
     }
@@ -34,16 +41,16 @@ impl Focus {
             rest,
             finished: false,
         });
-        f.deadline = Some(t + f.remaining);
+        f.state = State::Running(t + f.remaining);
         f
     }
     fn tick(&mut self, t: Instant) -> bool {
-        if let Some(end) = self.deadline {
+        if let State::Running(end) = self.state {
             self.remaining = end.saturating_duration_since(t);
             if self.remaining.is_zero() {
                 if let Some(link) = &mut self.link {
                     link.finished = true;
-                    self.deadline = None;
+                    self.state = State::Stopped;
                 } else {
                     *self = Self::new(self.minutes);
                 }
@@ -52,10 +59,11 @@ impl Focus {
         }
         false
     }
+    fn running(&self) -> bool {
+        matches!(self.state, State::Running(_))
+    }
     fn paused(&self) -> bool {
-        self.deadline.is_none()
-            && !self.remaining.is_zero()
-            && self.remaining < Duration::from_secs(self.minutes * 60)
+        matches!(self.state, State::Paused)
     }
     fn fraction(&self) -> f32 {
         self.remaining.as_secs_f32() / (self.minutes * 60) as f32
@@ -79,8 +87,8 @@ impl Focus {
         }
         match action {
             "reset" => *self = Self::new(self.minutes),
-            "toggle" if self.deadline.is_some() => self.deadline = None,
-            "toggle" => self.deadline = Some(t + self.remaining),
+            "toggle" if self.running() => self.state = State::Paused,
+            "toggle" => self.state = State::Running(t + self.remaining),
             value => {
                 if let Ok(minutes @ 1..=99) = value.parse::<u64>() {
                     *self = Self::new(minutes);
@@ -93,7 +101,7 @@ impl Focus {
     fn publish(&self, ui: &App) {
         ui.set_focus_minutes(self.minutes as i32);
         ui.set_focus_label(self.label().into());
-        ui.set_focusing(self.deadline.is_some());
+        ui.set_focusing(self.running());
         ui.set_focus_paused(self.paused());
         ui.set_focus_remaining(self.fraction());
     }
@@ -207,7 +215,7 @@ impl Session {
             let mut f = self.focus.borrow_mut();
             let resume = task.linked && f.link.is_some() && !replace;
             if !resume {
-                if !replace && (f.deadline.is_some() || f.paused() || f.link.is_some()) {
+                if !replace && (f.running() || f.paused() || f.link.is_some()) {
                     return;
                 }
                 for (i, task) in memo.tasks.iter_mut().enumerate() {
@@ -262,7 +270,7 @@ impl Session {
             self.cfg.borrow_mut().focus_minutes = f.minutes;
             self.save_config(ui);
         }
-        if f.deadline.is_none() {
+        if !f.running() {
             self.focus_clock.stop();
         } else if !self.focus_clock.running() {
             let weak = Rc::downgrade(self);
@@ -330,6 +338,24 @@ mod tests {
         assert_eq!(memo::Memo::load(&p).unwrap(), m);
     }
     #[test]
+    fn pause_in_the_starting_clock_tick_preserves_the_entire_round() {
+        let t = now();
+        let mut standalone = Focus::new(25);
+        standalone.action("toggle", t);
+        for mut f in [standalone, Focus::start_task(25, false, t)] {
+            f.action("toggle", t);
+            assert!(f.paused() && !f.running());
+            let resume = t + Duration::from_secs(3000);
+            assert!(!f.tick(resume));
+            assert_eq!(f.label(), "25:00");
+            f.action("toggle", resume);
+            assert!(!f.paused() && f.running());
+            assert!(f.tick(resume + Duration::from_secs(1500)));
+            assert!(!f.running() && !f.paused());
+        }
+    }
+
+    #[test]
     fn ring_freezes_on_pause_and_refills_at_expiry() {
         let t = now();
         let mut f = Focus::new(25);
@@ -363,6 +389,6 @@ mod tests {
         assert_eq!(f.label(), "45:00");
         f.action("toggle", t);
         f.action("reset", t);
-        assert!(f.deadline.is_none());
+        assert!(!f.running() && !f.paused());
     }
 }
