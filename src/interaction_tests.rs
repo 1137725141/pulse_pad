@@ -128,6 +128,17 @@ impl Desktop {
             .dispatch_event(WindowEvent::KeyReleased { text });
     }
 
+    fn check_private_key(&self, expected: &str) -> PathBuf {
+        let host = self.config().remote_hosts.remove(0);
+        assert!(host.inline_key.is_none());
+        let path = host.token_file.unwrap();
+        assert!(path.starts_with(&self.dir));
+        assert!(agent::credential(Some(&path), None).unwrap() == expected);
+        let config = std::fs::read_to_string(self.dir.join("config.toml")).unwrap();
+        assert!(!config.contains(expected) && config.contains("token_file"));
+        path
+    }
+
     fn config(&self) -> Config {
         load(&self.dir).unwrap().0
     }
@@ -1979,6 +1990,7 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     let service = public.local_addr().unwrap().to_string();
     d.ui.invoke_open_vps();
     save(0, &key, &service);
+    let original = d.check_private_key(&key);
     let online = wait("both online", |r| {
         r.public_ping.status == LinkState::Connected && r.memory >= 0.
     });
@@ -2016,7 +2028,7 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     assert_eq!(private_only.memory, online.memory);
     assert_eq!(private_only.level, online.level);
     assert!(private_only.problem.is_empty());
-    assert!(d.config().remote_hosts[0].inline_key.as_deref() == Some(&key));
+    assert!(d.check_private_key(&key) == original);
 
     // With the agent gone, its link goes offline independently of the public one.
     save(1, "", &service);
@@ -2068,7 +2080,8 @@ fn vps_upgrade_prefills_only_the_public_field_and_requires_a_private_target() {
     assert!(!d.ui.get_vps_setup());
     let cfg = d.config();
     let saved = &cfg.remote_hosts[0];
-    assert!(saved.url.ends_with(":2") && saved.inline_key.is_some());
+    assert!(saved.url.ends_with(":2"));
+    d.check_private_key(&format!("fixture-{}", std::process::id()));
     assert_eq!(saved.public_address.as_deref(), Some("127.0.0.1:1"));
 }
 
@@ -2734,7 +2747,7 @@ fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials(
     assert_eq!(d.ui.invoke_save_budget("50".into(), "18".into(), 1), "");
     assert_eq!(d.ui.get_frame_height(), 520.);
     let saved = d.config().remote_hosts.remove(0);
-    assert_eq!(saved.inline_key.as_deref(), Some(key.as_str()));
+    let original = d.check_private_key(&key);
     let budget = d.ui.get_hosts().row_data(0).unwrap().budget;
     assert_eq!((budget.gb, budget.reset, budget.direction), (50, 18, 1));
     d.ui.invoke_activate("cpu".into());
@@ -2753,6 +2766,7 @@ fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials(
         ""
     );
     assert_eq!(saved.quota, d.config().remote_hosts[0].quota);
+    assert!(d.check_private_key(&key) == original);
     assert_eq!(
         d.ui.invoke_configure_host(
             1,
@@ -2766,6 +2780,7 @@ fn vps_events_traffic_and_quota_editor_are_exclusive_and_keep_agent_credentials(
         ""
     );
     assert!(d.config().remote_hosts[0].quota.is_none());
+    assert!(original.is_file() && d.config().remote_hosts[0].token_file != Some(original));
 }
 
 #[test]

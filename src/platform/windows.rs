@@ -115,3 +115,102 @@ pub fn file_id(file: &fs::File) -> io::Result<u64> {
     }
     Ok((u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
 }
+
+// Apply the protected DACL at creation, before a single credential byte is
+// written. No inherited reader ACEs, even when the data directory is shared.
+pub fn create_credential(path: &Path) -> io::Result<fs::File> {
+    use std::{os::windows::io::FromRawHandle, ptr::null_mut};
+    use windows_sys::Win32::{
+        Foundation::{LocalFree, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+        Security::{Authorization::*, SECURITY_ATTRIBUTES},
+    };
+    let path = wide(path);
+    let mut descriptor = null_mut();
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            windows_sys::core::w!("D:P(A;;FA;;;SY)(A;;FA;;;OW)"),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let handle = CreateFileW(
+            path.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_DELETE | FILE_SHARE_WRITE,
+            &attributes,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        );
+        let result = if handle == INVALID_HANDLE_VALUE {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(fs::File::from_raw_handle(handle))
+        };
+        LocalFree(descriptor);
+        result
+    }
+}
+
+pub fn private_credential(file: &fs::File, metadata: &fs::Metadata) -> io::Result<bool> {
+    use std::{os::windows::fs::MetadataExt, ptr::null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::{Authorization::*, *},
+    };
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Ok(false);
+    }
+    let (mut owner, mut acl, mut descriptor) = (null_mut(), null_mut(), null_mut());
+    unsafe {
+        let error = GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut acl,
+            null_mut(),
+            &mut descriptor,
+        );
+        if error != 0 {
+            return Err(io::Error::from_raw_os_error(error as i32));
+        }
+        // GetSecurityInfo owns the owner SID, ACL and ACEs until LocalFree.
+        let private = !acl.is_null()
+            && !owner.is_null()
+            && (0..(*acl).AceCount).all(|index| {
+                let mut raw = null_mut();
+                if GetAce(acl, index.into(), &mut raw) == 0 {
+                    return false;
+                }
+                let header = &*raw.cast::<ACE_HEADER>();
+                match header.AceType {
+                    1 => true, // ACCESS_DENIED_ACE_TYPE
+                    0 => {
+                        let ace = &*raw.cast::<ACCESS_ALLOWED_ACE>();
+                        let sid = std::ptr::addr_of!(ace.SidStart).cast_mut().cast();
+                        EqualSid(sid, owner) != 0
+                            || [
+                                WinCreatorOwnerRightsSid,
+                                WinLocalSystemSid,
+                                WinBuiltinAdministratorsSid,
+                            ]
+                            .iter()
+                            .any(|kind| IsWellKnownSid(sid, *kind) != 0)
+                    }
+                    _ => false,
+                }
+            });
+        LocalFree(descriptor);
+        Ok(private)
+    }
+}

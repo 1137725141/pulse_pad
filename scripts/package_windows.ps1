@@ -20,6 +20,8 @@ try {
 $folder = New-Item -ItemType Directory -Force -Path target/windows
 $asset = Join-Path $folder.FullName 'pulse_pad-windows-x86_64.exe'
 Copy-Item -LiteralPath $inputFile.FullName -Destination $asset
+python -B scripts/check_artifacts.py $asset
+if ($LASTEXITCODE) { throw "Portable executable privacy check failed" }
 $check = Start-Process -FilePath $asset -ArgumentList '--update-check' -PassThru
 if (-not $check.WaitForExit(15000)) { $check.Kill(); throw "Window preflight timed out" }
 if ($check.ExitCode -ne 0) { throw "Window preflight failed" }

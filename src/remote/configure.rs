@@ -1,6 +1,10 @@
 use super::{Host, HostConfig};
 use crate::{agent::credential, App, Session};
-use std::net::IpAddr;
+use std::{
+    io::{self, Write},
+    net::IpAddr,
+    path::Path,
+};
 
 pub(crate) const LIMIT: usize = 3;
 
@@ -109,6 +113,32 @@ impl HostConfig {
         Ok(Some(address))
     }
 
+    // Only an explicit new input creates a file. Never rewrite an existing
+    // inline credential or a user-managed token_file while editing other fields.
+    fn stage_entered_key(&mut self, dir: &Path) -> io::Result<tempfile::TempPath> {
+        let value = self
+            .inline_key
+            .as_ref()
+            .ok_or_else(|| crate::config::invalid("missing new credential"))?;
+        std::fs::create_dir_all(dir)?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("host-").rand_bytes(16).suffix(".token");
+        #[cfg(unix)]
+        let mut file = builder.tempfile_in(dir)?;
+        #[cfg(windows)]
+        let mut file = builder.make_in(dir, crate::platform::create_credential)?;
+        file.write_all(value.as_bytes())?;
+        file.as_file().sync_all()?;
+        if credential(Some(file.path()), None)? != *value {
+            return Err(crate::config::invalid("credential verification failed"));
+        }
+        #[cfg(unix)]
+        crate::config::sync_directory(&std::fs::File::open(dir)?)?;
+        self.token_file = Some(file.path().to_owned());
+        self.inline_key = None;
+        Ok(file.into_temp_path())
+    }
+
     fn edit(
         old: Option<&Self>,
         name: &str,
@@ -212,6 +242,7 @@ impl Session {
         }
         let i = index as usize;
         let mut next = self.cfg.borrow().remote_hosts.clone();
+        let mut staged = None;
         if !ui.get_vps() || self.selected.get() != 0 || i > next.len().min(LIMIT) {
             return Err("请返回列表重试");
         }
@@ -246,6 +277,12 @@ impl Session {
             }) {
                 return Err("这个地址已经添加");
             }
+            if form.metrics && !form.secret_input.trim().is_empty() {
+                staged = Some(
+                    new.stage_entered_key(&self.dir)
+                        .map_err(|_| "保存失败，请检查目录权限")?,
+                );
+            }
             if i == 0 {
                 next.push(new);
             } else {
@@ -253,7 +290,21 @@ impl Session {
             }
         }
         let before = std::mem::replace(&mut self.cfg.borrow_mut().remote_hosts, next);
-        if !self.save_config(ui) {
+        let saved = self.save_config(ui);
+        if let Some(mut path) = staged {
+            // The directory sync can fail *after* the config rename. Only
+            // discard this attempt's new file if it is definitely unreferenced.
+            let published = saved
+                || match std::fs::read_to_string(self.dir.join("config.toml")) {
+                    Ok(text) => path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_none_or(|n| text.contains(n)),
+                    Err(err) => err.kind() != io::ErrorKind::NotFound,
+                };
+            path.disable_cleanup(published);
+        }
+        if !saved {
             self.cfg.borrow_mut().remote_hosts = before;
             return Err("保存失败，请检查目录权限");
         }
@@ -330,6 +381,34 @@ mod tests {
             assert!(endpoint(addr).is_err(), "{addr}");
         }
     }
+    #[test]
+    fn explicit_new_key_is_private_and_never_replaces_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = format!("{}-{}", std::process::id(), super::LIMIT);
+        let mut host = HostConfig::edit(None, "test", "localhost", true, &key, "").unwrap();
+        let staged = host.stage_entered_key(dir.path()).unwrap();
+        staged.keep().unwrap();
+        let first = host.token_file.clone().unwrap();
+        assert!(host.inline_key.is_none());
+        assert!(!toml::to_string(&host).unwrap().contains(&key));
+        assert!(credential(Some(&first), None).unwrap() == key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(first.metadata().unwrap().mode() & 0o777, 0o600);
+        }
+        let mut next = HostConfig::edit(Some(&host), "test", &host.url, true, &key, "").unwrap();
+        let cancelled = next.stage_entered_key(dir.path()).unwrap();
+        assert_ne!(next.token_file.as_ref(), Some(&first));
+        drop(cancelled);
+        assert!(!next.token_file.unwrap().exists());
+        assert!(credential(Some(&first), None).unwrap() == key);
+        let legacy = HostConfig::edit(None, "test", "localhost", true, &key, "").unwrap();
+        let unchanged =
+            HostConfig::edit(Some(&legacy), "edited", &legacy.url, true, "", "").unwrap();
+        assert!(unchanged.inline_key == legacy.inline_key && unchanged.token_file.is_none());
+    }
+
     #[test]
     fn credentials_do_not_follow_a_changed_address_or_downgrade() {
         let cfg = HostConfig {

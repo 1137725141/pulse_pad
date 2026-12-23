@@ -20,6 +20,22 @@ jobs:
       RUSTFLAGS: -Dwarnings
     steps:
       - uses: actions/checkout@v6
+        if: runner.os == 'Linux'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify public history, tag identities and privacy regressions
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B scripts/check_public.py --history
+          python3 -B scripts/test_public.py
+      # Inspect the actual contributor commits above, but still exercise
+      # GitHub's proposed merge on every platform for pull requests.
+      - uses: actions/checkout@v6
+        if: runner.os != 'Linux' || github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Ubuntu test dependencies
         if: runner.os == 'Linux'
@@ -48,7 +64,7 @@ jobs:
           $env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
           cargo test --locked --offline --target x86_64-pc-windows-msvc -- --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --release --locked --offline --target x86_64-pc-windows-msvc
+          python -B scripts/build_release.py --offline --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
           $env:PULSE_PAD_PACKAGE_TEST = (Resolve-Path target/windows/pulse_pad-windows-x86_64.exe).Path
@@ -66,14 +82,14 @@ jobs:
             --setenv=CARGO_BUILD_JOBS=2 --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
             --setenv="RUSTFLAGS=$RUSTFLAGS" --setenv="PULSE_PAD_CONFIG_DIR=$RUNNER_TEMP/pad-test" \
             --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
-            /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && cargo build --release --locked --offline' 2>&1 |
+            /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && python3 -B scripts/build_release.py --offline' 2>&1 |
             sed -unE 'p; s/^test ([[:alnum:]_:]+) \.\.\. FAILED$/::error title=Offline test failed::\1/p'
       - name: Test offline (Apple Silicon)
         if: runner.os == 'macOS'
         run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" cargo test --locked --offline -- --test-threads=1
       - name: Build Release (Apple Silicon)
         if: runner.os == 'macOS'
-        run: cargo build --release --locked --offline
+        run: python3 -B scripts/build_release.py --offline
       - name: Package and verify the signed app
         if: runner.os == 'macOS'
         run: scripts/package_macos_app.sh target/release/pulse_pad

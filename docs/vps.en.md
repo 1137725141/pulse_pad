@@ -27,7 +27,9 @@ The built-in instructions target an Ubuntu x86_64 server with systemd. The serve
 3. **Back in PulsePad**, choose **VPS → + 添加 → 资源监控**. Paste the address into **采集** and the token into **令牌**. The name and public comparison service are optional. Save the host. You can close SSH after the service starts.
 4. Open the host to see CPU, memory, disk and network activity. Expand CPU or Memory for the top ten apps or processes, or Storage for the five largest directories at the root. Remote views are read-only.
 
-PulsePad stores credentials entered in the app in the local `config.toml` with file mode `0600`, unencrypted. For a separate credential file, see [manual configuration](#configure-a-client-by-hand). Changing the agent address requires entering the token again. Editing only the public service preserves it. Switching to latency only removes the saved credential from the client configuration.
+Source builds store each newly entered token in a separate, unencrypted `host-*.token` file inside the user data directory. Only its `token_file` reference goes into `config.toml`. Existing inline or file credentials remain unchanged unless you explicitly enter a replacement. Editing the public service retains the credential. Changing the agent address requires a new entry. Removing a host or switching to latency only removes the reference and leaves private files intact.
+
+Use a regular, private file. On Ubuntu and macOS it must belong to the current account with no group or other permissions (typically `0600`). On Windows restrict its ACL to the owner, SYSTEM and administrators. Links, shared files and unreadable credentials are rejected without falling back to an inline value. See [manual configuration](#configure-a-client-by-hand).
 
 ### Service controls
 
@@ -87,7 +89,7 @@ Event and trend history in `vps-history.json` uses hashed host identifiers. It e
 The desktop updater covers the computer running PulsePad. A VPS service has a separate life cycle. If a working resource host lacks uptime or daily traffic, open **流量统计 → 如何更新**. This action appears after a successful sample that lacks the required fields.
 
 - **Published version.** Choose **复制 VPS 更新命令** and paste it into a private SSH session on the server as the original installation account.
-- **Local build.** From the source root on an Ubuntu x86_64 development machine with a Release build, run `bash scripts/update_vps_agent.sh`. Follow the prompts and verify the server fingerprint on first connection.
+- **Local build.** From the source root on an Ubuntu x86_64 development machine run `python3 -B scripts/build_release.py`, then `bash scripts/update_vps_agent.sh`. The helper checks a private snapshot before connecting and uploads those same bytes. Follow the prompts and verify the server fingerprint on first connection.
 
 Both paths are for services created by the built-in setup. They check the service, file digest and capabilities before replacing the binary. A failed restart or private listener check triggers rollback. The service configuration, credential and traffic ledger are preserved. For a custom deployment, update the executable used by your own service.
 

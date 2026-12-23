@@ -15,10 +15,39 @@ use std::{
 use subtle::ConstantTimeEq;
 
 pub type Rows = Vec<(String, f64)>;
+// Check the opened file, not a path that can change between stat and read.
+fn open_credential(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    #[cfg(unix)]
+    let private = {
+        use std::os::unix::fs::MetadataExt;
+        metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
+    };
+    #[cfg(windows)]
+    let private = crate::platform::private_credential(&file, &metadata)?;
+    if !metadata.is_file() || !private {
+        return Err(crate::config::invalid("expected a private credential file"));
+    }
+    Ok(file)
+}
+
 pub fn credential(path: Option<&Path>, inline: Option<&str>) -> io::Result<String> {
     let mut input = String::new();
     if let Some(path) = path {
-        std::fs::File::open(path)?
+        open_credential(path)?
             .take(1025)
             .read_to_string(&mut input)?;
     } else if let Some(value) = inline {
@@ -380,6 +409,25 @@ mod tests {
         assert!(installed_data_dir(&tmp.path().join("agent.token")).is_none());
         assert!(installed_data_dir(&dir.join("custom")).is_none());
         assert!(installed_data_dir(Path::new(".config/pulse_pad/agent.token")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn credentials_reject_shared_files_links_and_special_files_without_inline_fallback() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("key");
+        let link = temp.path().join("link");
+        let key = std::process::id().to_string();
+        std::fs::write(&file, &key).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(credential(Some(&file), Some(&key)).is_err());
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&file, &link).unwrap();
+        assert!(credential(Some(&link), Some(&key)).is_err());
+        assert!(credential(Some(temp.path()), None).is_err());
+        assert!(credential(Some(Path::new("/dev/null")), None).is_err());
+        assert!(credential(Some(&file), None).unwrap() == key);
     }
 
     #[test]

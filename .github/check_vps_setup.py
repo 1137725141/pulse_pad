@@ -1,9 +1,11 @@
 """Exercise the pasted installer offline. No real network, login or systemd access."""
 from hashlib import sha256
 import fcntl
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -64,7 +66,8 @@ case "$cmd" in
     [[ $# == 10 && $1 == -T && $2 == -o && $3 == ConnectTimeout=12 &&
        $4 == -o && $5 == ServerAliveInterval=15 && $6 == -o && $7 == ServerAliveCountMax=3 &&
        $8 == -- && $9 == fixture ]]
-    exec bash -c "${10}" ;;
+    cat > "$HOME/transmission"
+    exec bash -c "${10}" < "$HOME/transmission" ;;
   sleep) ;;
   *) exit 1 ;;
 esac
@@ -84,7 +87,7 @@ class Installer(unittest.TestCase):
         self.commands.mkdir()
         # Fail closed on accidental calls to anything outside this allowlist.
         for tool in ("bash uname timeout sha256sum mktemp chmod mkdir install openssl "
-                     "stat awk id cmp cat cp rm ln mv flock tar gzip dirname").split():
+                     "stat awk id cmp cat cp rm ln mv flock tar gzip dirname python3").split():
             (self.commands / tool).symlink_to(shutil.which(tool))
         for tool in "tailscale loginctl sudo curl ss systemctl sleep ssh".split():
             path = self.commands / tool
@@ -116,7 +119,7 @@ class Installer(unittest.TestCase):
         if not upgrade:
             self.assertEqual("安装成功" in result.stdout, success)
         if self.key.exists():
-            self.assertNotIn(self.key.read_text().strip(), result.stdout + result.stderr)
+            self.assertFalse(self.key.read_text().strip() in result.stdout + result.stderr)
         if success and not upgrade:
             self.assertIn(env["ADDRESS"] + ":19190", result.stdout)
         return result
@@ -190,18 +193,41 @@ class Installer(unittest.TestCase):
             (checkout / path).mkdir(parents=True)
         (checkout / "src/remote/setup.sh").write_text(body)
         binary = checkout / "target/release/pulse_pad"
-        binary.write_bytes(CANDIDATE)
-        binary.chmod(0o700)
+        # Exercise the actual ELF gate before the first simulated SSH call.
+        source = b"""
+#include <stdio.h>
+#include <string.h>
+int main(int n, char **v) {
+    if (n != 3 || strcmp(v[1], "--agent") || strcmp(v[2], "--capabilities")) return 1;
+    puts("uptime traffic daily");
+    return 0;
+}
+"""
+        subprocess.run(["cc", "-s", "-x", "c", "-", "-o", binary], input=source, check=True)
+        candidate = binary.read_bytes()
         helper = "scripts/update_vps_agent.sh"
-        shutil.copy(helper, checkout / helper)
+        for name in (helper, "scripts/check_artifacts.py"):
+            shutil.copy(name, checkout / name)
+        example = os.path.join("", "home", "fixture", "src").encode()
+        binary.write_bytes(candidate + b"/" + example)
+        failed = subprocess.run(["bash", helper, "fixture"], cwd=checkout, env=env,
+                                capture_output=True, timeout=10)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertNotIn(example, failed.stderr + failed.stdout)
+        self.assertNotIn("ssh -T ", self.actions.read_text())
+        binary.write_bytes(candidate)
         for target in ["-example", "bad name", "fixture; false", "fixture"]:
             result = subprocess.run(["bash", helper], input=target + "\n", cwd=checkout, env=env,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode == 0, target == "fixture", result.stderr)
         self.assertEqual(self.actions.read_text().count("ssh -T "), 1)
         self.assertEqual(self.actions.read_text().count("curl "), 2)
-        self.assertEqual(self.bin.read_bytes(), CANDIDATE)
-        self.assertNotIn(self.key.read_text().strip(), result.stdout + result.stderr)
+        with tarfile.open(self.home / "transmission") as stream:
+            self.assertEqual(stream.getnames(), ["target/release/pulse_pad", "src/remote/setup.sh"])
+            for item in stream:
+                self.assertFalse(item.uid or item.gid or item.uname or item.gname)
+        self.assertEqual(self.bin.read_bytes(), candidate)
+        self.assertFalse(self.key.read_text().strip() in result.stdout + result.stderr)
         self.assertFalse(list(self.home.glob("tmp.*")))
 
     def test_new_user_service_and_repeat(self):

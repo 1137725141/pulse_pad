@@ -1,2 +1,6 @@
 #!/bin/sh
-exec python3 scripts/check_public.py --message-file "$1"
+set -eu
+if [ "${OS:-}" = Windows_NT ]; then
+    exec python -B scripts/check_public.py --message-file "$1"
+fi
+exec python3 -B scripts/check_public.py --message-file "$1"

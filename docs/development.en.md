@@ -8,13 +8,19 @@ PulsePad uses Slint with Winit and software rendering. Native collectors read op
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [Tests](#offline-tests) · [Performance](#reading-the-benchmarks) · [Endurance](#optional-eight-hour-test)
 
+## Private builds and public history
+
+Use Python 3.10+ and [the release builder](../scripts/build_release.py) for any binary you share. It preserves compiler flags, remaps project, dependency, home and toolchain paths, then checks the executable. Plain Cargo builds can retain local paths. The macOS and Windows packaging scripts check the final files too. Never upload a binary rejected by the scanner.
+
+Enable the local Git hooks in each new clone with `git config --local core.hooksPath .githooks`. Use the repository's GitHub noreply identity, never a personal mailbox. Before pushing, run `python3 -B scripts/test_public.py` and `python3 -B scripts/check_public.py --history` in a full checkout. Keep hostnames, credentials, local settings, history bundles and optional private denylist files outside Git. After a privacy rewrite, start with a fresh clone. Reapply reviewed local changes individually and never merge an old clone.
+
 ## Windows
 
 Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK. From PowerShell, build the same standalone executable as CI. The package script verifies the version, architecture and GUI subsystem and launches a temporary window.
 
 ```powershell
 $env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
-cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc
+python -B scripts/build_release.py --target x86_64-pc-windows-msvc
 ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
 ```
 
@@ -26,7 +32,7 @@ Use an X11 or Wayland desktop session. Only the package installation requires ad
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0
-cargo build --release --locked -j 2
+python3 -B scripts/build_release.py
 ./target/release/pulse_pad
 ```
 
@@ -66,7 +72,7 @@ Run `cargo fetch --locked` once to populate the dependency cache. Run the suite 
   trap 'rm -rf -- "$sandbox"' EXIT
   export PULSE_PAD_CONFIG_DIR="$sandbox/pad" XDG_CONFIG_HOME="$sandbox"
   cargo test --locked --offline -j 2 -- --test-threads=1
-  cargo build --release --locked --offline -j 2 --target-dir target
+  python3 -B scripts/build_release.py --offline --target-dir target
   test -x target/release/pulse_pad
 )
 ```

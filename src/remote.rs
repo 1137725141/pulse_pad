@@ -1406,7 +1406,12 @@ mod tests {
             .unwrap()
             .get::<Summary>("/v1/summary")
             .is_err());
+        #[cfg(unix)]
         let temp = tempfile::NamedTempFile::new().unwrap();
+        #[cfg(windows)]
+        let temp = tempfile::Builder::new()
+            .make(crate::platform::create_credential)
+            .unwrap();
         std::fs::write(temp.path(), format!("{key}\n")).unwrap();
         cfg.token_file = Some(temp.path().to_owned());
         let client = Client::new(&cfg).unwrap();

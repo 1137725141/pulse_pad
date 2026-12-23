@@ -6,11 +6,26 @@ permissions:
   contents: read
 env:
   CARGO_BUILD_JOBS: 2
+  RUSTFLAGS: -Dwarnings
 jobs:
   version:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check all public history and verify this is a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/check_public.py --history
+          python3 -B scripts/test_public.py
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-tags"
+          if grep -Fxq -- "$GITHUB_REF_NAME" "$RUNNER_TEMP/existing-tags"; then
+            echo 'Refusing to publish over an existing release.'
+            exit 1
+          fi
       - name: Match tag to the package version
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "pulse_pad") | .version')
@@ -24,14 +39,16 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates git pkg-config libfontconfig1-dev libxkbcommon-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential python3 curl ca-certificates git pkg-config libfontconfig1-dev libxkbcommon-dev
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
       - name: Build current and legacy Linux assets
         run: |
-          cargo build --release --locked --target x86_64-unknown-linux-gnu
+          python3 -B scripts/build_release.py --target x86_64-unknown-linux-gnu
           mkdir -p target/assets
           cp target/x86_64-unknown-linux-gnu/release/pulse_pad target/assets/pulse_pad-linux-x86_64
           cp target/assets/pulse_pad-linux-x86_64 target/assets/pulse_pad
@@ -47,6 +64,8 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
@@ -67,11 +86,13 @@ jobs:
       RUSTFLAGS: -Dwarnings -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Build and preflight the portable Windows app
         shell: pwsh
         run: |
-          cargo build --release --locked --target x86_64-pc-windows-msvc
+          python -B scripts/build_release.py --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
       - uses: actions/upload-artifact@v4
@@ -85,6 +106,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: source
       - uses: actions/download-artifact@v4
         with:
           path: assets
@@ -94,6 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 -B ../source/scripts/check_artifacts.py --release-dir .
           cmp pulse_pad pulse_pad-linux-x86_64
           set -- pulse_pad pulse_pad-linux-x86_64 pulse_pad-macos-arm64 PulsePad-macos-arm64.tar.gz pulse_pad-windows-x86_64.exe
           sha256sum "$@" > SHA256SUMS.txt

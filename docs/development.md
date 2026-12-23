@@ -6,13 +6,19 @@
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [测试](#离线测试) · [性能数据](#如何读性能数据) · [长测](#可选的-8-小时稳定性检测)
 
+## 构建隐私与公开提交
+
+分发前请使用 Python 3.10 及以上版本运行[构建脚本](../scripts/build_release.py)。它保留编译参数，重映射源码、依赖、主目录及工具链路径，随后扫描可执行文件。直接调用 Cargo 生成的程序可能包含本机路径。macOS 和 Windows 打包脚本会再次检查成品。扫描未通过时禁止分发。
+
+每次重新克隆后执行 `git config --local core.hooksPath .githooks`，仅使用本仓库规定的 GitHub noreply 身份。在完整检出中执行 `python3 -B scripts/test_public.py` 和 `python3 -B scripts/check_public.py --history`。本机标识、令牌、用户配置、历史备份和私有禁用词表均留在仓库外。历史脱敏后请重新克隆，逐项检查并移植仍需保留的本地改动，禁止合并旧克隆。
+
 ## Windows
 
 安装稳定版 Rust 的 x64 MSVC 工具链、Visual Studio C++ 生成工具和 Windows SDK。在 PowerShell 中构建与 CI 同规格的独立程序。打包脚本会检查版本、架构与图形子系统，并启动临时窗口做预检。
 
 ```powershell
 $env:RUSTFLAGS = '-Dwarnings -C target-feature=+crt-static'
-cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc
+python -B scripts/build_release.py --target x86_64-pc-windows-msvc
 ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
 ```
 
@@ -24,7 +30,7 @@ cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc
 
 ```sh
 sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0
-cargo build --release --locked -j 2
+python3 -B scripts/build_release.py
 ./target/release/pulse_pad
 ```
 
@@ -66,7 +72,7 @@ scripts/package_macos_app.sh
   trap 'rm -rf -- "$sandbox"' EXIT
   export PULSE_PAD_CONFIG_DIR="$sandbox/pad" XDG_CONFIG_HOME="$sandbox"
   cargo test --locked --offline -j 2 -- --test-threads=1
-  cargo build --release --locked --offline -j 2 --target-dir target
+  python3 -B scripts/build_release.py --offline --target-dir target
   test -x target/release/pulse_pad
 )
 ```

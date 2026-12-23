@@ -105,7 +105,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
    )
    ```
 
-2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，使用 `cargo build --release --locked --offline -j 2 --target-dir target` 即可固定产出位置。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
+2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，通过 `python3 -B scripts/build_release.py --offline --target-dir target` 执行锁定离线构建并检查产物。用 Python 3.10 或更高版本。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
 3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，安装测试依赖（含 python3-tk）后运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py`。涉及自动跟随系统时，安装 python3-dbus、python3-gi 和 dbus-daemon，在独立 Xvfb 下运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py`，仅连接测试专用总线，验证主题跟随、锁屏释放进程句柄与解锁恢复。桌面回归不得继承宿主会话总线。涉及画布时在独立 Xvfb 下另跑 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1`，覆盖 1x / 2x 两档缩放、局部重绘与连续 32,768 帧的堆增长及画布释放。`check_desktop.py` 实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜和实时网速榜，在 1 秒刷新下连续采样 60 秒，另从独立进程测量深色监控、日间监控、Mini 与隐藏后台，每组预热 10 秒后测量至少 61 秒。用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
 4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
@@ -115,7 +115,7 @@ Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 
 
 ## 6. Git 身份、推送 main、三端 CI 与发版权限
 
-修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。禁止使用公司邮箱，不得以全局配置替代本地校验。
+修改前先在本仓库检查 `git status --short --branch`。**每次提交前**必须在实际提交所在的检出中检查本地配置及 Git 生效的作者、提交者身份。下列检查任一失败，立即停止提交。作者、提交者、附注标签创建者只使用本项目维护者的 GitHub 官方 noreply 身份。仅设置仓库本地配置，禁止使用私人或公司邮箱、修改全局配置或用环境变量覆盖身份。
 
 ```bash
 (
@@ -142,7 +142,7 @@ Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 
 3. 在通过验证的发布提交上执行 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。按标签和 SHA 找到 release.yml 的 **Publish desktop release**，用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待完成。
 4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产、Windows x64 便携程序和 `SHA256SUMS.txt`。报告 Release 链接与校验结果。
 
-禁止强推、移动已发布的标签、绕过 `scripts/check_public.py` 或 `.githooks/commit-msg`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
+禁止强推、移动已发布的标签、合并含清理前历史的旧克隆、绕过 `scripts/check_public.py`、`.githooks/commit-msg` 或 `.githooks/pre-push`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
 
 ## 7. 交付汇报模板
 
@@ -179,10 +179,19 @@ Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 
 - 严禁写入本机用户名和带有个人目录的绝对路径。文档及调试命令从仓库根目录使用相对路径。需要绝对路径的系统接口和测试在运行时构造。
 - 用户真实的配置、待办、笔记、收藏与流量统计只存于运行时数据目录。测试在临时目录中生成合成数据。私有配置、密钥文件与构建产物由 `.gitignore` 排除。
 
-**每次提交均须通过暂存区与提交信息扫描。** 在新检出中运行 `git config --local core.hooksPath .githooks` 启用随仓库提供的 `commit-msg` 钩子。已有自定义钩子的检出应在其 `commit-msg` 中调用同一检查。钩子从 `git diff --cached` 枚举变更，并从索引读取即将提交的完整文件，检查新增或修改的文件名、内容和 Git 提供的最终提交信息。手动运行相同检查的命令如下，先将 `message_file` 设为拟用提交信息文件的路径。
+**每次提交均须通过暂存区与提交信息扫描。** 在新检出中运行 `git config --local core.hooksPath .githooks` 启用 `commit-msg` 与 `pre-push` 两个钩子。已有自定义钩子须在对应阶段调用相同检查，推送门禁保留 Git 传入的标准输入。钩子从 `git diff --cached` 枚举变更，并从索引读取即将提交的完整文件，检查新增或修改的文件名、内容和 Git 提供的最终提交信息。手动运行相同检查的命令如下，先将 `message_file` 设为拟用提交信息文件的路径。
 
 ```sh
-python3 scripts/check_public.py --message-file "$message_file"
+python3 -B scripts/check_public.py --message-file "$message_file"
+python3 -B scripts/test_public.py
+python3 -B scripts/check_public.py --history
 ```
 
 维护者可用 `PULSE_PAD_PRIVATE_TERMS_FILE` 指向仓库外的本地禁用词表（每行一个私有域名、别名或代号）。命中、读取失败或无法运行检查时，立即中止提交。输出仅包含位置与类别。核对命中后修正内容并重新暂存、复检，禁止跳过钩子。发现历史命中时仅报告提交哈希、相对路径和类别，凭据轮换与历史清理由用户决定。
+
+### 历史、成品与 VPS 凭据
+
+- 每次提交前校验仓库本地身份和实际生效的作者、提交者，扫描暂存区和最终提交信息。推送钩子复扫完整历史、全部标签、二进制资源和所有待推送对象。Desktop CI 的 Ubuntu 任务复核完整历史与全部标签，三端构建各自扫描成品。拒绝浅克隆、不可核验的对象或异常身份。历史清理后须全新克隆，旧检出与离线备份隔离保存，不得合并、推回旧提交或复用原标签。公开诊断只输出对象摘要、序号和类别，禁止打印匹配原文、绝对路径或凭据。
+- 保留回环、文档网段和合成测试夹具。新增截图必须人工检查可见内容和元数据。真实配置、令牌、系统私钥、个人备忘、运行账本、迁移副本与私有禁用词表不得纳入版本管理。
+- 发给他人的程序一律从 `scripts/build_release.py` 构建。动态设置 `--remap-path-prefix` 覆盖源码、依赖缓存、工具链与构建目录，保留原编译选项和 Windows 静态 CRT。普通 Cargo 本地构建可能含个人路径。打包、发布汇总和 VPS 上传必须先运行 `scripts/check_artifacts.py`，检查 ELF、Mach-O、PE 和 Mac 包内文件。检查失败时禁止分发。既有 Release 禁止重复发布或覆盖附件。
+- 仅用户明确新输入的令牌写入独立私有文件，配置仅记录 `token_file`。现有内联值和外部文件不得自动迁移、重置或删除。文件优先，权限不安全、链接、无效或缺失时拒绝请求，不回退其他凭据。日志与测试断言禁止输出值。测试限临时目录、模拟 SSH 和回环服务。

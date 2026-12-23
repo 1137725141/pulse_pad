@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo "App packaging requires macOS." >&2; exit 1; }
 if [[ $# -eq 0 ]]; then
-    cargo build --locked --release -j 2 --target aarch64-apple-darwin
+    python3 -B scripts/build_release.py --target aarch64-apple-darwin
 fi
 binary=${1:-target/aarch64-apple-darwin/release/pulse_pad}
 out=${2:-target/macos}
@@ -53,5 +53,19 @@ for signed in "$app" "$update_binary"; do
         exit 1
     fi
 done
-COPYFILE_DISABLE=1 tar -czf "$work/PulsePad-macos-arm64.tar.gz" -C "$work" PulsePad.app
+# Keep the signed bytes and executable modes, omit local owner and group names.
+python3 - "$app" "$work/PulsePad-macos-arm64.tar.gz" <<'PACK'
+import sys, tarfile
+
+def public_entry(entry):
+    if not (entry.isfile() or entry.isdir()):
+        raise SystemExit("Unexpected bundle member")
+    entry.uid = entry.gid = 0
+    entry.uname = entry.gname = ""
+    return entry
+
+with tarfile.open(sys.argv[2], "w:gz", format=tarfile.USTAR_FORMAT) as archive:
+    archive.add(sys.argv[1], arcname="PulsePad.app", filter=public_entry)
+PACK
+python3 -B scripts/check_artifacts.py "$update_binary" "$work/PulsePad-macos-arm64.tar.gz"
 mv "$update_binary" "$work/PulsePad-macos-arm64.tar.gz" "$out/"
