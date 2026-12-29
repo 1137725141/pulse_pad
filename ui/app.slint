@@ -201,7 +201,7 @@ export component App inherits Window {
     in property <bool> grouped;
     callback grouping(bool);
     callback page(bool); callback pin(); callback frequency(int); callback open-settings(); callback opacity-change(float); callback select-interface(string); callback close-app();
-    callback activate(string); callback toggle(string); callback shift(string, int);
+    callback activate(string); callback toggle(string); callback move-card-to-top(string);
     callback refresh(); callback interface-toggle(string);
     callback add(string); callback task-action(int, string); callback clear-done();
     callback changed-text(string); callback rename-task(int, string);
@@ -436,7 +436,7 @@ export component App inherits Window {
             check-updates => { root.check-updates(); } install-update => { root.install-update(); }
             back => { root.open-settings(); } pin => { root.pin(); }
             frequency(s) => { root.frequency(s); } opacity-change(v) => { root.opacity-change(v); }
-            toggle(key) => { root.toggle(key); } shift(key, dir) => { root.shift(key, dir); }
+            toggle(key) => { root.toggle(key); } move-card-to-top(key) => { root.move-card-to-top(key); }
             interface-toggle(name) => { root.interface-toggle(name); } select-interface(name) => { root.select-interface(name); }
         }
         if !root.mini && !root.save-error && !root.short-feedback && root.feedback != "": Rectangle {

@@ -80,7 +80,7 @@ export component SettingsPage inherits Rectangle {
     callback toggle-autostart(); callback toggle-auto-check(); callback repo-change(string);
     callback check-updates(); callback install-update();
     callback back(); callback pin(); callback frequency(int); callback opacity-change(float);
-    callback toggle(string); callback shift(string, int); callback interface-toggle(string); callback select-interface(string);
+    callback toggle(string); callback move-card-to-top(string); callback interface-toggle(string); callback select-interface(string);
 
     if Theme.light: Rectangle {
         x: 0px; y: -4px; width: parent.width; height: 32px;
@@ -159,15 +159,14 @@ export component SettingsPage inherits Rectangle {
                         triggered => { root.card-preset(true); } }
                     for card[i] in root.cards: Rectangle {
                         x: 12px; y: 26px + i * 27px; width: parent.width - 24px; height: 26px;
-                        Toggle { x: 0px; width: parent.width - 68px; height: parent.height;
+                        card-toggle := Toggle { x: 0px; width: to-top.x - 12px; height: parent.height;
                             family: Theme.label-font(self.label);
                             label: card.key == "cpu" ? "CPU" : card.key == "memory" ? "Memory  内存" :
                                 card.key == "storage" ? "Storage /  存储" : card.key == "gpu" ? "GPU  独显" : "Network  网络";
                             checked: card.shown; triggered => { root.toggle(card.key); } }
-                        Action { x: parent.width - 56px; width: 26px; height: parent.height;
-                            label: "↑"; description: "上移"; available: i > 0; triggered => { root.shift(card.key, -1); } }
-                        Action { x: parent.width - 26px; width: 26px; height: parent.height;
-                            label: "↓"; description: "下移"; available: i + 1 < root.cards.length; triggered => { root.shift(card.key, 1); } }
+                        to-top := Action { x: parent.width - self.width; width: 28px; height: parent.height;
+                            label: "↑"; description: "置顶 " + card-toggle.label; available: i > 0;
+                            triggered => { root.move-card-to-top(card.key); } }
                     }
                 }
                 Toggle { x: 12px; y: choices.y + choices.height; width: parent.width - 24px; height: 30px;

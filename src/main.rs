@@ -1553,8 +1553,8 @@ impl Session {
             s.save_config(&w);
             s.render_cards(&w);
         });
-        bind!(on_shift, |s, w, key, dir| {
-            s.cfg.borrow_mut().shift(key.as_str(), dir);
+        bind!(on_move_card_to_top, |s, w, key| {
+            s.cfg.borrow_mut().move_card_to_top(key.as_str());
             s.save_config(&w);
             s.render_cards(&w);
         });

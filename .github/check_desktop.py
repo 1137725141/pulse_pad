@@ -360,6 +360,16 @@ def verify(binary, temp):
             wait_for(legible, f"faint daylight labels at {areas}")
 
         day_text((57, 39, 43, 14), (111, 39, 35, 14), (151, 39, 35, 14))
+        click(100, 122)  # Monitor settings at 85% scale
+        click(206, 231)  # Network switch
+        hidden("gpu", "network")
+        assert card_list("order") == ["cpu", "memory", "storage", "network", "gpu"]
+        click(206, 231)
+        hidden("gpu")
+        click(206, 254)  # GPU switch
+        hidden()
+        click(206, 254)
+        hidden("gpu")
         click(69, 16)
         height(332)
         day_text((165, 304, 68, 17))
@@ -491,7 +501,7 @@ def verify(binary, temp):
         click(269, 19)
         height(428)
         group(1)
-        click(214, 299)  # GPU switch, clear of the reorder controls
+        click(242, 299)  # GPU switch, clear of the move-to-top button
         hidden("gpu")
         toggle_option(332, "snapshots", False)
         group(0)  # The open group scrolls its heading into view.
@@ -618,15 +628,18 @@ def verify(binary, temp):
         group(1)
         click(130, 191)
         hidden("cpu", "gpu")
-        click(278, 191)
+        click(282, 218)  # Move Memory above the hidden CPU
         # Mini metrics use the same names. Check only the actual card order.
         assert card_list("order") == ["memory", "cpu", "storage", "network", "gpu"]
+        hidden("cpu", "gpu")
         click(36, 19)
         height(244)
         click(269, 19)
         group(1)
         click(130, 218)
-        click(250, 218)
+        click(282, 218)
+        assert card_list("order") == ["cpu", "memory", "storage", "network", "gpu"]
+        hidden("gpu")
         click(36, 19)
         height(310)
         key("ctrl+t")

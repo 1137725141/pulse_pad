@@ -305,12 +305,9 @@ impl Config {
         }
     }
 
-    pub fn shift(&mut self, id: &str, direction: i32) {
+    pub fn move_card_to_top(&mut self, id: &str) {
         if let Some(i) = self.order.iter().position(|s| s == id) {
-            let j = i as i32 + direction.signum();
-            if (0..self.order.len() as i32).contains(&j) {
-                self.order.swap(i, j as usize);
-            }
+            self.order[..=i].rotate_right(1);
         }
     }
 }
@@ -432,9 +429,11 @@ mod tests {
         assert_eq!(c.order, ["memory", "cpu", "storage", "network", "gpu"]);
         assert_eq!(c.hidden, ["gpu"]);
         assert_eq!(c.refresh_seconds, 3);
-        c.shift("cpu", -1);
-        c.shift("cpu", -1);
-        assert_eq!(c.order[0], "cpu");
+        c.move_card_to_top("network");
+        c.move_card_to_top("network");
+        c.move_card_to_top("unknown");
+        assert_eq!(c.order, ["network", "memory", "cpu", "storage", "gpu"]);
+        assert_eq!(c.hidden, ["gpu"]);
     }
 
     #[test]
@@ -447,12 +446,12 @@ mod tests {
             c.normalize();
             assert_eq!(c.hidden, ["gpu", "network", "storage"]);
             c.toggle("gpu");
-            c.shift("gpu", -1);
+            c.move_card_to_top("gpu");
             let order = c.order.clone();
             let mut restored: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
             restored.normalize();
             assert_eq!(restored.hidden, ["network", "storage"]);
-            assert_eq!(restored.order[3], "gpu");
+            assert_eq!(restored.order[0], "gpu");
             restored.card_preset(false);
             restored.normalize();
             assert_eq!(restored.hidden, ["gpu", "network", "storage"]);

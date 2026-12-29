@@ -203,10 +203,46 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     d.click(130., 143.);
     d.click(128., 191.);
     assert_eq!(d.config().hidden, ["cpu", "gpu"]);
-    d.click(278., 191.);
+    d.click(282., 218.);
     assert_eq!(d.config().order[..2], ["memory", "cpu"]);
     d.click(268., 19.);
     assert_eq!(d.ui.get_cards().row_count(), 3);
+}
+
+#[test]
+fn reordered_card_switches_and_move_to_top_are_independent() {
+    let d = Desktop::new();
+    d.click(268., 19.);
+    d.click(130., 143.);
+    d.click(282., 272.); // Network to the top, then CPU above it.
+    d.click(282., 218.);
+    let order = ["cpu", "network", "memory", "storage", "gpu"];
+    assert_eq!(d.config().order, order);
+    d.click(242., 218.);
+    assert_eq!(d.config().order, order);
+    assert_eq!(d.config().hidden, ["gpu", "network"]);
+    let shown = || {
+        d.ui.get_cards()
+            .iter()
+            .filter(|card| card.shown)
+            .map(|card| card.key.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(), ["cpu", "memory", "storage"]);
+    d.click(262., 218.); // gap between the Network switch and arrow
+    d.click(282., 191.); // first row is already at the top
+    assert_eq!(d.config().order, order);
+    assert_eq!(d.config().hidden, ["gpu", "network"]);
+    d.click(282., 299.); // moving a hidden GPU must keep it hidden
+    assert_eq!(
+        d.config().order,
+        ["gpu", "cpu", "network", "memory", "storage"]
+    );
+    assert_eq!(d.config().hidden, ["gpu", "network"]);
+    assert_eq!(shown(), ["cpu", "memory", "storage"]);
+    d.click(242., 245.); // Network is now the third switch
+    assert_eq!(d.config().hidden, ["gpu"]);
+    assert_eq!(shown(), ["cpu", "network", "memory", "storage"]);
 }
 
 #[test]
@@ -236,25 +272,25 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
     d.click(130., 143.);
     let switch = || {
         let (frame, width) = d.glass_frame(1., 100);
-        frame[299 * width + 200..299 * width + 229]
+        frame[299 * width + 228..299 * width + 257]
             .iter()
             .map(|p| p.blue)
             .collect::<Vec<_>>()
     };
     let off = switch();
-    d.click(214., 299.); // switch, to the left of both reorder arrows
+    d.click(242., 299.);
     assert_ne!(switch(), off);
-    d.click(250., 299.); // move it up one slot
+    d.click(282., 299.); // move GPU from last to first
     assert_eq!(d.ui.get_visible_card_count(), 3);
     assert!(!d.ui.get_cpu_memory_only());
-    assert_eq!(d.config().order[3], "gpu");
+    assert_eq!(d.config().order[0], "gpu");
     assert_eq!(d.config().hidden, ["network", "storage"]);
     d.click(265., 164.); // all five, preserving custom order
     assert!(d.config().hidden.is_empty());
     assert!(!d.session.gpu_started.get());
     d.ui.invoke_toggle_mask();
     d.click(36., 19.);
-    assert_eq!(keys(), ["cpu", "memory", "storage", "gpu", "network"]);
+    assert_eq!(keys(), ["gpu", "cpu", "memory", "storage", "network"]);
     assert_eq!(d.ui.get_frame_height(), 376.);
     assert!(!d.session.gpu_started.get());
     d.ui.invoke_activate("gpu".into());
