@@ -31,6 +31,17 @@ struct Desktop {
 
 impl Desktop {
     fn new() -> Self {
+        Self::with_config(Config::default())
+    }
+
+    fn with_gpu() -> Self {
+        let d = Self::new();
+        // UI fixtures never discover hardware or open the host's driver.
+        d.ui.set_gpu_models(model(vec!["NVIDIA Test Adapter".into()]));
+        d
+    }
+
+    fn with_config(cfg: Config) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "pulse_pad_ui_{}_{}",
@@ -51,7 +62,7 @@ impl Desktop {
             &ui,
             dir.clone(),
             dir.join("login-entry.lnk"),
-            Config::default(),
+            cfg,
             Memo::default(),
         )
         .unwrap();
@@ -211,7 +222,7 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
 
 #[test]
 fn reordered_card_switches_and_move_to_top_are_independent() {
-    let d = Desktop::new();
+    let d = Desktop::with_gpu();
     d.click(268., 19.);
     d.click(130., 143.);
     d.click(282., 272.); // Network to the top, then CPU above it.
@@ -247,7 +258,7 @@ fn reordered_card_switches_and_move_to_top_are_independent() {
 
 #[test]
 fn local_card_presets_resize_the_panel_and_keep_custom_order() {
-    let d = Desktop::new();
+    let d = Desktop::with_gpu();
     let keys = || {
         d.ui.get_cards()
             .iter()
@@ -266,7 +277,7 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
     d.click(36., 19.);
     assert_eq!(keys(), ["cpu", "memory"]);
     assert_eq!(d.ui.get_frame_height(), 178.);
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
 
     d.click(268., 19.);
     d.click(130., 143.);
@@ -287,12 +298,12 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
     assert_eq!(d.config().hidden, ["network", "storage"]);
     d.click(265., 164.); // all five, preserving custom order
     assert!(d.config().hidden.is_empty());
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
     d.ui.invoke_toggle_mask();
     d.click(36., 19.);
     assert_eq!(keys(), ["gpu", "cpu", "memory", "storage", "network"]);
     assert_eq!(d.ui.get_frame_height(), 376.);
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
     d.ui.invoke_activate("gpu".into());
     assert_eq!(d.ui.get_drawer_key(), "");
     d.ui.invoke_desktop_action("mini".into());
@@ -301,8 +312,104 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
 }
 
 #[test]
-fn each_local_card_selection_uses_only_the_requested_rows() {
+fn no_discrete_adapter_omits_gpu_everywhere_and_keeps_a_saved_opt_in() {
+    let cfg = Config {
+        order: ["memory", "gpu", "network", "storage", "cpu"]
+            .map(String::from)
+            .to_vec(),
+        hidden: vec![],
+        ..Config::default()
+    };
+    let d = Desktop::with_config(cfg);
+    let keys = || {
+        d.ui.get_cards()
+            .iter()
+            .map(|c| c.key.to_string())
+            .collect::<Vec<_>>()
+    };
+    let four = ["memory", "network", "storage", "cpu"];
+    assert_eq!(keys(), four);
+    assert_eq!(d.ui.get_frame_height(), 310.);
+    assert!(!d.session.gpu_visible(&d.ui));
+    d.ui.invoke_activate("gpu".into());
+    assert_eq!(d.ui.get_drawer_key(), "");
+    d.click(268., 19.);
+    d.click(130., 143.);
+    assert_eq!(keys(), four);
+    assert_eq!(d.ui.get_visible_card_count(), 4);
+    d.ui.invoke_toggle("gpu".into());
+    d.ui.invoke_move_card_to_top("gpu".into());
+    d.click(242., 218.); // Network remains the second visible row.
+    assert_eq!(d.config().hidden, ["network"]);
+    assert_eq!(
+        d.config().order,
+        ["memory", "gpu", "network", "storage", "cpu"]
+    );
+    d.click(194., 164.);
+    assert!(d.ui.get_cpu_memory_only());
+    assert_eq!(d.config().hidden, ["network", "storage"]);
+    d.click(36., 19.);
+    assert_eq!(keys(), ["memory", "cpu"]);
+    assert_eq!(d.ui.get_frame_height(), 178.);
+    d.click(268., 19.);
+    d.click(130., 143.);
+    d.click(265., 164.);
+    assert_eq!(d.ui.get_visible_card_count(), 4);
+    assert!(d.config().hidden.is_empty());
+    d.click(242., 305.); // The snapshot row moves up by one card slot.
+    assert!(d.config().snapshots);
+    d.click(36., 19.);
+    d.ui.invoke_toggle_mask();
+    d.ui.invoke_page(true);
+    d.ui.invoke_toggle_mask();
+    d.ui.invoke_page(false);
+    d.advance(3000);
+    assert_eq!(keys(), four);
+    assert_eq!(d.ui.get_frame_height(), 310.);
+    assert!(!d.session.gpu.borrow().started());
+}
+
+#[test]
+fn all_cards_on_integrated_graphics_does_not_opt_in_to_a_future_gpu() {
     let d = Desktop::new();
+    renderer::notes_font::register(d.ui.window());
+    assert!(!d.ui.get_has_discrete_gpu());
+    d.ui.invoke_open_settings();
+    d.ui.invoke_card_preset(false);
+    assert_eq!(d.config().hidden, ["gpu", "network", "storage"]);
+    d.ui.invoke_card_preset(true);
+    assert_eq!(d.config().hidden, ["gpu"]);
+    assert_eq!(d.ui.get_visible_card_count(), 4);
+    assert_eq!(d.ui.get_cards().row_count(), 4);
+    d.click(130., 143.);
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        d.ui.invoke_change_theme(mode);
+        for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+            let (frame, w) = d.glass_frame(scale, percent);
+            assert_eq!(frame.len() / w, (428. * scale).round() as usize);
+            if mode == ThemeMode::Light {
+                assert_daylight_text(
+                    &frame,
+                    w,
+                    scale,
+                    &[("Network", 22., 126., 272.), ("snapshots", 22., 141., 305.)],
+                );
+            }
+            for enabled in [true, false] {
+                d.click(274., 305.);
+                assert_eq!(d.config().snapshots, enabled);
+                assert_eq!(d.config().hidden, ["gpu"]);
+            }
+        }
+    }
+    d.ui.invoke_page(false);
+    d.advance(2000);
+    assert!(!d.session.gpu.borrow().started());
+}
+
+#[test]
+fn each_local_card_selection_uses_only_the_requested_rows() {
+    let d = Desktop::with_gpu();
     d.session.clock.stop();
     d.ui.invoke_toggle_mask();
     for mask in 0usize..(1 << CARDS.len()) {
@@ -329,7 +436,7 @@ fn each_local_card_selection_uses_only_the_requested_rows() {
         );
         d.draw();
     }
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
 }
 
 #[test]
@@ -337,8 +444,6 @@ fn discrete_card_renders_without_a_chart_and_masks_the_model() {
     let d = Desktop::new();
     renderer::notes_font::register(d.ui.window());
     d.session.clock.stop();
-    d.session.gpu_started.set(true);
-    d.ui.set_gpu_ready(true);
     d.ui.set_gpu_models(model(vec![
         "AMD Test Adapter X".into(),
         "NVIDIA Second Device".into(),
@@ -360,7 +465,9 @@ fn discrete_card_renders_without_a_chart_and_masks_the_model() {
             .collect::<Vec<_>>()
     };
     let first = model_pixels();
-    d.click(150., 340.);
+    d.click(258., 320.);
+    assert_eq!(d.ui.get_gpu_index(), 1);
+    assert_eq!(d.ui.get_drawer_key(), "");
     assert_ne!(first, model_pixels());
     d.ui.invoke_toggle_mask();
     let hidden = model_pixels();
@@ -381,6 +488,156 @@ fn discrete_card_renders_without_a_chart_and_masks_the_model() {
             scale,
             &[("GPU", 105., 138., 321.), ("model", 105., 227., 345.)],
         );
+    }
+}
+
+#[test]
+fn gpu_drawer_tracks_one_adapter_and_forgets_private_rows() {
+    let d = Desktop::new();
+    renderer::notes_font::register(d.ui.window());
+    d.session.clock.stop();
+    d.ui.set_gpu_models(model(vec![
+        "NVIDIA GeForce RTX 5060 Laptop GPU".into(),
+        "NVIDIA Second Device".into(),
+    ]));
+    d.ui.invoke_activate("gpu".into());
+    assert_eq!(d.ui.get_drawer_key(), "");
+    d.ui.invoke_open_settings();
+    d.ui.invoke_card_preset(true);
+    d.ui.invoke_page(false);
+    let reading = GraphicsReading {
+        issue: "".into(),
+        usage: 35,
+        memory: "2.3 / 8.0 GiB".into(),
+        temperature: "56°C".into(),
+        power: "28 W".into(),
+        clock: "1800 MHz".into(),
+        live: true,
+    };
+    let processes = || {
+        model(
+            (0..7)
+                .map(|i| GpuProcess {
+                    name: format!("Viewer {i}").into(),
+                    pid: format!("{}", 1000 + i).into(),
+                    memory: "105.3 MiB".into(),
+                })
+                .collect(),
+        )
+    };
+    d.ui.set_gpu_reading(reading.clone());
+    d.draw();
+    d.click(155., 345.);
+    assert_eq!(d.ui.get_drawer_key(), "gpu");
+    assert_eq!(d.ui.get_frame_height(), 484.);
+    assert_eq!(d.ui.get_gpu_reading(), reading);
+    d.ui.set_gpu_processes(processes());
+    d.ui.set_gpu_status("".into());
+    assert_eq!(d.ui.get_frame_height(), 572.);
+    assert!(!d.session.busy.get());
+    d.draw();
+    d.click(258., 320.);
+    assert_eq!(d.ui.get_gpu_index(), 1);
+    assert_eq!(d.ui.get_drawer_key(), "gpu");
+    assert!(!d.ui.get_gpu_reading().live);
+    assert_eq!(d.ui.get_gpu_processes().row_count(), 0);
+    d.ui.set_gpu_reading(reading.clone());
+    d.ui.set_gpu_processes(processes());
+    d.ui.invoke_toggle_mask();
+    assert_eq!(d.ui.get_drawer_key(), "");
+    assert_eq!(d.ui.get_gpu_processes().row_count(), 0);
+    assert!(!d.ui.get_gpu_reading().live);
+    d.ui.invoke_activate("gpu".into());
+    d.ui.invoke_next_gpu();
+    assert_eq!(d.ui.get_gpu_index(), 1);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    d.ui.invoke_toggle_mask();
+    d.ui.set_gpu_reading(reading);
+    d.ui.invoke_activate("gpu".into());
+    d.ui.set_gpu_processes(processes());
+    d.ui.invoke_activate("network".into());
+    assert_eq!(d.ui.get_drawer_key(), "network");
+    assert_eq!(d.ui.get_gpu_processes().row_count(), 0);
+    d.ui.invoke_activate("gpu".into());
+    d.ui.set_gpu_processes(processes());
+    d.ui.invoke_desktop_action("lock".into());
+    assert_eq!(d.ui.get_gpu_processes().row_count(), 0);
+    assert!(!d.ui.get_gpu_reading().live);
+    d.ui.invoke_desktop_action("unlock".into());
+    d.ui.invoke_activate("gpu".into());
+    assert_eq!(d.ui.get_frame_height(), 376.);
+    assert!(!std::fs::read_to_string(d.dir.join("config.toml"))
+        .unwrap()
+        .contains("Viewer"));
+}
+
+#[test]
+fn gpu_metrics_and_processes_are_legible_in_both_layouts() {
+    let d = Desktop::new();
+    renderer::notes_font::register(d.ui.window());
+    d.session.clock.stop();
+    d.ui.set_gpu_models(model(vec!["NVIDIA GeForce RTX 5060 Laptop GPU".into()]));
+    d.ui.invoke_open_settings();
+    d.ui.invoke_card_preset(true);
+    d.ui.invoke_page(false);
+    d.ui.set_gpu_reading(GraphicsReading {
+        issue: "".into(),
+        usage: 100,
+        memory: "2.3 / 8.0 GiB".into(),
+        temperature: "56°C".into(),
+        power: "28 W".into(),
+        clock: "1800 MHz".into(),
+        live: true,
+    });
+    d.draw();
+    d.click(260., 320.);
+    assert_eq!(d.ui.get_drawer_key(), "gpu");
+    d.ui.set_gpu_processes(model(vec![GpuProcess {
+        name: "Browser".into(),
+        pid: "11023".into(),
+        memory: "324.0 MiB".into(),
+    }]));
+    d.ui.set_gpu_status("".into());
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        d.ui.invoke_change_theme(mode);
+        for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+            let (frame, w) = d.glass_frame(scale, percent);
+            assert_eq!(w, (320. * scale).round() as usize);
+            assert_eq!(frame.len() / w, (484. * scale).round() as usize);
+            // The source bitmap doubles at 2x. Its logical radius must
+            // still be 18px, with no painted arc in the neighbouring rows.
+            let pos = |v: f32| (v * scale).round() as usize;
+            let arc_pixels = |top: f32, bottom: f32| {
+                frame
+                    .chunks_exact(w)
+                    .take(pos(bottom))
+                    .skip(pos(top))
+                    .flat_map(|row| &row[pos(48.)..pos(66.)])
+                    .filter(|p| i16::from(p.green) - i16::from(p.red) > 52)
+                    .count()
+            };
+            assert!(arc_pixels(315., 322.) >= 6, "missing top arc at {scale}x");
+            assert_eq!(arc_pixels(295., 311.), 0, "oversized arc at {scale}x");
+            assert_eq!(arc_pixels(361., 375.), 0, "arc in drawer at {scale}x");
+            if mode == ThemeMode::Light {
+                assert_daylight_text(
+                    &frame,
+                    w,
+                    scale,
+                    &[
+                        ("gpu usage", 41., 73., 336.),
+                        ("gpu temperature", 139., 181., 321.),
+                        ("gpu power", 188., 238., 321.),
+                        ("gpu memory", 136., 282., 345.),
+                        ("gpu model", 22., 200., 380.),
+                        ("gpu clock", 214., 298., 403.),
+                        ("gpu process", 21., 135., 454.),
+                        ("gpu PID", 151., 214., 454.),
+                        ("gpu process memory", 216., 299., 454.),
+                    ],
+                );
+            }
+        }
     }
 }
 
@@ -889,7 +1146,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     }
     d.ui.invoke_toggle("storage".into());
     assert_eq!(d.config().hidden, ["gpu", "storage"]);
-    assert_eq!(d.ui.get_cards().row_count(), 5);
+    assert_eq!(d.ui.get_cards().row_count(), 4);
     #[cfg(windows)]
     let interface = d
         .session
@@ -1948,7 +2205,7 @@ fn vps_editor_manages_three_hosts_and_preserves_the_local_monitor() {
 
 #[test]
 fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
-    let d = Desktop::new();
+    let d = Desktop::with_gpu();
     d.ui.invoke_open_settings();
     d.ui.invoke_card_preset(true);
     d.ui.invoke_open_vps();
@@ -1973,7 +2230,7 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_active_host(), 1);
     assert_eq!(d.ui.get_frame_height(), 370.);
     assert!(d.ui.get_cards().iter().all(|card| card.key != "gpu"));
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
     d.ui.invoke_activate("network".into());
     d.ui.invoke_traffic_period(TrafficPeriod::Month);
     assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);
@@ -2012,7 +2269,7 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     d.click(41., 55.);
     d.ui.invoke_toggle_mask();
     d.click(36., 18.);
-    assert!(!d.session.gpu_started.get());
+    assert!(!d.session.gpu.borrow().started());
     assert!(d.ui.get_memory_line().starts_with("Swap "));
 }
 

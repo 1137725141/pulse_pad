@@ -11,8 +11,9 @@ import { ProcessPanel, Inspection, CurveReading, Theme, ThemeMode, Accent, Searc
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
-import { MonitorPage, GraphicsAdapter } from "pages/monitor_page.slint";
-export { GraphicsAdapter }
+import { MonitorPage } from "pages/monitor_page.slint";
+import { GraphicsAdapter, GraphicsReading, GpuProcess } from "components/graphics_card.slint";
+export { GraphicsAdapter, GraphicsReading, GpuProcess }
 import { MemoSearch } from "pages/memo_search.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
@@ -163,7 +164,13 @@ export component App inherits Window {
     in property <bool> cpu-memory-only;
     callback card-preset(bool);
     in property <[GraphicsAdapter]> gpu-models;
-    in property <bool> gpu-ready;
+    out property <bool> has-discrete-gpu: root.gpu-models.length > 0;
+    in property <int> gpu-index;
+    in property <GraphicsReading> gpu-reading;
+    in property <[GpuProcess]> gpu-processes;
+    in property <string> gpu-status;
+    callback next-gpu();
+    pure callback gpu-ring(int, color, color, float) -> image;
     in property <[CardData]> readings;
     in property <[CardValues]> values;
     in property <[image]> charts;
@@ -223,6 +230,8 @@ export component App inherits Window {
     memory-motion := Motion { target: root.animate-drawer ? root.memory-target : 0px; span: 130ms; }
     property <length> cpu-drawer: root.animate-drawer ? cpu-motion.value : root.cpu-target;
     property <length> memory-drawer: root.animate-drawer ? memory-motion.value : root.memory-target;
+    property <length> gpu-drawer: root.drawer-key == "gpu" && !root.vps && !root.masked ?
+        86px + clamp(root.gpu-processes.length, 1, 5) * 22px : 0px;
     property <length> host-height: root.vps && root.active-host > 0 ? 60px +
         (root.show-traffic ? root.traffic-mode == TrafficView.week ? 222px :
             root.traffic-mode == TrafficView.upgrade || root.traffic-mode == TrafficView.budget ? 202px :
@@ -237,7 +246,7 @@ export component App inherits Window {
             : 18px * (max(1, root.detail-labels.length) + root.health.length)));
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : root.vps && root.active-host == 0 ? root.vps-height : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
-        + root.host-height + root.cpu-drawer + root.memory-drawer
+        + root.host-height + root.cpu-drawer + root.memory-drawer + root.gpu-drawer
         + (root.drawer-key == "storage" ? Theme.drawer-height + (root.vps ? 0px : 20px) : root.drawer-key == "network" ? root.network-height : 0px);
     out property <length> frame-height: root.mini ? 36px : 52px + root.content-height;
     changed frame-height => { root.resize-frame(root.frame-height / 1px); }
@@ -350,7 +359,11 @@ export component App inherits Window {
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
             masked: root.masked;
-            gpu-models: root.gpu-models; gpu-ready: root.gpu-ready;
+            gpu-models: root.gpu-models;
+            gpu-index: root.gpu-index; gpu-reading: root.gpu-reading;
+            gpu-processes: root.gpu-processes; gpu-status: root.gpu-status; gpu-drawer: root.gpu-drawer;
+            next-gpu => { root.next-gpu(); }
+            gpu-ring(usage) => { return root.gpu-ring(usage, Theme.upload, Theme.gauge-track, 1px / 1phx); }
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
             battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
         disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;

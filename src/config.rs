@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-// Only the first four slots have sampled values, charts and remote drawers.
+// Only the first four slots share the local and remote summary arrays.
 pub const METRIC_COUNT: usize = 4;
 pub const CARDS: [&str; METRIC_COUNT + 1] = ["cpu", "memory", "storage", "network", "gpu"];
 
@@ -293,12 +293,14 @@ impl Config {
         }
     }
 
-    pub fn card_preset(&mut self, all: bool) {
-        self.hidden.clear();
+    pub fn card_preset(&mut self, all: bool, has_gpu: bool) {
+        // A missing adapter must not overwrite its saved visibility preference.
+        self.hidden.retain(|id| !has_gpu && id == "gpu");
         if !all {
             self.hidden.extend(
                 CARDS
                     .into_iter()
+                    .filter(|id| has_gpu || *id != "gpu")
                     .filter(|id| !matches!(*id, "cpu" | "memory"))
                     .map(String::from),
             );
@@ -452,10 +454,10 @@ mod tests {
             restored.normalize();
             assert_eq!(restored.hidden, ["network", "storage"]);
             assert_eq!(restored.order[0], "gpu");
-            restored.card_preset(false);
+            restored.card_preset(false, true);
             restored.normalize();
             assert_eq!(restored.hidden, ["gpu", "network", "storage"]);
-            restored.card_preset(true);
+            restored.card_preset(true, true);
             assert!(restored.hidden.is_empty());
             assert_eq!(restored.order, order);
         }

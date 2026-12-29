@@ -21,9 +21,17 @@ The current UI uses Simplified Chinese. The labels below match what you see on s
 
 Drag the blank area in the title bar to move the window. Use the pin to keep it on top. The gear opens settings. Click a tab to leave settings and jump straight to that page. Open **监控与采样** to reorder cards, hide them or set the refresh rate.
 
-Choose **CPU + 内存** to keep only CPU and memory or **全部** to display all five cards. Each switch controls its own card. Click **↑** at the far right to move that card to the top. All switches and the relative order of the other cards stay the same. The local panel resizes when you return to **监控**. PulsePad saves your choices and keeps Mini and VPS layouts separate.
+Choose **CPU + 内存** to keep only CPU and memory or **全部** to display all available cards. Each switch controls its own card. Click **↑** at the far right to move that card to the top. All switches and the relative order of the other cards stay the same. The local panel resizes when you return to **监控**. PulsePad saves your choices and keeps Mini and VPS layouts separate.
 
-**GPU 独显** is off by default. When enabled, the local panel identifies discrete graphics cards once per session. Click to cycle through multiple devices. The privacy mask hides the model. This card shows the model only. It collects no usage, temperature or memory readings. Ubuntu uses NVIDIA driver information and local PCI device data. Windows uses DXCore when available. **未检测到独显** means no discrete adapter could be confirmed, including on integrated-only machines and when driver information is missing. Restart PulsePad after changing graphics hardware.
+Apple Silicon Macs skip discrete GPU detection. On Ubuntu and Windows, PulsePad checks once at startup. Without a confirmed discrete adapter, both the dashboard and settings offer only CPU, memory, storage and network. GPU sampling stays off and your previous GPU preference is preserved. Restart PulsePad after changing graphics hardware.
+
+**GPU 独显** is off by default. Turn it on under **设置 → 监控与采样**. The ring shows GPU utilization. The card also shows temperature, power and used / total video memory. Click the card for the model, graphics clock and processes using that GPU. Each PID appears once, sorted by video memory usage. Scroll past five rows to see more, up to 128 entries. With multiple cards, use **1/2 →** to switch devices.
+
+On Ubuntu and Windows, NVIDIA telemetry comes from the driver's NVML interface. PulsePad prefers instantaneous power and falls back to the driver's reading, which may be a one-second average. A missing value appears as `--`, including per-process video memory under Windows WDDM.
+
+If you see **实时数据不可用**, expand the card for details. PulsePad retries after about 10 seconds while the card remains visible if the NVIDIA driver is unavailable, incompatible or inaccessible. Other vendors currently support model identification only.
+
+Sampling follows the configured refresh interval while the local card is visible. Only the open drawer requests processes. Leaving the page, switching to Mini, hiding the window, locking the desktop or enabling the privacy mask stops GPU sampling. The mask also hides the model. GPU readings and process details stay in memory on the local desktop.
 
 Only one instance runs per data directory. Launch it again to toggle the window. This also restores mouse input if click-through mode left the panel out of reach. The tray menu offers show/hide, Mini and quit. Enable close-to-tray or the tray CPU reading in **启动与托盘**. If the desktop has no tray host, closing exits normally.
 

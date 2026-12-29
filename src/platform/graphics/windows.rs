@@ -1,3 +1,4 @@
+use super::Adapter;
 use ::windows::{
     core::{Interface, GUID, HRESULT},
     Win32::Graphics::DXCore::{
@@ -13,7 +14,7 @@ use windows_sys::Win32::{
 
 // Older Windows 10 installations may not have DXCore. Resolve only the
 // factory export at runtime and release all interfaces before unloading it.
-pub(super) fn discrete() -> Vec<String> {
+pub(super) fn discrete() -> Vec<Adapter> {
     unsafe {
         let module = LoadLibraryExW(
             windows_sys::core::w!("dxcore.dll"),
@@ -25,7 +26,19 @@ pub(super) fn discrete() -> Vec<String> {
         }
         let models = enumerate(module).unwrap_or_default();
         FreeLibrary(module);
+        let mut occurrences = std::collections::HashMap::new();
         models
+            .into_iter()
+            .map(|name| {
+                let count = occurrences.entry(name.to_ascii_lowercase()).or_insert(0);
+                let adapter = Adapter {
+                    name,
+                    occurrence: *count,
+                };
+                *count += 1;
+                adapter
+            })
+            .collect()
     }
 }
 

@@ -366,9 +366,18 @@ def verify(binary, temp):
         assert card_list("order") == ["cpu", "memory", "storage", "network", "gpu"]
         click(206, 231)
         hidden("gpu")
-        click(206, 254)  # GPU switch
-        hidden()
-        click(206, 254)
+        click(165, 139)  # CPU + memory
+        hidden("gpu", "network", "storage")
+        click(225, 139)  # All available cards, including a detected GPU
+        wait_for(lambda: card_list("hidden") in ([], ["gpu"]), "card preset did not restore Network")
+        has_gpu = card_list("hidden") == []
+        if has_gpu:
+            click(206, 254)  # GPU switch
+        else:
+            # With no discrete hardware this row is the snapshots toggle.
+            for state in ("true", "false"):
+                click(233, 259)
+                setting("snapshots", state)
         hidden("gpu")
         click(69, 16)
         height(332)
@@ -493,17 +502,29 @@ def verify(binary, temp):
         height(428)
         group(1)
         click(265, 164)  # all cards
-        hidden()
+        if has_gpu:
+            hidden()
+        else:
+            hidden("gpu")
         click(36, 19)
-        height(376)
-        wait_for(lambda: contrast(capture(win), (105, 311, 34, 20)) >= 3,
-                 "discrete GPU heading missing")
+        height(376 if has_gpu else 310)
+        if has_gpu:
+            wait_for(lambda: contrast(capture(win), (105, 311, 34, 20)) >= 3,
+                     "discrete GPU heading missing")
+        else:
+            for path in Path(f"/proc/{app.pid}/task").glob("*/comm"):
+                try:
+                    name = path.read_text().strip()
+                except FileNotFoundError:
+                    continue  # A short-lived unrelated thread may have exited.
+                assert not name.startswith("pulse-gpu"), "GPU worker without a discrete adapter"
         click(269, 19)
         height(428)
         group(1)
-        click(242, 299)  # GPU switch, clear of the move-to-top button
+        if has_gpu:
+            click(242, 299)  # GPU switch, clear of the move-to-top button
         hidden("gpu")
-        toggle_option(332, "snapshots", False)
+        toggle_option(332 if has_gpu else 305, "snapshots", False)
         group(0)  # The open group scrolls its heading into view.
         group(2)
         click(150, 181)

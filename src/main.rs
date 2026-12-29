@@ -95,7 +95,7 @@ struct Session {
     memo: RefCell<Memo>,
     memo_history: RefCell<memo::backups::History>,
     monitor: RefCell<Monitor>,
-    gpu_started: Cell<bool>,
+    gpu: RefCell<platform::graphics::Monitor>,
     cards: Rc<VecModel<CardSlot>>,
     readings: Rc<CardRows<CardData>>,
     values: Rc<CardRows<CardValues>>,
@@ -225,7 +225,7 @@ impl Session {
             memo: RefCell::new(memo),
             memo_history: Default::default(),
             monitor: RefCell::new(Monitor::new(ui)),
-            gpu_started: Cell::new(false),
+            gpu: Default::default(),
             cards: Default::default(),
             readings: Default::default(),
             values: Default::default(),
@@ -333,7 +333,7 @@ impl Session {
         let mut visible = 0;
         let mut cpu_memory_only = true;
         for name in &cfg.order {
-            if remote && name == "gpu" {
+            if name == "gpu" && (remote || !ui.get_has_discrete_gpu()) {
                 continue;
             }
             let shown = remote || !cfg.hidden.contains(name);
@@ -446,6 +446,7 @@ impl Session {
     }
 
     fn reset_drawer(&self, ui: &App) {
+        let gpu_open = ui.get_drawer_key() == "gpu";
         self.clear_cursor(ui);
         self.click_timer.stop();
         self.browser.borrow_mut().reset();
@@ -461,6 +462,9 @@ impl Session {
         ui.set_peak_label("".into());
         ui.set_health(model(Vec::new()));
         ui.set_drawer_key("".into());
+        if gpu_open {
+            self.refresh_gpu(ui, false);
+        }
         self.follows.borrow_mut().interrupt();
         self.close_watch(ui);
         self.update_rows(Vec::new());
@@ -470,6 +474,7 @@ impl Session {
     fn pause_view(&self, ui: &App) {
         self.app_traffic_view(TrafficPeriod::Closed);
         if !self.view_paused.replace(true) {
+            self.gpu.borrow_mut().refresh(ui, false, false);
             self.clear_cursor(ui);
             self.follows.borrow_mut().interrupt();
             self.click_timer.stop();
@@ -659,6 +664,25 @@ impl Session {
         self.refresh_at(ui, cause, collectors::summary::now());
     }
 
+    fn gpu_visible(&self, ui: &App) -> bool {
+        ui.get_has_discrete_gpu()
+            && !self.view_paused.get()
+            && self.selected.get() == 0
+            && !ui.get_vps()
+            && !ui.get_mini()
+            && !ui.get_pad()
+            && !ui.get_settings()
+            && !ui.get_masked()
+            && !ui.get_installing()
+            && !self.cfg.borrow().hidden.iter().any(|key| key == "gpu")
+    }
+
+    fn refresh_gpu(&self, ui: &App, tick: bool) {
+        self.gpu
+            .borrow_mut()
+            .refresh(ui, self.gpu_visible(ui), tick);
+    }
+
     fn refresh_at(&self, ui: &App, cause: Refresh, now: Instant) {
         if ui.get_installing() {
             return;
@@ -710,13 +734,7 @@ impl Session {
             }
             return;
         }
-        if !self.gpu_started.get()
-            && !ui.get_masked()
-            && !self.cfg.borrow().hidden.iter().any(|key| key == "gpu")
-        {
-            self.gpu_started.set(true);
-            platform::graphics::identify(ui);
-        }
+        self.refresh_gpu(ui, sampled);
         self.monitor.borrow_mut().render(ui, &self.cfg.borrow());
         if network {
             self.probes
@@ -758,7 +776,8 @@ impl Session {
         if ui.get_pad()
             || ui.get_settings()
             || (ui.get_vps() && self.selected.get() == 0)
-            || !CARDS[..config::METRIC_COUNT].contains(&key)
+            || !CARDS.contains(&key)
+            || (key == "gpu" && !self.gpu_visible(ui))
         {
             return;
         }
@@ -772,7 +791,9 @@ impl Session {
             ui.set_drawer_key(key.into());
             self.render_watches(ui);
             ui.set_detail_status("正在采样…".into());
-            if key == "cpu" && self.selected.get() == 0 {
+            if key == "gpu" {
+                self.refresh_gpu(ui, false);
+            } else if key == "cpu" && self.selected.get() == 0 {
                 self.refresh(ui, Refresh::OpenCpu);
             } else if key == "network" {
                 if self.selected.get() == 0 {
@@ -897,6 +918,10 @@ impl Session {
         let masked = !ui.get_masked();
         self.cfg.borrow_mut().privacy_mask = masked;
         ui.set_masked(masked);
+        if masked && ui.get_drawer_key() == "gpu" {
+            self.reset_drawer(ui);
+        }
+        self.refresh_gpu(ui, false);
         if masked {
             if self.selected.get() == 0
                 && matches!(ui.get_drawer_key().as_str(), "cpu" | "memory")
@@ -1173,6 +1198,7 @@ impl Session {
                 // Input is blocked only while files are being exchanged. The
                 // native event loop remains responsive during window preflight.
                 ui.set_installing(true);
+                self.refresh_gpu(ui, false);
                 ui.set_updating(true);
                 ui.set_update_status("正在替换已校验的程序…".into());
                 let weak = ui.as_weak();
@@ -1504,6 +1530,16 @@ impl Session {
         bind!(on_activate, |s, w, key| {
             s.toggle_drawer(&w, key.as_str());
         });
+        bind!(on_next_gpu, |s, w| {
+            let count = w.get_gpu_models().row_count() as i32;
+            if count > 1 && s.gpu_visible(&w) {
+                w.set_gpu_index((w.get_gpu_index() + 1) % count);
+                s.refresh_gpu(&w, false);
+            }
+        });
+        ui.on_gpu_ring(|usage, accent, track, scale| {
+            renderer::gauge::image(usage as f32, accent, track, renderer::raster_scale(scale))
+        });
         bind!(on_traffic_period, |s, w, period| {
             if s.selected.get() == 0
                 && !s.view_paused.get()
@@ -1535,6 +1571,11 @@ impl Session {
             }
         });
         bind!(on_worker_ready, |s, w| {
+            #[cfg(any(target_os = "linux", windows))]
+            if s.gpu.borrow_mut().finish_discovery(&w) {
+                s.render_cards(&w);
+                s.refresh_gpu(&w, false);
+            }
             s.deliver(&w);
             s.deliver_hosts(&w);
             if !s.view_paused.get() && s.selected.get() == 0 && w.get_drawer_key() == "network" {
@@ -1544,16 +1585,24 @@ impl Session {
             }
         });
         bind!(on_toggle, |s, w, key| {
+            if key == "gpu" && !w.get_has_discrete_gpu() {
+                return;
+            }
             s.cfg.borrow_mut().toggle(key.as_str());
             s.save_config(&w);
             s.render_cards(&w);
         });
         bind!(on_card_preset, |s, w, all| {
-            s.cfg.borrow_mut().card_preset(all);
+            s.cfg
+                .borrow_mut()
+                .card_preset(all, w.get_has_discrete_gpu());
             s.save_config(&w);
             s.render_cards(&w);
         });
         bind!(on_move_card_to_top, |s, w, key| {
+            if key == "gpu" && !w.get_has_discrete_gpu() {
+                return;
+            }
             s.cfg.borrow_mut().move_card_to_top(key.as_str());
             s.save_config(&w);
             s.render_cards(&w);
@@ -2112,6 +2161,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_animate_drawer(false);
     renderer::notes_font::register(ui.window());
     let s = initialize(&ui, dir, platform::autostart_path()?, cfg, memo)?;
+    #[cfg(any(target_os = "linux", windows))]
+    s.gpu.borrow_mut().discover(&ui);
     instance.watch(ui.as_weak())?;
     *s.instance.borrow_mut() = Some(instance);
     #[cfg(unix)]

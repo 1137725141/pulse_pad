@@ -1,6 +1,7 @@
+use super::Adapter;
 use std::{collections::BTreeMap, fs, path::Path};
 
-pub(super) fn discrete() -> Vec<String> {
+pub(super) fn discrete() -> Vec<Adapter> {
     adapters(
         Path::new("/proc/driver/nvidia/gpus"),
         Path::new("/sys/bus/pci/devices"),
@@ -8,7 +9,7 @@ pub(super) fn discrete() -> Vec<String> {
     )
 }
 
-fn adapters(nvidia: &Path, pci: &Path, databases: &[&str]) -> Vec<String> {
+fn adapters(nvidia: &Path, pci: &Path, databases: &[&str]) -> Vec<Adapter> {
     // Keep the driver's precise model when the same adapter also has a PCI
     // entry. Identical cards in different slots must remain separate.
     let mut names = BTreeMap::new();
@@ -23,7 +24,9 @@ fn adapters(nvidia: &Path, pci: &Path, databases: &[&str]) -> Vec<String> {
         };
         if let (Some("PCIe"), Some(model)) = (field("Bus Type:"), field("Model:")) {
             if !model.is_empty() && !model.eq_ignore_ascii_case("unknown") {
-                names.insert(entry.file_name(), model.to_owned());
+                // Older driver descriptions can omit the vendor prefix.
+                let model = model.strip_prefix("NVIDIA ").unwrap_or(model);
+                names.insert(entry.file_name(), format!("NVIDIA {model}"));
             }
         }
     }
@@ -82,7 +85,13 @@ fn adapters(nvidia: &Path, pci: &Path, databases: &[&str]) -> Vec<String> {
         };
         names.insert(entry.file_name(), label);
     }
-    names.into_values().collect()
+    names
+        .into_iter()
+        .map(|(slot, name)| Adapter {
+            name,
+            pci: slot.to_string_lossy().into_owned(),
+        })
+        .collect()
 }
 
 fn numbered(model: &str, series: &str) -> bool {
@@ -156,16 +165,21 @@ mod tests {
         add("d", "1002", "4321");
         add("e", "8086", "4321");
         add("f", "10de", "1111");
-        for slot in ["c", "g"] {
+        for (slot, model) in [("c", "NVIDIA Test Laptop GPU"), ("g", "Test Laptop GPU")] {
             fs::create_dir_all(nvidia.join(slot)).unwrap();
             fs::write(
                 nvidia.join(slot).join("information"),
-                "Model:\t NVIDIA Test Laptop GPU\nBus Type: PCIe\n",
+                format!("Model:\t {model}\nBus Type: PCIe\n"),
             )
             .unwrap();
         }
+        let devices = adapters(&nvidia, &pci, &ids);
         assert_eq!(
-            adapters(&nvidia, &pci, &ids),
+            devices.iter().map(|d| d.pci.as_str()).collect::<Vec<_>>(),
+            ["c", "d", "e", "f", "g"]
+        );
+        assert_eq!(
+            devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
             [
                 "NVIDIA Test Laptop GPU",
                 "AMD Radeon RX 6000",
@@ -176,7 +190,10 @@ mod tests {
         );
         fs::write(pci.join("d/board_info"), "type : cem").unwrap();
         assert_eq!(
-            adapters(&nvidia, &pci, &[]),
+            adapters(&nvidia, &pci, &[])
+                .into_iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>(),
             [
                 "NVIDIA Test Laptop GPU",
                 "AMD PCI 4321",
