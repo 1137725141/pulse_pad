@@ -24,7 +24,7 @@ toml = "0.8"
 slint = { version = "=1.12.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.61.3", features = ["Win32_Graphics_DXCore", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.60.2", features = [
     "Wdk_System_SystemInformation", "Win32_System_WindowsProgramming", "Win32_System_RemoteDesktop", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization",

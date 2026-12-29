@@ -100,7 +100,7 @@ python3 .github/check_vps_setup.py
 ```
 
 - **Rendering.** Compare partial and full repaints at both UI sizes on 1× and 2× displays. Check heap growth after 32,768 frames and release of the shared canvas.
-- **Interaction.** Exercise the desktop window class, single-instance toggle, pinning, edge hiding, click-through recovery, screen lock, clipboard pause, card details and saving notes. Pixel checks cover opacity and light-theme contrast.
+- **Interaction.** Exercise the desktop window class, single-instance toggle, pinning, edge hiding, click-through recovery, screen lock, clipboard pause, card details and saving notes. Switch between **CPU + 内存** and **全部** to check window height, discrete GPU card visibility and saved card order. Pixel checks cover opacity and light-theme contrast.
 - **Resource use.** Exercise both CPU and Memory rankings by app and process, plus monthly and live network rankings. The six open views run for 60 seconds each with one-second updates. Separate processes cover dark and light dashboards, Mini and the hidden window.
 
 ### Native Mac checks

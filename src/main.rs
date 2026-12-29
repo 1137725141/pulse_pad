@@ -95,6 +95,7 @@ struct Session {
     memo: RefCell<Memo>,
     memo_history: RefCell<memo::backups::History>,
     monitor: RefCell<Monitor>,
+    gpu_started: Cell<bool>,
     cards: Rc<VecModel<CardSlot>>,
     readings: Rc<CardRows<CardData>>,
     values: Rc<CardRows<CardValues>>,
@@ -224,6 +225,7 @@ impl Session {
             memo: RefCell::new(memo),
             memo_history: Default::default(),
             monitor: RefCell::new(Monitor::new(ui)),
+            gpu_started: Cell::new(false),
             cards: Default::default(),
             readings: Default::default(),
             values: Default::default(),
@@ -325,15 +327,26 @@ impl Session {
                 self.charts.set_row_data(i, chart.clone());
             }
         }
+        let settings = ui.get_settings();
+        let remote = ui.get_vps() && !settings;
         let mut count = 0;
+        let mut visible = 0;
+        let mut cpu_memory_only = true;
         for name in &cfg.order {
-            let shown = (ui.get_vps() && !ui.get_settings()) || !cfg.hidden.contains(name);
-            if !ui.get_settings() && !shown {
+            if remote && name == "gpu" {
+                continue;
+            }
+            let shown = remote || !cfg.hidden.contains(name);
+            if !settings && !shown {
                 continue;
             }
             let Some(idx) = CARDS.iter().position(|id| *id == name.as_str()) else {
                 continue;
             };
+            if settings && shown {
+                visible += 1;
+                cpu_memory_only &= matches!(name.as_str(), "cpu" | "memory");
+            }
             let card = CardSlot {
                 key: name.as_str().into(),
                 index: idx as i32,
@@ -345,7 +358,9 @@ impl Session {
         while self.cards.row_count() > count {
             self.cards.remove(self.cards.row_count() - 1);
         }
-        if ui.get_settings() {
+        if settings {
+            ui.set_visible_card_count(visible);
+            ui.set_cpu_memory_only(visible == 2 && cpu_memory_only);
             let interfaces = if cfg.privacy_mask {
                 Vec::new()
             } else {
@@ -695,6 +710,13 @@ impl Session {
             }
             return;
         }
+        if !self.gpu_started.get()
+            && !ui.get_masked()
+            && !self.cfg.borrow().hidden.iter().any(|key| key == "gpu")
+        {
+            self.gpu_started.set(true);
+            platform::graphics::identify(ui);
+        }
         self.monitor.borrow_mut().render(ui, &self.cfg.borrow());
         if network {
             self.probes
@@ -736,7 +758,7 @@ impl Session {
         if ui.get_pad()
             || ui.get_settings()
             || (ui.get_vps() && self.selected.get() == 0)
-            || !CARDS.contains(&key)
+            || !CARDS[..config::METRIC_COUNT].contains(&key)
         {
             return;
         }
@@ -1523,6 +1545,11 @@ impl Session {
         });
         bind!(on_toggle, |s, w, key| {
             s.cfg.borrow_mut().toggle(key.as_str());
+            s.save_config(&w);
+            s.render_cards(&w);
+        });
+        bind!(on_card_preset, |s, w, all| {
+            s.cfg.borrow_mut().card_preset(all);
             s.save_config(&w);
             s.render_cards(&w);
         });

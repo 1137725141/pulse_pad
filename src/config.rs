@@ -7,7 +7,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const CARDS: [&str; 4] = ["cpu", "memory", "storage", "network"];
+// Only the first four slots have sampled values, charts and remote drawers.
+pub const METRIC_COUNT: usize = 4;
+pub const CARDS: [&str; METRIC_COUNT + 1] = ["cpu", "memory", "storage", "network", "gpu"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -130,6 +132,8 @@ pub struct Config {
     #[serde(alias = "pinned")]
     pub always_on_top: bool,
     pub refresh_seconds: u64,
+    // A missing order, like a pre-GPU order, needs migration in normalize().
+    #[serde(default)]
     pub order: Vec<String>,
     pub hidden: Vec<String>,
     pub network: Network,
@@ -172,7 +176,7 @@ impl Default for Config {
             always_on_top: true,
             refresh_seconds: 1,
             order: CARDS.map(String::from).to_vec(),
-            hidden: Vec::new(),
+            hidden: vec!["gpu".into()],
             network: Network::default(),
         }
     }
@@ -240,6 +244,9 @@ impl Config {
         let mut seen = HashSet::new();
         self.order
             .retain(|s| CARDS.contains(&s.as_str()) && seen.insert(s.clone()));
+        if !seen.contains("gpu") {
+            self.hidden.push("gpu".into());
+        }
         self.order.extend(
             CARDS
                 .iter()
@@ -283,6 +290,18 @@ impl Config {
             self.hidden.remove(i);
         } else if CARDS.contains(&id) {
             self.hidden.push(id.into());
+        }
+    }
+
+    pub fn card_preset(&mut self, all: bool) {
+        self.hidden.clear();
+        if !all {
+            self.hidden.extend(
+                CARDS
+                    .into_iter()
+                    .filter(|id| !matches!(*id, "cpu" | "memory"))
+                    .map(String::from),
+            );
         }
     }
 
@@ -410,11 +429,37 @@ mod tests {
         let mut c: Config =
             toml::from_str("order = ['memory', 'bad', 'memory']\nrefresh_seconds = 99").unwrap();
         c.normalize();
-        assert_eq!(c.order, ["memory", "cpu", "storage", "network"]);
+        assert_eq!(c.order, ["memory", "cpu", "storage", "network", "gpu"]);
+        assert_eq!(c.hidden, ["gpu"]);
         assert_eq!(c.refresh_seconds, 3);
         c.shift("cpu", -1);
         c.shift("cpu", -1);
         assert_eq!(c.order[0], "cpu");
+    }
+
+    #[test]
+    fn old_layouts_keep_their_visible_cards_and_gpu_opt_in_survives_reload() {
+        for old in [
+            "hidden = ['storage', 'network']",
+            "order = ['memory', 'cpu', 'network', 'storage']\nhidden = ['storage', 'network']",
+        ] {
+            let mut c: Config = toml::from_str(old).unwrap();
+            c.normalize();
+            assert_eq!(c.hidden, ["gpu", "network", "storage"]);
+            c.toggle("gpu");
+            c.shift("gpu", -1);
+            let order = c.order.clone();
+            let mut restored: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+            restored.normalize();
+            assert_eq!(restored.hidden, ["network", "storage"]);
+            assert_eq!(restored.order[3], "gpu");
+            restored.card_preset(false);
+            restored.normalize();
+            assert_eq!(restored.hidden, ["gpu", "network", "storage"]);
+            restored.card_preset(true);
+            assert!(restored.hidden.is_empty());
+            assert_eq!(restored.order, order);
+        }
     }
 
     #[test]

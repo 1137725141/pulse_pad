@@ -248,6 +248,14 @@ def verify(binary, temp):
     def setting(key, value):
         wait_for(lambda: f"{key} = {value}" in settings.read_text(), f"{key} did not persist")
 
+    def card_list(key):
+        match = re.search(rf'^{key}\s*=\s*\[([^\]]*)\]', settings.read_text(), re.M)
+        return re.findall(r'"(\w+)"', match[1]) if match else None
+
+    def hidden(*names):
+        wait_for(lambda: sorted(card_list("hidden") or []) == sorted(names)
+                 and card_list("hidden") is not None, "unexpected hidden cards")
+
     with process([binary], env=env) as app:
         win = window(app)
         height(310)
@@ -464,10 +472,28 @@ def verify(binary, temp):
             click(x, 135)
             setting("refresh_seconds", str(n))
         click(131, 191)
-        setting("hidden", '["cpu"]')
+        hidden("cpu", "gpu")
         click(131, 191)
-        setting("hidden", "[]")
-        toggle_option(305, "snapshots", False)
+        hidden("gpu")
+        click(194, 164)  # CPU + memory
+        hidden("storage", "network", "gpu")
+        click(36, 19)
+        height(178)
+        click(269, 19)
+        height(428)
+        group(1)
+        click(265, 164)  # all cards
+        hidden()
+        click(36, 19)
+        height(376)
+        wait_for(lambda: contrast(capture(win), (105, 311, 34, 20)) >= 3,
+                 "discrete GPU heading missing")
+        click(269, 19)
+        height(428)
+        group(1)
+        click(214, 299)  # GPU switch, clear of the reorder controls
+        hidden("gpu")
+        toggle_option(332, "snapshots", False)
         group(0)  # The open group scrolls its heading into view.
         group(2)
         click(150, 181)
@@ -591,11 +617,10 @@ def verify(binary, temp):
         height(428)
         group(1)
         click(130, 191)
-        setting("hidden", '["cpu"]')
+        hidden("cpu", "gpu")
         click(278, 191)
         # Mini metrics use the same names. Check only the actual card order.
-        order = re.search(r'^order\s*=\s*\[([^\]]+)\]', settings.read_text(), re.M)
-        assert order and re.findall(r'"(\w+)"', order[1]) == ["memory", "cpu", "storage", "network"]
+        assert card_list("order") == ["memory", "cpu", "storage", "network", "gpu"]
         click(36, 19)
         height(244)
         click(269, 19)

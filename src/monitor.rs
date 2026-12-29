@@ -4,7 +4,7 @@ use crate::collectors::{
     summary::{self, Summary},
     Detail,
 };
-use crate::config::{Config, CARDS};
+use crate::config::{Config, METRIC_COUNT};
 use crate::renderer::{
     gauge, raster_scale,
     sparkline::{History, Plot},
@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 /// geometry. These four indices are permanent, independent of display order.
 #[derive(Default)]
 pub struct CardRows<T> {
-    rows: [RefCell<T>; CARDS.len()],
-    indexed: [ModelNotify; CARDS.len()],
+    rows: [RefCell<T>; METRIC_COUNT],
+    indexed: [ModelNotify; METRIC_COUNT],
     peers: ModelNotify,
 }
 
@@ -71,9 +71,9 @@ pub struct Monitor {
     plots: [Plot; 3],
     interfaces: InterfaceTraces,
     drawn_gauge: Option<(u8, Color, Color, usize)>,
-    pub cards: [CardData; 4],
-    pub values: [CardValues; 4],
-    pub charts: [slint::Image; 4],
+    pub cards: [CardData; METRIC_COUNT],
+    pub values: [CardValues; METRIC_COUNT],
+    pub charts: [slint::Image; METRIC_COUNT],
 }
 
 #[derive(Default)]

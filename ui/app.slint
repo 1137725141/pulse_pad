@@ -11,7 +11,8 @@ import { ProcessPanel, Inspection, CurveReading, Theme, ThemeMode, Accent, Searc
 import { VpsPage, ServerHeader } from "pages/vps_page.slint";
 import { MiniPill } from "components/mini_pill.slint";
 import { TopBar } from "components/top_bar.slint";
-import { MonitorPage } from "pages/monitor_page.slint";
+import { MonitorPage, GraphicsAdapter } from "pages/monitor_page.slint";
+export { GraphicsAdapter }
 import { MemoSearch } from "pages/memo_search.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
@@ -158,6 +159,11 @@ export component App inherits Window {
     callback change-scale(int);
     in property <int> interval: 1;
     in property <[CardSlot]> cards;
+    in property <int> visible-card-count;
+    in property <bool> cpu-memory-only;
+    callback card-preset(bool);
+    in property <[GraphicsAdapter]> gpu-models;
+    in property <bool> gpu-ready;
     in property <[CardData]> readings;
     in property <[CardValues]> values;
     in property <[image]> charts;
@@ -344,6 +350,7 @@ export component App inherits Window {
         }
         if !root.mini && !root.pad && !root.settings && (!root.vps || root.active-host > 0): MonitorPage {
             masked: root.masked;
+            gpu-models: root.gpu-models; gpu-ready: root.gpu-ready;
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
             battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
         disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
@@ -417,6 +424,9 @@ export component App inherits Window {
             vps-background: root.vps-background; toggle-background => { root.toggle-background(); }
             preferences: root.preferences; preference(i) => {root.preference(i);} close-to-tray: root.close-to-tray; alerts-enabled: root.alerts-enabled; toggle-tray => {root.toggle-tray();} toggle-alerts => {root.toggle-alerts();}
             pinned: root.pinned; interval: root.interval; cards: root.cards;
+            visible-card-count: root.visible-card-count;
+            cpu-memory-only: root.cpu-memory-only;
+            card-preset(all) => { root.card-preset(all); }
             interfaces: root.interfaces; selected-interface: root.selected-interface;
             autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;
             github-repo: root.github-repo; version: root.version; update-status: root.update-status;

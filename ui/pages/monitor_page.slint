@@ -1,8 +1,59 @@
 import { Theme, AppTraffic, TrafficPeriod, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 
+export struct GraphicsAdapter { brand: string, model: string }
+
+component GraphicsCard inherits Rectangle {
+    in property <[GraphicsAdapter]> models;
+    in property <bool> ready;
+    in property <bool> masked;
+    private property <int> current;
+    private property <bool> identified: !root.masked && root.ready && root.models.length > 0;
+    private property <string> brand: root.identified ? root.models[root.current].brand : "";
+    private property <bool> multiple: root.identified && root.models.length > 1;
+    private property <color> ink: root.identified ? Theme.storage : Theme.muted;
+    border-radius: 11px; border-width: 1px; border-color: Theme.divider;
+    background: next.has-hover && root.multiple ? Theme.metric-hover : Theme.metric-card;
+
+    Image {
+        x: 17px; y: 12px; width: 60px; height: 36px;
+        source: @image-url("../assets/gpu.svg"); colorize: root.ink;
+    }
+    Text { x: 95px; y: 5px; height: 19px; text: "GPU"; color: Theme.label;
+        font-family: Theme.ui-font; font-size: 11px; letter-spacing: 0.8px; vertical-alignment: center; }
+    Text { x: 129px; y: 5px; height: 19px; text: "独显"; color: Theme.muted;
+        font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center; }
+    if root.brand != "": Rectangle {
+        x: 161px; y: 7px; width: maker.preferred-width + 12px; height: 16px;
+        border-radius: 8px; background: root.ink.with-alpha(0.12);
+        maker := Text {
+            text: root.brand; color: root.ink; font-family: Theme.ui-font; font-size: 10px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    if root.multiple: Text { x: 220px; y: 5px; height: 19px; width: 68px;
+        text: (root.current + 1) + " / " + root.models.length + "  →"; color: Theme.selected-ink;
+        font-family: Theme.label-font(self.text); font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+    Text {
+        x: 95px; y: 22px; height: 34px; width: parent.width - 106px;
+        text: root.masked ? "隐私遮罩" : !root.ready ? "正在检测…" :
+            root.models.length == 0 ? "未检测到独显" : root.models[root.current].model;
+        font-family: Theme.label-font(self.text);
+        font-size: self.text.character-count > 22 ? 12px : self.text.character-count > 17 ? 14px : 16px;
+        color: Theme.text; vertical-alignment: center; wrap: word-wrap; overflow: elide;
+    }
+    next := TouchArea {
+        enabled: root.multiple; mouse-cursor: pointer;
+        accessible-role: button; accessible-label: "下一张独显";
+        clicked => { root.current = mod(root.current + 1, max(1, root.models.length)); }
+        accessible-action-default => { if root.multiple { self.clicked(); } }
+    }
+}
+
 export component MonitorPage inherits VerticalLayout {
     in property <bool> masked;
+    in property <[GraphicsAdapter]> gpu-models;
+    in property <bool> gpu-ready;
     in property <length> network-height;
     in property <[HealthRow]> health;
     in property <string> memory-line;
@@ -37,22 +88,29 @@ export component MonitorPage inherits VerticalLayout {
     callback activate(string);
     callback refresh();
     spacing: Theme.gap; alignment: start;
-    for card in root.cards: MetricCard {
-        masked: root.masked;
-        battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
-        disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
-        app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
-        process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
-        memory-line: root.memory-line; health: root.health; remote: root.remote;
-        detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
-        grouped: root.grouped; grouping(g) => {root.grouping(g);}
-        slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
-        drawer-height: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
-            self.expanded ? (card.key == "network" ? root.network-height : Theme.drawer-height + (root.remote ? 0px : 20px)) : 0px;
-        detail-labels: root.detail-labels; detail-values: root.detail-values;
-        detail-status: root.detail-status; loading: root.loading;
-        activate => { root.activate(card.key); }
-        refresh => { root.refresh(); }
+    for card in root.cards: Rectangle {
+        property <length> extra: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
+            root.active == card.key ? (card.key == "network" ? root.network-height : Theme.drawer-height + (root.remote ? 0px : 20px)) : 0px;
+        height: Theme.card-height + self.extra;
+        if card.key == "gpu" && !root.remote: GraphicsCard {
+            models: root.gpu-models; ready: root.gpu-ready; masked: root.masked;
+        }
+        if card.key != "gpu": MetricCard {
+            masked: root.masked;
+            battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
+            disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
+            app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
+            process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
+            memory-line: root.memory-line; health: root.health; remote: root.remote;
+            detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
+            grouped: root.grouped; grouping(g) => {root.grouping(g);}
+            slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
+            drawer-height: parent.extra;
+            detail-labels: root.detail-labels; detail-values: root.detail-values;
+            detail-status: root.detail-status; loading: root.loading;
+            activate => { root.activate(card.key); }
+            refresh => { root.refresh(); }
+        }
     }
     if root.cards.length == 0: Text {
         text: "在设置中选择要显示的卡片"; color: Theme.label; font-size: 12px;
