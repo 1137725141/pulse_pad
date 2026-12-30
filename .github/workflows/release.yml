@@ -1,6 +1,9 @@
 name: Publish desktop release
 on:
   push:
+    # Rehearse packaging when this workflow changes. Tag pushes ignore paths.
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
     tags: ['v*']
 permissions:
   contents: read
@@ -9,27 +12,29 @@ env:
   RUSTFLAGS: -Dwarnings
 jobs:
   version:
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check all public history and verify this is a new release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check all public history
         run: |
           python3 -B scripts/check_public.py --history
           python3 -B scripts/test_public.py
+      - name: Match the tag to the package and verify this is a new release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "pulse_pad") | .version')
+          test "$GITHUB_REF_NAME" = "v$version"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-tags"
           if grep -Fxq -- "$GITHUB_REF_NAME" "$RUNNER_TEMP/existing-tags"; then
             echo 'Refusing to publish over an existing release.'
             exit 1
           fi
-      - name: Match tag to the package version
-        run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "pulse_pad") | .version')
-          test "$GITHUB_REF_NAME" = "v$version"
   linux:
     needs: version
     runs-on: ubuntu-latest
@@ -40,7 +45,7 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential python3 curl ca-certificates git pkg-config libfontconfig1-dev libxkbcommon-dev
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -52,7 +57,7 @@ jobs:
           mkdir -p target/assets
           cp target/x86_64-unknown-linux-gnu/release/pulse_pad target/assets/pulse_pad-linux-x86_64
           cp target/assets/pulse_pad-linux-x86_64 target/assets/pulse_pad
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux
           path: target/assets/
@@ -63,7 +68,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -74,7 +79,7 @@ jobs:
           test "$(uname -m)" = arm64
           brew install librsvg
           scripts/package_macos_app.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macos
           path: target/macos/
@@ -85,7 +90,7 @@ jobs:
     env:
       RUSTFLAGS: -Dwarnings -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -95,22 +100,23 @@ jobs:
           python -B scripts/build_release.py --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows
           path: target/windows/pulse_pad-windows-x86_64.exe
           if-no-files-found: error
   publish:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           path: source
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: assets
           merge-multiple: true
