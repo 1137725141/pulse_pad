@@ -116,16 +116,35 @@ impl Desktop {
         (frame, w)
     }
 
-    fn click(&self, x: f32, y: f32) {
+    fn press(&self, x: f32, y: f32) {
         let position = slint::LogicalPosition::new(x, y);
-        let button = PointerEventButton::Left;
-        for event in [
-            WindowEvent::PointerMoved { position },
-            WindowEvent::PointerPressed { position, button },
-            WindowEvent::PointerReleased { position, button },
-        ] {
-            self.ui.window().dispatch_event(event);
-        }
+        self.move_pointer(x, y);
+        self.ui
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+    }
+
+    fn move_pointer(&self, x: f32, y: f32) {
+        self.ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
+    }
+
+    fn release(&self, x: f32, y: f32) {
+        self.ui
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position: slint::LogicalPosition::new(x, y),
+                button: PointerEventButton::Left,
+            });
+    }
+
+    fn click(&self, x: f32, y: f32) {
+        self.press(x, y);
+        self.release(x, y);
         self.advance(200);
     }
 
@@ -254,6 +273,245 @@ fn reordered_card_switches_and_move_to_top_are_independent() {
     d.click(242., 245.); // Network is now the third switch
     assert_eq!(d.config().hidden, ["gpu"]);
     assert_eq!(shown(), ["cpu", "network", "memory", "storage"]);
+}
+
+#[test]
+fn dashboard_card_drag_commits_only_on_drop_and_preserves_hidden_rows() {
+    let d = Desktop::with_config(Config {
+        order: ["memory", "gpu", "network", "storage", "cpu"]
+            .map(String::from)
+            .to_vec(),
+        hidden: vec!["storage".into()],
+        ..Config::default()
+    });
+    d.session.clock.stop();
+    d.session.save_config(&d.ui);
+    d.draw();
+    let original = d.config().order;
+    let visible = || {
+        d.ui.get_cards()
+            .iter()
+            .map(|card| card.key.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(visible(), ["memory", "network", "cpu"]);
+    d.press(145., 204.);
+    d.move_pointer(140., 138.);
+    d.move_pointer(140., 72.);
+    d.draw();
+    assert_eq!(d.ui.get_drag_card(), "cpu");
+    assert_eq!(d.config().order, original);
+    assert_eq!(visible(), ["memory", "network", "cpu"]);
+    d.release(140., 72.);
+    d.draw();
+    assert_eq!(d.ui.get_drag_card(), "");
+    assert_eq!(d.ui.get_drawer_key(), "");
+    assert_eq!(visible(), ["cpu", "memory", "network"]);
+    assert_eq!(
+        d.config().order,
+        ["cpu", "gpu", "memory", "storage", "network"]
+    );
+    assert_eq!(d.config().hidden, ["storage"]);
+    assert_eq!(d.ui.get_frame_height(), 244.);
+    d.press(150., 72.);
+    d.move_pointer(150., 138.);
+    d.release(150., 230.); // release carries the final position
+    assert_eq!(d.config().order, original);
+    d.ui.invoke_open_settings();
+    assert_eq!(visible(), ["memory", "network", "storage", "cpu"]);
+    d.ui.invoke_move_card("cpu".into(), "memory".into());
+    assert_eq!(d.config().order, original);
+}
+
+#[test]
+fn dashboard_card_drag_distinguishes_clicks_return_cancel_and_drawer_controls() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_animate_drawer(false);
+    d.draw();
+    d.press(140., 72.);
+    d.move_pointer(140., 138.);
+    d.move_pointer(140., 74.);
+    d.release(140., 74.);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    d.press(140., 72.);
+    d.move_pointer(140., 138.);
+    d.key(platform::Key::Escape);
+    assert_eq!(d.ui.get_drag_card(), "");
+    d.move_pointer(140., 204.);
+    d.release(140., 204.);
+    assert_eq!(d.session.cfg.borrow().order, CARDS);
+    assert_eq!(d.ui.get_drawer_key(), "");
+    // A few pixels of unintentional movement still open the drawer.
+    d.press(148., 138.);
+    d.move_pointer(145., 141.);
+    d.release(145., 141.);
+    assert_eq!(d.ui.get_drawer_key(), "memory");
+    d.draw();
+    let extra = d.ui.get_frame_height() - 310.;
+    assert!(extra > 0.);
+    d.press(272., 179.); // process grouping control, outside the header
+    d.move_pointer(272., 70.);
+    d.release(272., 70.);
+    assert_eq!(d.session.cfg.borrow().order, CARDS);
+    // Crossing the open drawer must account for its extra height.
+    d.press(143., 204. + extra);
+    d.move_pointer(143., 138. + extra);
+    d.release(143., 138. + extra);
+    d.draw();
+    assert_eq!(
+        d.config().order,
+        ["cpu", "storage", "memory", "network", "gpu"]
+    );
+    assert_eq!(d.ui.get_drawer_key(), "memory");
+    d.press(143., 204.);
+    d.move_pointer(143., 72.);
+    d.release(143., 72.);
+    d.draw();
+    assert_eq!(
+        d.config().order,
+        ["memory", "cpu", "storage", "network", "gpu"]
+    );
+    assert_eq!(d.ui.get_drawer_key(), "memory");
+    assert_eq!(d.ui.get_frame_height(), 310. + extra);
+    d.click(143., 72.);
+    assert_eq!(d.ui.get_drawer_key(), "");
+}
+
+#[test]
+fn dashboard_card_drag_does_not_flash_unrelated_readings() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.draw();
+    let levels = |cpu: i32, memory: i32| {
+        for (i, level) in [cpu, memory].into_iter().enumerate() {
+            d.session.monitor.borrow_mut().values[i] = CardValues {
+                primary: format!("{level}%").into(),
+                level,
+                ..Default::default()
+            };
+        }
+        d.session.render_cards(&d.ui);
+        d.draw();
+        d.advance(16);
+    };
+    let amber = |top: usize| {
+        let (pixels, w) = d.glass_frame(1., 100);
+        pixels
+            .chunks_exact(w)
+            .skip(top + 24)
+            .take(30)
+            .flat_map(|row| &row[105..185])
+            .any(|p| p.red.saturating_sub(p.blue) > 80)
+    };
+    levels(4, 79);
+    levels(5, 80);
+    d.advance(500);
+    d.press(140., 72.);
+    d.move_pointer(140., 138.);
+    d.release(140., 138.);
+    d.draw();
+    d.advance(16);
+    assert!(!amber(42) && !amber(108), "false spike after changing rows");
+    levels(55, 80);
+    assert!(!amber(42) && amber(108), "CPU spike should follow CPU");
+}
+
+#[test]
+fn dashboard_card_drag_keeps_process_search_and_cancels_on_navigation() {
+    let d = Desktop::new();
+    d.session.clock.stop();
+    d.ui.set_animate_drawer(false);
+    d.ui.invoke_activate("cpu".into());
+    d.session.cancel(&d.ui);
+    d.advance(200);
+    d.draw();
+    d.click(192., 111.);
+    d.key("worker");
+    assert_eq!(d.ui.get_process_query(), "worker");
+    let second = 138. + d.ui.get_frame_height() - 310.;
+    d.press(150., 72.);
+    d.move_pointer(150., second);
+    d.advance(16);
+    d.key(platform::Key::Escape);
+    d.release(150., second);
+    assert_eq!(d.session.cfg.borrow().order, CARDS);
+    assert_eq!(d.ui.get_process_query(), "worker");
+    d.press(150., 72.);
+    d.move_pointer(150., second);
+    d.release(150., second);
+    d.advance(16);
+    d.draw();
+    assert_eq!(d.config().order[..2], ["memory", "cpu"]);
+    assert_eq!(d.ui.get_process_query(), "worker");
+    d.click(192., 177.); // close the search on the moved CPU drawer
+    assert_eq!(d.ui.get_process_query(), "");
+    assert!(!d.session.busy.get());
+    d.press(150., 138.);
+    d.move_pointer(150., 72.);
+    assert_eq!(d.ui.get_drag_card(), "cpu");
+    d.ui.invoke_page(true);
+    d.draw();
+    d.release(150., 72.);
+    d.ui.invoke_page(false);
+    d.draw();
+    assert_eq!(d.ui.get_drag_card(), "");
+    assert_eq!(d.config().order[..2], ["memory", "cpu"]);
+}
+
+#[test]
+fn dashboard_card_drag_works_across_gpu_and_chart_at_both_scales() {
+    let d = Desktop::with_gpu();
+    d.session.clock.stop();
+    d.ui.set_gpu_models(model(vec!["GPU A".into(), "GPU B".into()]));
+    d.ui.invoke_open_settings();
+    d.ui.invoke_card_preset(true);
+    d.ui.invoke_page(false);
+    d.draw();
+    d.press(258., 320.);
+    d.move_pointer(258., 72.);
+    d.release(258., 72.);
+    assert_eq!(d.config().order, CARDS);
+    assert_eq!(d.ui.get_gpu_index(), 0);
+    d.click(258., 320.);
+    assert_eq!(d.ui.get_gpu_index(), 1);
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        d.ui.invoke_change_theme(mode);
+        for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+            d.glass_frame(scale, percent);
+            d.press(253., 345.); // below the adapter switch
+            d.move_pointer(155., 81.);
+            let (frame, width) = d.glass_frame(scale, percent);
+            let line = (39. * scale).floor() as usize;
+            let pixel = frame[line * width + (40. * scale) as usize];
+            assert!(
+                pixel.blue.saturating_sub(pixel.red) > 50,
+                "missing drop marker at {scale}x"
+            );
+            d.release(155., 81.);
+            assert_eq!(
+                d.config().order,
+                ["gpu", "cpu", "memory", "storage", "network"]
+            );
+            assert_eq!(d.ui.get_drawer_key(), "");
+            assert_eq!(d.ui.get_gpu_index(), 1);
+            d.glass_frame(scale, percent);
+            d.press(49., 138.);
+            assert!(d.session.cursor.get().is_some());
+            d.move_pointer(50., 72.);
+            assert!(d.session.cursor.get().is_none());
+            d.release(50., 72.);
+            assert_eq!(
+                d.config().order,
+                ["cpu", "gpu", "memory", "storage", "network"]
+            );
+            d.press(152., 138.);
+            d.move_pointer(152., 336.);
+            d.release(152., 336.);
+            assert_eq!(d.config().order, CARDS);
+            assert_eq!(d.ui.get_drawer_key(), "");
+        }
+    }
 }
 
 #[test]
@@ -2231,6 +2489,12 @@ fn vps_routes_only_remote_data_and_never_publishes_process_actions() {
     assert_eq!(d.ui.get_frame_height(), 370.);
     assert!(d.ui.get_cards().iter().all(|card| card.key != "gpu"));
     assert!(!d.session.gpu.borrow().started());
+    d.press(145., 132.);
+    d.move_pointer(145., 264.);
+    assert_eq!(d.ui.get_drag_card(), "");
+    d.release(145., 264.);
+    d.ui.invoke_move_card("cpu".into(), "memory".into());
+    assert_eq!(d.config().order, CARDS);
     d.ui.invoke_activate("network".into());
     d.ui.invoke_traffic_period(TrafficPeriod::Month);
     assert_eq!(d.ui.get_app_traffic().period, TrafficPeriod::Closed);

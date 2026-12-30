@@ -312,6 +312,32 @@ impl Config {
             self.order[..=i].rotate_right(1);
         }
     }
+
+    pub fn move_visible_card(&mut self, from: &str, to: &str, has_gpu: bool) -> bool {
+        // Rotate only the slots on the dashboard. Hidden cards and an absent
+        // adapter keep their exact positions when they become visible again.
+        let slots: Vec<_> = self
+            .order
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| (has_gpu || *key != "gpu") && !self.hidden.contains(key))
+            .map(|(i, _)| i)
+            .collect();
+        let row = |key: &str| slots.iter().position(|&i| self.order[i] == key);
+        let (Some(from), Some(to)) = (row(from), row(to)) else {
+            return false;
+        };
+        if from < to {
+            for i in from..to {
+                self.order.swap(slots[i], slots[i + 1]);
+            }
+        } else {
+            for i in (to..from).rev() {
+                self.order.swap(slots[i], slots[i + 1]);
+            }
+        }
+        from != to
+    }
 }
 
 pub fn directory() -> io::Result<PathBuf> {
@@ -436,6 +462,32 @@ mod tests {
         c.move_card_to_top("unknown");
         assert_eq!(c.order, ["network", "memory", "cpu", "storage", "gpu"]);
         assert_eq!(c.hidden, ["gpu"]);
+    }
+
+    #[test]
+    fn moving_visible_cards_preserves_hidden_and_unavailable_slots() {
+        let mut cfg = Config {
+            order: ["network", "gpu", "memory", "storage", "cpu"]
+                .map(String::from)
+                .to_vec(),
+            hidden: vec!["storage".into()],
+            ..Config::default()
+        };
+        for (a, b) in [
+            ("gpu", "cpu"),
+            ("cpu", "storage"),
+            ("cpu", "unknown"),
+            ("memory", "memory"),
+        ] {
+            assert!(!cfg.move_visible_card(a, b, false));
+        }
+        assert!(cfg.move_visible_card("cpu", "network", false));
+        assert_eq!(cfg.order, ["cpu", "gpu", "network", "storage", "memory"]);
+        assert!(cfg.move_visible_card("cpu", "memory", false));
+        assert_eq!(cfg.order, ["network", "gpu", "memory", "storage", "cpu"]);
+        assert!(cfg.move_visible_card("gpu", "cpu", true));
+        assert_eq!(cfg.order, ["network", "memory", "cpu", "storage", "gpu"]);
+        assert_eq!(cfg.hidden, ["storage"]);
     }
 
     #[test]

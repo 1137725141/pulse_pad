@@ -21,6 +21,8 @@ The current UI uses Simplified Chinese. The labels below match what you see on s
 
 Drag the blank area in the title bar to move the window. Use the pin to keep it on top. The gear opens settings. Click a tab to leave settings and jump straight to that page. Open **监控与采样** to reorder cards, hide them or set the refresh rate.
 
+**Reorder cards** on the local **监控** page by dragging a chart, title or reading up or down. Release at the insertion line to save the order in settings. Press `Esc` or drag back to the original position to cancel. Open details move with their card, and hidden cards keep their positions.
+
 Choose **CPU + 内存** to keep only CPU and memory or **全部** to display all available cards. Each switch controls its own card. Click **↑** at the far right to move that card to the top. All switches and the relative order of the other cards stay the same. The local panel resizes when you return to **监控**. PulsePad saves your choices and keeps Mini and VPS layouts separate.
 
 Apple Silicon Macs skip discrete GPU detection. On Ubuntu and Windows, PulsePad checks once at startup. Without a confirmed discrete adapter, both the dashboard and settings offer only CPU, memory, storage and network. GPU sampling stays off and your previous GPU preference is preserved. Restart PulsePad after changing graphics hardware.

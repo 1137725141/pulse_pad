@@ -1,18 +1,18 @@
-import { Theme, AppTraffic, TrafficPeriod, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
+import { Inspection, Theme, AppTraffic, TrafficPeriod, HealthRow, CardSlot, CardData, CardValues } from "../theme.slint";
 import { MetricCard } from "../components/metric_card.slint";
 import { GraphicsCard, GraphicsAdapter, GraphicsReading, GpuProcess } from "../components/graphics_card.slint";
 
-export component MonitorPage inherits VerticalLayout {
+export component MonitorPage inherits Rectangle {
     in property <bool> masked;
     in property <[GraphicsAdapter]> gpu-models;
     in property <int> gpu-index;
     in property <GraphicsReading> gpu-reading;
     in property <[GpuProcess]> gpu-processes;
     in property <string> gpu-status;
-    in property <length> gpu-drawer;
+    private property <string> gpu-name: !root.masked && root.gpu-index >= 0 && root.gpu-index < root.gpu-models.length ?
+        root.gpu-models[root.gpu-index].brand + " " + root.gpu-models[root.gpu-index].model : "";
     callback next-gpu();
     pure callback gpu-ring(int) -> image;
-    in property <length> network-height;
     in property <[HealthRow]> health;
     in property <string> memory-line;
     in property <string> battery;
@@ -25,6 +25,10 @@ export component MonitorPage inherits VerticalLayout {
     in property <AppTraffic> app-traffic;
     callback traffic-period(TrafficPeriod);
     in property <string> process-query;
+    // Keep the search field with the open drawer when it changes rows.
+    private property <bool> searching;
+    changed active => { root.searching = false; }
+    changed masked => { root.searching = false; }
     callback filter-process(string);
     in property <bool> remote;
     in property <[CardSlot]> cards;
@@ -34,8 +38,6 @@ export component MonitorPage inherits VerticalLayout {
     in property <[string]> detail-labels;
     in property <[string]> detail-values;
     in property <string> active;
-    in property <length> cpu-drawer;
-    in property <length> memory-drawer;
     in property <bool> grouped;
     callback grouping(bool);
     in property <[int]> detail-pids;
@@ -45,39 +47,118 @@ export component MonitorPage inherits VerticalLayout {
     in property <string> detail-status;
     callback activate(string);
     callback refresh();
-    spacing: Theme.gap; alignment: start;
-    for card in root.cards: Rectangle {
-        property <length> extra: card.key == "cpu" ? root.cpu-drawer : card.key == "memory" ? root.memory-drawer :
-            card.key == "gpu" ? root.gpu-drawer :
-            root.active == card.key ? (card.key == "network" ? root.network-height : Theme.drawer-height + (root.remote ? 0px : 20px)) : 0px;
-        height: Theme.card-height + self.extra;
-        if card.key == "gpu" && !root.remote: GraphicsCard {
-            models: root.gpu-models; masked: root.masked;
-            current: root.gpu-index; reading: root.gpu-reading; processes: root.gpu-processes;
-            status: root.gpu-status; expanded: root.active == "gpu";
-            ring(usage) => { return root.gpu-ring(usage); }
-            activate => { root.activate("gpu"); }
-            next => { root.next-gpu(); }
+    pure callback card-pitch(string) -> length;
+    pure callback card-at(length) -> int;
+    callback move-card(string, string);
+    in-out property <string> drag-card;
+    private property <int> source-row: -1;
+    private property <length> drag-y;
+    private property <length> drag-x;
+    private property <bool> dragging: root.drag-card != "" && !root.remote && root.source-row >= 0 &&
+        root.source-row < root.cards.length && root.cards[root.source-row].key == root.drag-card;
+    private property <int> drop-row: root.dragging ? root.card-at(root.drag-y + Theme.gap / 2) : -1;
+
+    VerticalLayout {
+        spacing: Theme.gap; alignment: start;
+        for card[i] in root.cards: Rectangle {
+            height: root.card-pitch(card.key) - Theme.gap;
+            // Keep the grab in the original slot. The adapter switch is above
+            // this area and the drawer controls start below it.
+            hit := TouchArea {
+                x: 0px; y: 0px; width: parent.width; height: Theme.card-height;
+                enabled: card.key != "gpu" || root.gpu-name != "";
+                mouse-cursor: root.dragging ? grabbing : pointer;
+                accessible-role: button;
+                accessible-label: card.key == "gpu" ? "GPU 独显 " + root.gpu-name : root.readings[card.index].title;
+                accessible-action-default => { if self.enabled { root.activate(card.key); } }
+                property <bool> curve: card.key == "cpu" || card.key == "memory" || card.key == "network";
+                property <bool> dragged;
+                property <string> origin;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        self.origin = card.key;
+                        self.dragged = false;
+                    }
+                    if e.kind == PointerEventKind.move {
+                        if self.pressed && !root.remote && root.cards.length > 1 && !self.dragged &&
+                            self.origin == card.key && abs(self.mouse-y - self.pressed-y) >= 6px {
+                            self.dragged = true;
+                            root.source-row = i;
+                            root.drag-x = self.pressed-x;
+                            root.drag-card = card.key;
+                            if self.curve { Inspection.hover(card.index, -1); }
+                        }
+                        if self.curve && !self.dragged {
+                            Inspection.hover(card.index, self.mouse-x >= 7px && self.mouse-x <= 87px &&
+                                self.mouse-y >= 7px && self.mouse-y <= 52px ? self.mouse-x / 1px - 7 : -1);
+                        }
+                    }
+                    // The release may carry a newer position than the last move.
+                    if self.dragged && root.dragging && (e.kind == PointerEventKind.move || e.kind == PointerEventKind.up) {
+                        root.drag-y = parent.y + self.mouse-y;
+                    }
+                    if e.kind == PointerEventKind.cancel ||
+                        (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        if e.kind == PointerEventKind.up && self.dragged && root.dragging && root.drop-row >= 0 && root.drop-row != i {
+                            root.move-card(self.origin, root.cards[root.drop-row].key);
+                        }
+                        root.drag-card = "";
+                        self.dragged = false;
+                    }
+                }
+                changed has-hover => { if !self.has-hover && self.curve { Inspection.hover(card.index, -1); } }
+                clicked => { if !self.dragged && self.origin == card.key { root.activate(card.key); } }
+            }
+            if card.key == "gpu" && !root.remote: GraphicsCard {
+                models: root.gpu-models; masked: root.masked; name: root.gpu-name; hovered: hit.has-hover;
+                current: root.gpu-index; reading: root.gpu-reading; processes: root.gpu-processes;
+                status: root.gpu-status; expanded: root.active == "gpu";
+                ring(usage) => { return root.gpu-ring(usage); }
+                next => { root.next-gpu(); }
+            }
+            if card.key != "gpu": MetricCard {
+                masked: root.masked; hovered: hit.has-hover; pressed: hit.pressed && !hit.dragged;
+                battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
+                disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
+                app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
+                searching <=> root.searching; process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
+                memory-line: root.memory-line; health: root.health; remote: root.remote;
+                detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
+                grouped: root.grouped; grouping(g) => {root.grouping(g);}
+                slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
+                drawer-height: parent.height - Theme.card-height;
+                detail-labels: root.detail-labels; detail-values: root.detail-values;
+                detail-status: root.detail-status; loading: root.loading;
+                refresh => { root.refresh(); }
+            }
+            if root.dragging && root.source-row == i: Rectangle {
+                border-radius: 11px; border-width: max(1.5px, 1phx); border-color: Theme.accent;
+                background: Theme.selection;
+            }
+            if root.drop-row == i && i != root.source-row: Rectangle {
+                x: 3px; y: (i < root.source-row ? -Theme.gap / 2 : parent.height + Theme.gap / 2) - self.height / 2;
+                width: parent.width - 6px; height: 3px; border-radius: 1.5px; background: Theme.accent;
+            }
         }
-        if card.key != "gpu": MetricCard {
-            masked: root.masked;
-            battery: root.battery; battery-health: root.battery-health; copy-reading(text) => {root.copy-reading(text);}
-            disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
-            app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
-            process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
-            memory-line: root.memory-line; health: root.health; remote: root.remote;
-            detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
-            grouped: root.grouped; grouping(g) => {root.grouping(g);}
-            slot: card; data: root.readings[card.index]; values: root.values[card.index]; chart: root.charts[card.index]; expanded: root.active == card.key;
-            drawer-height: parent.extra;
-            detail-labels: root.detail-labels; detail-values: root.detail-values;
-            detail-status: root.detail-status; loading: root.loading;
-            activate => { root.activate(card.key); }
-            refresh => { root.refresh(); }
+        if root.cards.length == 0: Text {
+            text: "在设置中选择要显示的卡片"; color: Theme.label; font-size: 12px;
+            horizontal-alignment: center; height: Theme.card-height;
         }
     }
-    if root.cards.length == 0: Text {
-        text: "在设置中选择要显示的卡片"; color: Theme.label; font-size: 12px;
-        horizontal-alignment: center; height: Theme.card-height;
+    if root.dragging: Rectangle {
+        x: clamp(root.drag-x + (root.drag-x < parent.width / 2 ? 12px : -self.width - 12px), 0px, parent.width - self.width);
+        y: clamp(root.drag-y - self.height / 2, 0px, parent.height - self.height);
+        height: 28px; width: title.preferred-width + 68px; border-radius: 9px;
+        background: Theme.popup; border-color: Theme.accent; border-width: max(1.5px, 1phx);
+        title := Text {
+            x: 11px; height: parent.height; font-size: 11px; font-family: Theme.ui-font; color: Theme.text;
+            vertical-alignment: center;
+            text: root.drag-card == "gpu" ? "GPU" : root.readings[root.cards[root.source-row].index].title;
+        }
+        Text {
+            x: parent.width - 48px; width: 40px; height: parent.height; font-size: 12px; font-family: Theme.numbers;
+            horizontal-alignment: center; vertical-alignment: center; color: Theme.selected-ink;
+            text: (root.drop-row + 1) + " / " + root.cards.length;
+        }
     }
 }

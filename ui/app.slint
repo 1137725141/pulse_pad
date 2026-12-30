@@ -69,7 +69,7 @@ export component App inherits Window {
     in-out property <int> clip-cursor: -1;
     in property <bool> masked;
     callback toggle-mask();
-    changed masked => { if root.masked { keys.focus(); } }
+    changed masked => { root.drag-card = ""; if root.masked { keys.focus(); } }
     callback link-task(int,int,bool);
     in property <int> focus-minutes;
     in property <bool> focusing;
@@ -160,6 +160,10 @@ export component App inherits Window {
     callback change-scale(int);
     in property <int> interval: 1;
     in property <[CardSlot]> cards;
+    in-out property <string> drag-card;
+    changed drag-card => { if root.drag-card != "" { keys.focus(); } }
+    pure callback card-at(length) -> int;
+    callback move-card(string, string);
     in property <int> visible-card-count;
     in property <bool> cpu-memory-only;
     callback card-preset(bool);
@@ -244,6 +248,14 @@ export component App inherits Window {
                 : root.app-traffic.period == TrafficPeriod.live-up || root.app-traffic.period == TrafficPeriod.live-down ? 170px
                 : Theme.flow-height(root.app-traffic.uploads.length) + Theme.flow-height(root.app-traffic.downloads.length)
             : 18px * (max(1, root.detail-labels.length) + root.health.length)));
+    // Hit testing and layout must see the same drawer heights, even while
+    // one drawer is closing and another is opening.
+    public pure function card-pitch(key: string) -> length {
+        return Theme.card-height + Theme.gap + (
+            key == "cpu" ? root.cpu-drawer : key == "memory" ? root.memory-drawer :
+            key == "gpu" ? root.gpu-drawer : key != root.drawer-key ? 0px :
+            key == "network" ? root.network-height : Theme.drawer-height + (root.vps ? 0px : 20px));
+    }
     property <length> content-height: root.settings ? 376px : root.pad ? 339px : root.vps && root.active-host == 0 ? root.vps-height : max(1, root.cards.length) * Theme.card-height
         + max(0, root.cards.length - 1) * Theme.gap
         + root.host-height + root.cpu-drawer + root.memory-drawer + root.gpu-drawer
@@ -266,6 +278,7 @@ export component App inherits Window {
         key-pressed(e) => {
             if root.installing {return accept;}
             if e.text == Key.Escape && !root.pad && !root.mini && !root.settings && !root.search-open {
+                if root.drag-card != "" { root.drag-card = ""; return accept; }
                 if Inspection.process.label != "" { Inspection.watch("back", -1); return accept; }
                 if Inspection.directory != "" { Inspection.folder("up"); return accept; }
                 if root.trend-host > 0 { root.host-action(root.trend-host, "hide-review"); return accept; }
@@ -361,7 +374,7 @@ export component App inherits Window {
             masked: root.masked;
             gpu-models: root.gpu-models;
             gpu-index: root.gpu-index; gpu-reading: root.gpu-reading;
-            gpu-processes: root.gpu-processes; gpu-status: root.gpu-status; gpu-drawer: root.gpu-drawer;
+            gpu-processes: root.gpu-processes; gpu-status: root.gpu-status;
             next-gpu => { root.next-gpu(); }
             gpu-ring(usage) => { return root.gpu-ring(usage, Theme.upload, Theme.gauge-track, 1px / 1phx); }
             x: 10px; y: 42px + root.host-height; width: parent.width - 20px; height: parent.height - 52px - root.host-height;
@@ -369,11 +382,14 @@ export component App inherits Window {
         disk-change: root.disk-change; snapshots: root.snapshots; peak-label: root.peak-label; uptime: root.uptime;
             app-traffic: root.app-traffic; traffic-period(p) => { root.traffic-period(p); }
             process-query: root.process-query; filter-process(text) => { root.filter-process(text); }
-            network-height: root.network-height; memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
+            memory-line: root.memory-line; health: root.health; remote: root.active-host > 0;
             cards: root.cards; readings: root.readings; values: root.values; charts: root.charts; detail-labels: root.detail-labels; detail-values: root.detail-values;
             detail-pids: root.detail-pids; confirm-pid: root.confirm-pid; terminate(i) => {root.terminate(i);}
             grouped: root.grouped; grouping(g) => {root.grouping(g);}
-            cpu-drawer: root.cpu-drawer; memory-drawer: root.memory-drawer;
+            drag-card <=> root.drag-card;
+            card-pitch(k) => { return root.card-pitch(k); }
+            card-at(y) => { return root.card-at(y); }
+            move-card(a,b) => { root.move-card(a,b); }
             active: root.drawer-key; loading: root.loading; detail-status: root.detail-status;
             activate(k) => { root.activate(k); }
             refresh => { root.refresh(); }

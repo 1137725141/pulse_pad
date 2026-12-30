@@ -474,6 +474,7 @@ impl Session {
     fn pause_view(&self, ui: &App) {
         self.app_traffic_view(TrafficPeriod::Closed);
         if !self.view_paused.replace(true) {
+            ui.set_drag_card(Default::default());
             self.gpu.borrow_mut().refresh(ui, false, false);
             self.clear_cursor(ui);
             self.follows.borrow_mut().interrupt();
@@ -664,16 +665,20 @@ impl Session {
         self.refresh_at(ui, cause, collectors::summary::now());
     }
 
-    fn gpu_visible(&self, ui: &App) -> bool {
-        ui.get_has_discrete_gpu()
-            && !self.view_paused.get()
+    fn local_dashboard(&self, ui: &App) -> bool {
+        !self.view_paused.get()
             && self.selected.get() == 0
             && !ui.get_vps()
             && !ui.get_mini()
             && !ui.get_pad()
             && !ui.get_settings()
-            && !ui.get_masked()
             && !ui.get_installing()
+    }
+
+    fn gpu_visible(&self, ui: &App) -> bool {
+        ui.get_has_discrete_gpu()
+            && self.local_dashboard(ui)
+            && !ui.get_masked()
             && !self.cfg.borrow().hidden.iter().any(|key| key == "gpu")
     }
 
@@ -1530,6 +1535,28 @@ impl Session {
         bind!(on_activate, |s, w, key| {
             s.toggle_drawer(&w, key.as_str());
         });
+        let weak = ui.as_weak();
+        ui.on_card_at(move |mut y| {
+            let Some(w) = weak.upgrade() else { return -1 };
+            let cards = w.get_cards();
+            for (i, card) in cards.iter().enumerate() {
+                y -= w.invoke_card_pitch(card.key);
+                if y < 0. {
+                    return i as i32;
+                }
+            }
+            cards.row_count() as i32 - 1
+        });
+        bind!(on_move_card, |s, w, from, to| {
+            if s.local_dashboard(&w)
+                && s.cfg
+                    .borrow_mut()
+                    .move_visible_card(&from, &to, w.get_has_discrete_gpu())
+            {
+                s.save_config(&w);
+                s.render_cards(&w);
+            }
+        });
         bind!(on_next_gpu, |s, w| {
             let count = w.get_gpu_models().row_count() as i32;
             if count > 1 && s.gpu_visible(&w) {
@@ -1918,6 +1945,9 @@ impl Session {
                     ctrl = false;
                     shift = false;
                     meta = false;
+                    if let Some(ui) = weak.upgrade().and_then(|s| s.ui.upgrade()) {
+                        ui.set_drag_card(Default::default());
+                    }
                 }
                 WindowEvent::KeyboardInput { event, .. }
                     if (ctrl || meta) && event.state == ElementState::Pressed =>

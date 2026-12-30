@@ -21,15 +21,15 @@ export component GraphicsCard inherits Rectangle {
     in property <[GpuProcess]> processes;
     in property <string> status;
     pure callback ring(int) -> image;
-    callback activate();
+    in property <bool> hovered;
+    in property <string> name;
     callback next();
-    private property <bool> identified: !root.masked && root.current >= 0 && root.current < root.models.length;
+    private property <bool> identified: root.name != "";
     private property <bool> live: root.identified && root.reading.live;
     private property <bool> multiple: root.identified && root.models.length > 1;
-    private property <string> name: root.identified ? root.models[root.current].brand + " " + root.models[root.current].model : "";
     private property <color> ink: Theme.small-ink(Theme.upload);
     border-radius: 11px; border-width: 1px; border-color: root.expanded ? Theme.edge : Theme.divider;
-    background: root.expanded ? Theme.open : hit.has-hover && root.identified ? Theme.metric-hover : Theme.metric-card;
+    background: root.expanded ? Theme.open : root.hovered && root.identified ? Theme.metric-hover : Theme.metric-card;
 
     if root.live: Rectangle {
         x: 7px; y: 9px; width: 80px; height: 42px;
@@ -78,13 +78,6 @@ export component GraphicsCard inherits Rectangle {
         source: root.expanded ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
         colorize: Theme.label;
     }
-    hit := TouchArea {
-        x: 0px; y: 0px; height: Theme.card-height; width: root.multiple ? 232px : parent.width;
-        enabled: root.identified; mouse-cursor: pointer;
-        accessible-role: button; accessible-label: "GPU 独显 " + root.name;
-        clicked => { root.activate(); }
-        accessible-action-default => { if root.identified { root.activate(); } }
-    }
     if root.multiple: Rectangle {
         x: 232px; y: 0px; height: Theme.card-height; width: parent.width - self.x;
         Label {
@@ -98,8 +91,6 @@ export component GraphicsCard inherits Rectangle {
             clicked => { root.next(); }
             accessible-action-default => { root.next(); }
         }
-        TouchArea { x: 44px; y: 0px; height: 28px; width: 24px; mouse-cursor: pointer; clicked => { root.activate(); } }
-        TouchArea { x: 0px; y: 28px; height: 32px; width: parent.width; mouse-cursor: pointer; clicked => { root.activate(); } }
     }
     if root.expanded && root.identified: Rectangle {
         x: 11px; y: Theme.card-height; width: parent.width - 22px; height: parent.height - Theme.card-height;

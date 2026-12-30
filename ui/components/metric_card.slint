@@ -5,7 +5,7 @@ import { TrafficBreakdown } from "traffic_breakdown.slint";
 
 export component MetricCard inherits Rectangle {
     in property <bool> masked;
-    changed masked => { root.searching = false; root.hint = -1; }
+    changed masked => { root.hint = -1; }
     in property <[HealthRow]> health;
     in property <string> memory-line;
     in property <string> battery;
@@ -41,6 +41,8 @@ export component MetricCard inherits Rectangle {
     private property <int> level: root.values.level;
     private property <int> prior: -1;
     private property <bool> surge;
+    // A reused row can switch from one metric to another during reordering.
+    changed slot => { root.prior = root.level; root.surge = false; }
     changed level => {
         if root.prior >= 0 && abs(root.level - root.prior) >= 25 { root.surge = true; }
         root.prior = root.level;
@@ -61,12 +63,13 @@ export component MetricCard inherits Rectangle {
     property <bool> ranked: root.slot.key == "cpu" || root.slot.key == "memory";
     property <length> row-pitch: root.ranked ? Theme.process-row-pitch : 18px;
     out property <length> natural-height: Theme.card-height + root.drawer-height;
-    callback activate();
+    in property <bool> hovered;
+    in property <bool> pressed;
     callback refresh();
     height: root.natural-height;
     border-radius: 11px;
-    private property <color> surface: root.expanded ? Theme.open : hit.has-hover ? Theme.metric-hover : Theme.metric-card;
-    background: !hit.pressed ? surface : Theme.light && Theme.supports-alpha ? surface.darker(0.06) : Theme.edge;
+    private property <color> surface: root.expanded ? Theme.open : root.hovered ? Theme.metric-hover : Theme.metric-card;
+    background: !root.pressed ? surface : Theme.light && Theme.supports-alpha ? surface.darker(0.06) : Theme.edge;
     border-width: 1px; border-color: root.expanded ? Theme.edge : Theme.divider;
 
     // Preserve coloured numerals on dark wallpapers without tinting the plots.
@@ -161,22 +164,9 @@ export component MetricCard inherits Rectangle {
         source: root.expanded ? @image-url("../assets/disclose.png") : @image-url("../assets/disclose_right.png");
         colorize: Theme.label;
     }
-    hit := TouchArea {
-        x: 0px; y: 0px; width: parent.width; height: Theme.card-height; mouse-cursor: pointer;
-        accessible-role: button; accessible-label: root.data.title;
-        accessible-action-default => { root.activate(); }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move && !root.disk {
-                Inspection.hover(root.slot.index, self.mouse-x >= 7px && self.mouse-x <= 87px &&
-                    self.mouse-y >= 7px && self.mouse-y <= 52px ? self.mouse-x / 1px - 7 : -1);
-            }
-        }
-        changed has-hover => { if !self.has-hover && !root.disk { Inspection.hover(root.slot.index, -1); } }
-        clicked => { root.activate(); }
-    }
-    private property <bool> searching;
+    in-out property <bool> searching;
     private property <int> hint: -1;
-    changed expanded => { root.searching = false; root.hint = -1; }
+    changed expanded => { root.hint = -1; }
     property <bool> selectable: !root.masked && !root.remote && (root.disk || root.ranked);
     property <bool> inspecting: root.ranked && root.selectable && Inspection.process.label != "";
     if root.expanded && root.inspecting: ProcessInspector {

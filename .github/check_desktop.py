@@ -256,6 +256,19 @@ def verify(binary, temp):
         wait_for(lambda: sorted(card_list("hidden") or []) == sorted(names)
                  and card_list("hidden") is not None, "unexpected hidden cards")
 
+    def reorder_cards(scale):
+        before = geometry()
+        original = ["cpu", "memory", "storage", "network", "gpu"]
+        moved = ["network", "cpu", "memory", "storage", "gpu"]
+        for start, end, expected in [(270, 72, moved), (72, 270, original)]:
+            x = round(145 * scale)
+            output("xdotool", "mousemove", "--window", win, x, round(start * scale), "mousedown", 1,
+                   "mousemove", "--window", win, x, round(138 * scale),
+                   "mousemove", "--window", win, x, round(end * scale), "mouseup", 1)
+            wait_for(lambda: card_list("order") == expected, f"card drag failed at {scale}x")
+            hidden("gpu")
+            assert geometry() == before, "card drag moved or resized the window"
+
     with process([binary], env=env) as app:
         win = window(app)
         height(310)
@@ -331,6 +344,7 @@ def verify(binary, temp):
         assert min(cpu_contrast, hint_contrast, count_contrast) >= 4.5
         click(36, 19)
         height(310)
+        reorder_cards(1)
         # Sample the gutter between the chart and text, clear of a real CPU temperature badge.
         card_pixel = (100, 70)
         initial_card = alpha(win, *card_pixel)
@@ -387,6 +401,8 @@ def verify(binary, temp):
         day_text((131, 39, 59, 16), (89, 266, 98, 19))
         click(30, 16)
         height(264)
+        reorder_cards(0.85)
+        print("Dashboard drag in both directions passed at 100% and 85%.", flush=True)
         output("xdotool", "mousemove", "--window", win, 153, 16, "click", "--repeat", 2, "--delay", 150, "1")
         height(31)
         day_text((13, 7, 24, 16), (96, 7, 27, 16))
