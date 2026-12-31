@@ -62,6 +62,13 @@ def main():
         codes = sorted(set(re.findall(rb"error\[(E\d{4})\]", log)))
         if codes:
             print("Rust diagnostics:", ", ".join(code.decode() for code in codes), file=sys.stderr)
+        # -Dwarnings promotes lints without an E-code. Report fixed categories
+        # only, even if rustc includes a private path in the diagnostic itself.
+        for category in ("unused import", "unused variable", "is never used",
+                         "is never read", "linking with", "failed to run custom build command",
+                         "failed to download", "could not find native static library"):
+            if category.encode() in log:
+                print("Build diagnostic:", category, file=sys.stderr)
         sys.exit("Release build failed or emitted warnings. Check local compiler diagnostics privately.")
     target = args.target or sys.platform
     kind = "pe" if "windows" in target or target == "win32" else ("macho" if "darwin" in target else "elf")
