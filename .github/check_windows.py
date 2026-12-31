@@ -1,6 +1,7 @@
-"""Exercise the portable Windows binary on the CI desktop, using a disposable profile."""
+"""Exercise the Windows release binary on the CI desktop using a disposable profile."""
 import ctypes as ct
 from ctypes import wintypes as wt
+import msvcrt
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,9 @@ import time
 
 user = ct.WinDLL("user32", use_last_error=True)
 kernel = ct.WinDLL("kernel32", use_last_error=True)
+kernel.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID,
+                              wt.DWORD, wt.DWORD, wt.HANDLE)
+kernel.CreateFileW.restype = wt.HANDLE
 callback = ct.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 user.EnumWindows.argtypes = (callback, wt.LPARAM)
 user.GetWindowThreadProcessId.argtypes = (wt.HWND, ct.POINTER(wt.DWORD))
@@ -85,6 +89,24 @@ def click(hwnd, scale, x, y, *, double=False):
     time.sleep(.08)
 
 
+def language_saved(config, code):
+    # Python's default sharing mode can block MoveFileExW during a save.
+    # Read one snapshot with FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
+    handle = kernel.CreateFileW(str(config), 0x80000000, 7, None, 3, 0, None)
+    if handle == wt.HANDLE(-1).value:
+        error = ct.get_last_error()
+        if error in (2, 5, 32):  # Retry transient replacement races within wait_for's deadline.
+            return False
+        raise ct.WinError(error)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        kernel.CloseHandle(wt.HANDLE(handle))
+        raise
+    with os.fdopen(fd, encoding="utf-8") as snapshot:
+        return f'language = "{code}"' in snapshot.read().splitlines()
+
+
 def check_languages_and_mini(app, hwnd, width, profile):
     scale = width / 320
 
@@ -97,8 +119,7 @@ def check_languages_and_mini(app, hwnd, width, profile):
     for i, code in enumerate(("zh-CN", "zh-TW", "ja", "ko", "es", "fr", "pt-BR", "en"), 1):
         click(hwnd, scale, 123, 90)
         click(hwnd, scale, 125, 133 + (i % 8) * 33)
-        wait_for(app, lambda *_: f'language = "{code}"' in
-                 (profile / "config.toml").read_text(encoding="utf-8"), f"save {code}")
+        wait_for(app, lambda *_: language_saved(profile / "config.toml", code), f"save {code}")
         check_size(428, code)
     click(hwnd, scale, 110, 397)
     click(hwnd, scale, 95, 311)
