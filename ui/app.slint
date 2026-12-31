@@ -211,6 +211,10 @@ export component App inherits Window {
     in property <bool> autostart;
     in property <string> desktop-status;
     in property <bool> auto-check;
+    in property <bool> auto-download;
+    callback toggle-auto-download();
+    callback manual-update();
+    callback cancel-update();
     in property <string> github-repo;
     in property <string> version;
     in property <string> update-status;
@@ -473,7 +477,10 @@ export component App inherits Window {
             cpu-memory-only: root.cpu-memory-only;
             card-preset(all) => { root.card-preset(all); }
             interfaces: root.interfaces; selected-interface: root.selected-interface;
-            autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check;
+            autostart: root.autostart; desktop-status: root.desktop-status; auto-check: root.auto-check; auto-download: root.auto-download;
+            toggle-auto-download => { root.toggle-auto-download(); }
+            manual-update => { root.manual-update(); }
+            cancel-update => { root.cancel-update(); }
             github-repo: root.github-repo; version: root.version; update-status: root.update-status;
             updating: root.updating; update-available: root.update-available;
             toggle-autostart => { root.toggle-autostart(); } toggle-auto-check => { root.toggle-auto-check(); }

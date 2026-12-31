@@ -71,7 +71,7 @@ python3 -B scripts/build_release.py --offline
 | pulse_pad.svg、pulse_pad.ico | 分别追至 6231c04、562310d | 应用、桌面、关于页和安装包共用。所有者已确认两种格式均为项目自制 | PASS |
 | disclose.png、disclose_right.png、pin.png、refresh.png、settings.png、play.png、presets.png | 各自引入提交见审计记录 | 所有者确认的项目自绘控件 | PASS |
 | sun.svg、moon.svg、gpu.svg | 332513b、484c507 | 所有者确认的项目自绘图形 | PASS |
-| docs/images 下 5 张 PNG | 3445114，overview.png 更新为 v1.12.0 实拍 | 截图内图标的项目来源已确认 | PASS |
+| docs/images 下 12 张 PNG | 3445114，八语 overview 图为 v1.13.0 实拍，使用合成待办和回环测试主机 | 截图内图标的项目来源已确认 | PASS |
 
 2026 年 12 月 30 日，项目所有者确认全部应用和工具栏 SVG、PNG、ICO 均由本项目设计或绘制。上述 12 项图标按 GPL-3.0-only 随项目分发。5 张文档截图使用相同界面和图标，字体另按各自 OFL 条款处理。审计清单同时保留引入提交和文件指纹。
 
@@ -109,7 +109,7 @@ PASS 表示本轮查到了适用条款、对应来源和保留的声明。NOTICE
 - 0.2.2 系列的 14 个框架包对应 Xcode 15.4。上游列出的 macOS 覆盖范围截至 14.5。[对应提交的生成说明](https://github.com/madsmtm/objc2/blob/e282618be4c3a3b9542957e0c8540e9588472ce8/crates/objc2/src/topics/about_generated/README.md)
 - 0.3.1 系列的 10 个框架包与 dispatch2 0.3.0 位于同一提交。该提交的生成器回归指定 Xcode 16.3，更新记录也说明从 16.2 升到 16.3。上游明确提到头文件中的部分文档会进入生成结果。复核范围包括随源码归档的注释和未启用模块。[生成器回归](https://github.com/madsmtm/objc2/blob/e68410e22a2d29d5f37a0b4c1b7e8e194808eade/.github/workflows/ci.yml#L277-L310) · [更新记录](https://github.com/madsmtm/objc2/blob/e68410e22a2d29d5f37a0b4c1b7e8e194808eade/crates/objc2/src/topics/about_generated/CHANGELOG.md#L128) · [文档来源](https://github.com/madsmtm/objc2/blob/e68410e22a2d29d5f37a0b4c1b7e8e194808eade/crates/objc2/src/topics/about_generated/README.md)
 
-本版共 518 项 PASS、27 项 NOTICE，26 项素材均为 PASS。正式归档先核对 Cargo 文件摘要，再对上述绑定的生成文档做限定处理，重算文件校验值并核对整包源文件指纹。版本、许可、用途或通知变化均触发复核。
+本版共 518 项 PASS、27 项 NOTICE，33 项素材均为 PASS。正式归档先核对 Cargo 文件摘要，再对上述绑定的生成文档做限定处理，重算文件校验值并核对整包源文件指纹。版本、许可、用途或通知变化均触发复核。
 
 ## 复核与维护
 
@@ -129,3 +129,8 @@ python3 -B scripts/package_source.py --preview --verify
 正式工作流按构建提交执行 `scripts/check_licenses.py --release` 和 `scripts/package_source.py --commit <SHA>`。源码发布前要求干净检出、同一锁文件、已复核的第三方文件、可从空缓存离线构建的源码包。汇总时再次逐文件校验两份归档，与安装包共用 SHA-256 清单。应在提供二进制下载的同时持续提供对应源码，迁移下载位置时保留同等访问方式和明确链接。
 
 **历史发布**。只读核对了 v1.1.0 至 v1.11.0 的 16 个 Release 和标签。下载的 16 份 `SHA256SUMS.txt` 的摘要及其中列出的 63 个程序和安装包摘要均与 GitHub 附件元数据一致。本次核对范围是清单和远端摘要。各标签根目录均缺少 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，各 Release 均缺少独立的对应源码和许可归档。旧版本应逐一追溯实际构建提交、当时的依赖和素材授权，保存旧程序的校验记录，再评估由维护者单独提供可查证的历史源码与声明。当前版本的许可选择和源码归档仅对应本版。
+
+
+## Installer tooling
+
+Windows Setup is built with [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/tree/is-7_1_1) by Jordan Russell and Martijn Laan. The installer engine and included translations retain their [upstream terms](https://github.com/jrsoftware/issrc/blob/is-7_1_1/license.txt). The packaging script checks the compiler download against a pinned SHA-256. The macOS packaging host uses ds-store 1.3.1 to write Finder layout metadata. Debian builds use dpkg-deb and dpkg-shlibdeps. These tools are build prerequisites. The corresponding source archive includes the packaging scripts and installer definitions.

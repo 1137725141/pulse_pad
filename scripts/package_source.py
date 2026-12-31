@@ -142,7 +142,10 @@ def checkout(commit, preview):
     files = {name: ROOT / name for name in names if name}
     required = LEGAL | {"Cargo.lock", "Cargo.toml", "build.rs", "build_locales.rs", "build_support.rs",
                         "LICENSES/review.json", "LICENSES/third-party.txt", "LICENSES/supplements.txt",
-                        "scripts/build_release.py", "crates/softbuffer/Cargo.toml"}
+                        "scripts/build_release.py", "crates/softbuffer/Cargo.toml",
+                        "packaging/debian/control", "packaging/windows/PulsePad.iss",
+                        "scripts/package_deb.sh", "scripts/package_macos_dmg.sh", "scripts/package_windows.ps1",
+                        "scripts/update_manifest.py", "src/update/public-key.hex"}
     check(required <= files.keys(), "Missing legal or build files")
     check("source-info.json" not in files and "LICENSES/COPYRIGHT-library.html" not in files,
           "Reserved provenance path")

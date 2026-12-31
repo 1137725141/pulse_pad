@@ -31,6 +31,88 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+fn registered(exe: &Path, version: &str) -> bool {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let key = wide(Path::new(
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\com.pulsepad.app_is1",
+    ));
+    let value = |field: &str| {
+        let mut buf = vec![0u16; 32768];
+        let mut len = (buf.len() * 2) as u32;
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                wide(Path::new(field)).as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if result != 0 || len < 2 {
+            return None;
+        }
+        Some(std::ffi::OsString::from_wide(&buf[..len as usize / 2 - 1]))
+    };
+    value("DisplayVersion").is_some_and(|v| v == version)
+        && value("InstallLocation")
+            .is_some_and(|dir| PathBuf::from(dir).join("PulsePad.exe") == exe)
+}
+
+pub(super) fn install(
+    pkg: &super::Installer,
+    exe: &Path,
+    running: &Image,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<()> {
+    if !registered(exe, super::VERSION) || identity(exe).map_err(local_error)? != *running {
+        return Err("update.manual_hint".into());
+    }
+    let dir = exe.parent().ok_or("update.location")?;
+    let old = previous(exe, *running);
+    move_new(exe, &old).map_err(local_error)?;
+    let install = || -> io::Result<()> {
+        let result = std::process::Command::new(&pkg.path)
+            .current_dir(dir)
+            .args([
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/SP-",
+                "/NOCLOSEAPPLICATIONS",
+                "/NORESTARTAPPLICATIONS",
+            ])
+            .arg(format!("/DIR={}", dir.display()))
+            .status()?;
+        if !result.success() || !registered(exe, &pkg.version) || identity(exe)? == *running {
+            return Err(io::Error::other(super::tr("update.failure")));
+        }
+        launch(exe)
+    };
+    if let Err(error) = install() {
+        let restore = || -> io::Result<()> {
+            if identity(&old)? != *running {
+                return Err(io::Error::other(super::tr("update.replaced")));
+            }
+            if exe.try_exists()? && registered(exe, &pkg.version) {
+                move_new(
+                    exe,
+                    &exe.with_extension(format!("failed-{:016x}", identity(exe)?)),
+                )?;
+            }
+            move_new(&old, exe)
+        };
+        if let Err(e) = restore() {
+            return Err(Status::Rollback(e.to_string(), old.display().to_string()));
+        }
+        return Err(Status::Field("update.restored", "error", error.to_string()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub(super) fn replace(
     staged: tempfile::NamedTempFile,
     exe: &Path,

@@ -1,16 +1,9 @@
 use super::Status;
 use super::{has_pulsepad_signing_id, local_error, lock_running, Result};
-use std::{
-    ffi::CString,
-    fs,
-    io::{self, Read},
-    os::unix::ffi::OsStrExt,
-    path::Path,
-    process::{Command, Stdio},
-};
-use tempfile::{NamedTempFile, TempDir};
+use std::{ffi::CString, fs, io, os::unix::ffi::OsStrExt, path::Path, process::Command};
+use tempfile::TempDir;
 
-// The Mach-O signature seals Info.plist and CodeResources. Switch Contents
+// The Mach-O signature seals Info.plist and CodeResources. Swap both bundles
 // together so Finder always sees the executable and metadata from one release.
 pub(super) fn app_root(exe: &Path) -> Option<&Path> {
     let app = exe.ancestors().nth(3)?;
@@ -22,42 +15,66 @@ pub(super) fn app_root(exe: &Path) -> Option<&Path> {
 pub struct Bundle(TempDir);
 
 impl Bundle {
-    pub(super) fn prepare(app: &Path, binary: NamedTempFile, archive: &Path) -> Result<Self> {
-        let tmp =
-            tempfile::tempdir_in(app.parent().ok_or("update.app_folder")?).map_err(local_error)?;
+    pub(super) fn prepare(app: &Path, archive: &Path, version: &str) -> Result<Self> {
+        let parent = app.parent().ok_or("update.app_folder")?;
+        let tmp = tempfile::tempdir_in(parent).map_err(|_| "update.manual_hint")?;
         let staged = tmp.path().join("PulsePad.app");
-        let contents = staged.join("Contents");
-        for dir in ["MacOS", "Resources", "_CodeSignature"] {
-            fs::create_dir_all(contents.join(dir)).map_err(local_error)?;
+        let mount = tmp.path().join("volume");
+        fs::create_dir(&mount).map_err(local_error)?;
+        let attached = Command::new("/usr/bin/hdiutil")
+            .args([
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-noautoopen",
+                "-mountpoint",
+            ])
+            .arg(&mount)
+            .arg(archive)
+            .status()
+            .map_err(local_error)?;
+        if !attached.success() {
+            return Err("update.invalid".into());
         }
-        binary
-            .persist(contents.join("MacOS/pulse_pad"))
-            .map_err(|e| local_error(e.error))?;
-        // Read only known regular-file contents from the verified archive.
-        // No archive-controlled path, link, mode or ownership is installed.
-        for member in [
-            "Info.plist",
-            "Resources/AppIcon.icns",
-            "_CodeSignature/CodeResources",
+        let copied = Command::new("/usr/bin/ditto")
+            .arg(mount.join("PulsePad.app"))
+            .arg(&staged)
+            .status();
+        let detached = Command::new("/usr/bin/hdiutil")
+            .arg("detach")
+            .arg(&mount)
+            .status();
+        if !detached.is_ok_and(|s| s.success()) {
+            // Never recursively delete an active mount.
+            let _ = tmp.keep();
+            return Err("update.busy".into());
+        }
+        if !copied.map_err(local_error)?.success() {
+            return Err("update.manual_hint".into());
+        }
+        for (field, expected) in [
+            ("CFBundleIdentifier", "com.pulsepad.app"),
+            ("CFBundleShortVersionString", version),
+            ("CFBundleExecutable", "pulse_pad"),
         ] {
-            let mut child = Command::new("/usr/bin/tar")
-                .arg("-xOf")
-                .arg(archive)
-                .arg(format!("PulsePad.app/Contents/{member}"))
-                .stdout(Stdio::piped())
-                .spawn()
+            let value = Command::new("/usr/bin/plutil")
+                .args(["-extract", field, "raw", "-o", "-"])
+                .arg(staged.join("Contents/Info.plist"))
+                .output()
                 .map_err(local_error)?;
-            let mut out = child.stdout.take().unwrap().take(8 * 1024 * 1024 + 1);
-            let copied = fs::File::create(contents.join(member)).and_then(|mut f| {
-                let n = io::copy(&mut out, &mut f)?;
-                f.sync_all()?;
-                Ok(n)
-            });
-            drop(out);
-            let ok = child.wait().map_err(local_error)?.success();
-            if !ok || !(1..=8 * 1024 * 1024).contains(&copied.map_err(local_error)?) {
-                return Err(Status::Field("update.member", "member", member.to_string()));
+            if !value.status.success() || String::from_utf8_lossy(&value.stdout).trim() != expected
+            {
+                return Err(Status::Field("update.member", "member", field.to_string()));
             }
+        }
+        let binary = staged.join("Contents/MacOS/pulse_pad");
+        let arch = Command::new("/usr/bin/file")
+            .arg("-b")
+            .arg(binary)
+            .output()
+            .map_err(local_error)?;
+        if !arch.status.success() || !String::from_utf8_lossy(&arch.stdout).contains("arm64") {
+            return Err("update.platform".into());
         }
         let ok = Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict", "--verbose=2"])
@@ -86,8 +103,9 @@ impl Bundle {
         launch: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<()> {
         let app = app_root(exe).ok_or("update.bundle")?;
-        let lock = lock_running(app, exe, running)?;
-        let previous = self.0.path().join("PulsePad.app/Contents");
+        let _lock = lock_running(app, exe, running)?;
+        let lock = fs::File::open(app.parent().ok_or("update.app_folder")?).map_err(local_error)?;
+        let previous = self.0.path().join("PulsePad.app");
         let swap = |a: &Path, b: &Path| -> io::Result<()> {
             let a = CString::new(a.as_os_str().as_bytes())?;
             let b = CString::new(b.as_os_str().as_bytes())?;
@@ -97,10 +115,10 @@ impl Bundle {
                 Err(io::Error::last_os_error())
             }
         };
-        let live = app.join("Contents");
-        swap(&previous, &live).map_err(local_error)?;
+        let live = app;
+        swap(&previous, live).map_err(local_error)?;
         if let Err(e) = crate::config::sync_directory(&lock).and_then(|_| launch(exe)) {
-            if let Err(err) = swap(&previous, &live) {
+            if let Err(err) = swap(&previous, live) {
                 return Err(Status::Rollback(
                     err.to_string(),
                     self.0.keep().display().to_string(),
@@ -123,23 +141,15 @@ mod tests {
     #[ignore = "requires scripts/package_macos_app.sh outputs"]
     fn packaged_upgrade_preserves_signature_and_rolls_back() {
         let assets = std::path::PathBuf::from(std::env::var_os("PULSE_PAD_PACKAGE_TEST").unwrap());
-        let archive = assets.join("PulsePad-macos-arm64.tar.gz");
+        let archive = assets.join("PulsePad-macos-arm64.dmg");
         let tmp = tempfile::tempdir().unwrap();
         let app = tmp.path().join("Renamed PulsePad.app");
         let exe = app.join("Contents/MacOS/pulse_pad");
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"previous").unwrap();
         let previous = fs::metadata(&exe).unwrap();
-        let signed = assets.join("pulse_pad-macos-arm64");
-        let prepare = || {
-            let file = NamedTempFile::new_in(exe.parent().unwrap()).unwrap();
-            fs::copy(&signed, file.path()).unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            file.as_file()
-                .set_permissions(fs::Permissions::from_mode(0o755))
-                .unwrap();
-            Bundle::prepare(&app, file, &archive).unwrap()
-        };
+        let prepare = || Bundle::prepare(&app, &archive, super::super::VERSION).unwrap();
+        assert!(Bundle::prepare(&app, &archive, "0.0.0").is_err());
         assert!(prepare()
             .install(&exe, &previous, |_| Err(io::Error::other("launch refused")))
             .is_err());

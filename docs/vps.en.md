@@ -1,4 +1,4 @@
-[PulsePad home](README.en.md) · [Desktop guide](guide.en.md) · **VPS guide** · [Development](development.en.md) · [简体中文](vps.md)
+[PulsePad home](../README.md) · [Desktop guide](guide.en.md) · **VPS guide** · [Development](development.en.md) · [简体中文](vps.md)
 
 # Monitor your own VPS
 
@@ -95,18 +95,19 @@ Both paths are for services created by the built-in setup. They check the servic
 
 ## Manual setup
 
-For a self-managed deployment, download the [Ubuntu x86_64 executable](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) and [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt) from the same release. In the download directory, run the following block to verify the file and start the agent in the foreground on loopback. OpenSSL generates a private credential on first use. Later runs reuse it.
+For a self-managed deployment, download the [Ubuntu DEB](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb) and [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt) from the same release. In the download directory, run the following block to verify the file and start the agent in the foreground on loopback. OpenSSL generates a private credential on first use. Later runs reuse it.
 
 ```bash
 (
   set -eu
-  grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c -
-  chmod +x ./pulse_pad-linux-x86_64
+  grep '  PulsePad-linux-amd64.deb$' SHA256SUMS.txt | sha256sum -c -
+  dpkg-deb --fsys-tarfile ./PulsePad-linux-amd64.deb | tar -xOf - ./usr/bin/pulse_pad > ./pulse-pad-agent.new
+  chmod 700 ./pulse-pad-agent.new
   umask 077
   mkdir -p "$HOME/.config/pulse_pad"
   file="$HOME/.config/pulse_pad/agent.token"
   if [ ! -s "$file" ]; then openssl rand -hex 32 > "$file"; fi
-  exec ./pulse_pad-linux-x86_64 --agent --listen 127.0.0.1:19190 --token-file "$file"
+  exec ./pulse-pad-agent.new --agent --listen 127.0.0.1:19190 --token-file "$file"
 )
 ```
 
@@ -169,4 +170,4 @@ All endpoints require a valid token using the `Bearer` scheme. Missing or invali
 | `/v1/top/memory` | Up to ten entries by memory in bytes |
 | `/v1/top/storage` | Five largest root directories by bytes. HTTP 202 during a scan. Cached for five minutes. Append `?refresh=true` to refresh. |
 
-[Back to PulsePad](README.en.md) · [Desktop guide](guide.en.md)
+[Back to PulsePad](../README.md) · [Desktop guide](guide.en.md)

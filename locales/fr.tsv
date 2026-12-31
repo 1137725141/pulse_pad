@@ -720,6 +720,14 @@ tray.quit	Quitter
 tray.toggle	Afficher / Masquer
 trend.first_byte	1er octet
 trend.summary	Moy. {mean} · Gigue {jitter} · Échecs {fails}
+update.background	Télécharger en arrière-plan
+update.manual	Télécharger le programme d’installation
+update.untrusted	Signature non valide
+update.manual_hint	Ouvrez le programme d’installation pour mettre à jour.
+update.authorize	En attente de l’autorisation du système…
+update.cancelled	Mise à jour annulée
+update.ready	Prêt à installer
+update.success	Mise à jour installée
 update.app_folder	Dossier de l'application introuvable
 update.auto	Vérifier au lancement
 update.bad_list	Liste de contrôle invalide ou trop volumineuse

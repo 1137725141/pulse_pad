@@ -121,6 +121,7 @@ pub struct Config {
     pub watched_apps: Vec<String>,
     pub github_repo: String,
     pub auto_check_updates: bool,
+    pub auto_download_updates: bool,
     pub frameless: bool,
     #[serde(with = "ModeDef")]
     pub theme: crate::ThemeMode,
@@ -173,6 +174,7 @@ impl Default for Config {
             watched_apps: Vec::new(),
             github_repo: "1137725141/pulse_pad".into(),
             auto_check_updates: true,
+            auto_download_updates: false,
             frameless: true,
             theme: crate::ThemeMode::Dark,
             accent: crate::Accent::Blue,

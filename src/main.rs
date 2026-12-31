@@ -113,6 +113,8 @@ struct Session {
     update_tag: RefCell<Option<update::Available>>,
     update_status: RefCell<update::Status>,
     installing_update: Cell<bool>,
+    cancel_update: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    cached_update: RefCell<Option<(update::Staged, PathBuf)>>,
     running_image: update::Image,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
     update_rx: std::sync::mpsc::Receiver<UpdateResult>,
@@ -245,6 +247,8 @@ impl Session {
             update_tag: Default::default(),
             update_status: RefCell::new("".into()),
             installing_update: Cell::new(false),
+            cancel_update: Default::default(),
+            cached_update: Default::default(),
             running_image: update::identity(&std::env::current_exe()?)?,
             update_tx,
             update_rx,
@@ -1139,6 +1143,10 @@ impl Session {
     }
 
     fn start_update(&self, ui: &App, install: bool) {
+        self.run_update(ui, install, install);
+    }
+
+    fn run_update(&self, ui: &App, download: bool, install: bool) {
         if ui.get_updating() {
             return;
         }
@@ -1147,7 +1155,7 @@ impl Session {
             self.show_update(ui, "update.repo");
             return;
         }
-        let tag = if install {
+        let tag = if download {
             let Some(tag) = self.update_tag.borrow().clone() else {
                 return;
             };
@@ -1156,10 +1164,13 @@ impl Session {
             None
         };
         self.installing_update.set(install);
+        let cancel = self.cancel_update.clone();
+        cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        let cached = self.cached_update.take();
         ui.set_updating(true);
         self.show_update(
             ui,
-            if install {
+            if download {
                 "update.fetch"
             } else {
                 "update.checking"
@@ -1170,7 +1181,9 @@ impl Session {
         let job = std::thread::Builder::new()
             .name("pulse-update".into())
             .spawn(move || {
-                let result = if let Some(tag) = tag {
+                let result = if let Some((tmp, exe)) = cached.filter(|_| install) {
+                    Ok(UpdateReply::Downloaded(tmp, exe))
+                } else if let Some(tag) = tag {
                     std::env::current_exe()
                         .map_err(update::local_error)
                         .and_then(|exe| {
@@ -1183,7 +1196,7 @@ impl Session {
                                         weak.upgrade_in_event_loop(|ui| ui.invoke_update_ready());
                                 }
                             };
-                            update::download(&repo, &tag, &exe, &progress)
+                            update::download(&repo, &tag, &cancel, &progress)
                                 .map(|tmp| UpdateReply::Downloaded(tmp, exe))
                         })
                 } else {
@@ -1208,7 +1221,12 @@ impl Session {
             return;
         };
         if let Ok(UpdateReply::Progress(status)) = result {
-            if ui.get_updating() && ui.get_github_repo().trim() == repo {
+            if ui.get_updating()
+                && ui.get_github_repo().trim() == repo
+                && !self
+                    .cancel_update
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            {
                 self.show_update(ui, status);
             }
             return;
@@ -1216,6 +1234,13 @@ impl Session {
         let attempted_install = self.installing_update.replace(false) || ui.get_installing();
         ui.set_updating(false);
         ui.set_installing(false);
+        if self
+            .cancel_update
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.show_update(ui, "update.cancelled");
+            return;
+        }
         if repo != self.cfg.borrow().github_repo.trim()
             && !matches!(result, Ok(UpdateReply::Installed))
         {
@@ -1231,8 +1256,16 @@ impl Session {
                 ui.set_update_available(tag.is_some());
                 self.update_tag.replace(tag);
                 self.show_update(ui, status);
+                if ui.get_update_available() && self.cfg.borrow().auto_download_updates {
+                    self.run_update(ui, true, false);
+                }
             }
             Ok(UpdateReply::Downloaded(tmp, exe)) => {
+                if !attempted_install || !ui.get_settings() {
+                    self.cached_update.replace(Some((tmp, exe)));
+                    self.show_update(ui, "update.ready");
+                    return;
+                }
                 // Save both snapshots, including edits made during the download.
                 self.config_dirty.set(true);
                 self.dirty.set(true);
@@ -1487,6 +1520,7 @@ impl Session {
             s.cfg.borrow_mut().github_repo = text.to_string();
             w.set_github_repo(text);
             s.update_tag.take();
+            s.cached_update.take();
             w.set_update_available(false);
             s.show_update(&w, "");
             s.schedule_config_save();
@@ -1496,6 +1530,22 @@ impl Session {
             w.set_auto_check(enabled);
             s.cfg.borrow_mut().auto_check_updates = enabled;
             s.save_config(&w);
+        });
+        bind!(on_toggle_auto_download, |s, w| {
+            let enabled = !w.get_auto_download();
+            w.set_auto_download(enabled);
+            s.cfg.borrow_mut().auto_download_updates = enabled;
+            s.save_config(&w);
+        });
+        bind!(on_manual_update, |_s, w| {
+            platform::open_website(update::MANUAL, w.as_weak());
+        });
+        bind!(on_cancel_update, |s, w| {
+            if !w.get_installing() {
+                s.cancel_update
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                s.show_update(&w, "update.cancelled");
+            }
         });
         bind!(on_check_updates, |s, w| {
             s.start_update(&w, false);
@@ -2140,6 +2190,7 @@ fn initialize(
     ui.set_grouped(cfg.group_processes_by_app);
     ui.set_github_repo(cfg.github_repo.as_str().into());
     ui.set_auto_check(cfg.auto_check_updates);
+    ui.set_auto_download(cfg.auto_download_updates);
     ui.set_version(format!("v{}", update::VERSION).into());
     ui.set_note_count(memo.notes.len() as i32);
     let s = Session::new(ui, dir, autostart_file, cfg, memo)?;
@@ -2256,7 +2307,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     s.start_clock(&ui);
-    if ui.get_auto_check() && !ui.get_github_repo().is_empty() {
+    if std::env::var_os("PULSE_PAD_UPDATED_FROM").is_some() {
+        std::env::remove_var("PULSE_PAD_UPDATED_FROM");
+        s.show_update(&ui, "update.success");
+        s.feedback(&ui, tr("update.success"));
+    } else if ui.get_auto_check() && !ui.get_github_repo().is_empty() {
         s.start_update(&ui, false);
     }
     #[cfg(all(test, target_os = "macos"))]

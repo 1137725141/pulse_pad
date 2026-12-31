@@ -720,6 +720,14 @@ tray.quit	退出
 tray.toggle	显示 / 隐藏
 trend.first_byte	首字节
 trend.summary	平均 {mean}   波动 {jitter}   失败 {fails} 次
+update.background	后台下载更新
+update.manual	手动下载安装包
+update.untrusted	更新签名验证失败
+update.manual_hint	请手动打开安装包升级。
+update.authorize	等待系统授权…
+update.cancelled	已取消更新
+update.ready	可以安装更新
+update.success	更新成功
 update.app_folder	无法定位应用目录
 update.auto	启动时自动检查更新
 update.bad_list	校验清单无效或过大

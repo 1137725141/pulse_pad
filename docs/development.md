@@ -1,10 +1,14 @@
-[PulsePad 首页](../README.md) · [桌面指南](guide.md) · [VPS 指南](vps.md) · **构建与验证** · [English](development.en.md)
+[PulsePad 首页](README.zh-CN.md) · [桌面指南](guide.md) · [VPS 指南](vps.md) · **构建与验证** · [English](development.en.md)
 
 # 从源码构建与验证
 
-只想使用应用时，按[下载与启动](../README.md#下载与启动)选择预编译文件即可。以下命令均从仓库根目录执行。使用稳定版 Rust，`Cargo.toml` 声明最低版本为 1.85。首次构建要联网下载锁定的依赖，包括 softbuffer 的固定 Git 提交。项目采用 Rust、Slint、Winit 和软件渲染。随包 Noto 字形采用 [SIL Open Font License](../ui/assets/OFL.txt)。
+只想使用应用时，按[下载与启动](README.zh-CN.md#下载与启动)选择预编译文件即可。以下命令均从仓库根目录执行。使用稳定版 Rust，`Cargo.toml` 声明最低版本为 1.85。首次构建要联网下载锁定的依赖，包括 softbuffer 的固定 Git 提交。项目采用 Rust、Slint、Winit 和软件渲染。随包 Noto 字形采用 [SIL Open Font License](../ui/assets/OFL.txt)。
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [测试](#离线测试) · [性能数据](#如何读性能数据) · [长测](#可选的-8-小时稳定性检测)
+
+## v1.13.0 更新记录
+
+新增三端安装包、签名更新、自适应顶栏和多语言展示图。参阅[迁移指南](install.md)。
 
 ## v1.12.0 更新记录
 
@@ -28,7 +32,7 @@ python -B scripts/build_release.py --target x86_64-pc-windows-msvc
 ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
 ```
 
-产物位于 `target/windows/pulse_pad-windows-x86_64.exe`。Windows CI 跑离线测试、成品更新与回滚，并通过 [.github/check_windows.py](../.github/check_windows.py) 使用临时配置验证真实窗口、单例与资源占用。每组预热 10 秒、采样至少 61 秒。
+产物位于 `target/windows/PulsePad-windows-x64-setup.exe`。Windows CI 跑离线测试、成品更新与回滚，并通过 [.github/check_windows.py](../.github/check_windows.py) 使用临时配置验证真实窗口、单例与资源占用。每组预热 10 秒、采样至少 61 秒。
 
 ## Ubuntu
 
@@ -53,7 +57,7 @@ python3 -B scripts/build_release.py
 
 临时窗口退出后，上面的命令会清除本次数据。测试时请勿输入真实备忘或凭据。
 
-**安装桌面图标**　确认构建效果后，可自行运行 [`./install.sh`](../install.sh)。它会重新构建，停止当前用户正在使用的本仓库版或已安装版，替换 `~/.local/bin/pulse_pad` 并安装图标和桌面入口。之后在应用菜单里搜索 PulsePad。可在「设置 → 启动与托盘」开启开机自启。[卸载脚本](../uninstall.sh)移除程序、图标、桌面入口和登录自启，保留用户数据。
+安装 dpkg-dev 后运行 `scripts/package_deb.sh target/release/pulse_pad` → `target/installers/PulsePad-linux-amd64.deb`.
 
 ## Apple Silicon
 
@@ -65,7 +69,7 @@ rustup target add aarch64-apple-darwin
 scripts/package_macos_app.sh
 ```
 
-[`scripts/package_macos_app.sh`](../scripts/package_macos_app.sh) 在 `target/macos/` 生成 `PulsePad-macos-arm64.tar.gz` 和 `pulse_pad-macos-arm64`。前者包含首次安装需要的应用包，后者供更新器使用。正常使用 Mac 发行包无需安装开发工具。
+[打包 Mac 应用](../scripts/package_macos_app.sh)，生成并校验 `target/macos/PulsePad-macos-arm64.dmg`.
 
 ## 离线测试
 
@@ -165,6 +169,6 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 推送至 main 或提交 PR 时，[Desktop CI](../.github/workflows/ci.yml) 在 Ubuntu、Apple Silicon 和 Windows x64 上分别测试并构建，Mac 额外验证打包签名及应用更新回滚。8 小时长测独立运行。
 
-[发布工作流](../.github/workflows/release.yml) 核对标签、构建提交及编译器版本，检查许可审计状态，并用空 Cargo 缓存重建源码包。五个程序下载项、同版本源码包与许可包共用一份 SHA-256 清单。`pulse_pad` 与 `pulse_pad-linux-x86_64` 内容相同，前者保留给旧版 Linux 更新器。Mac 安装包和更新程序来自同一次签名。提交、脱敏检查与发版要求见 [AGENTS.md](../AGENTS.md)。
+[发布工作流](../.github/workflows/release.yml) 核对标签、构建提交及编译器版本，检查许可审计状态，并用空 Cargo 缓存重建源码包。 SHA256SUMS.txt 覆盖三端安装包、源码、许可包、update.json 与独立签名。
 
-[返回首页](../README.md) · [桌面指南](guide.md) · [VPS 指南](vps.md)
+[返回首页](README.zh-CN.md) · [桌面指南](guide.md) · [VPS 指南](vps.md)

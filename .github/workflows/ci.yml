@@ -41,7 +41,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi python3-fonttools python3-pil dbus-daemon jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends dpkg-dev fakeroot pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi python3-fonttools python3-pil dbus-daemon jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
       - name: Check the VPS installer with offline service fixtures
         if: runner.os == 'Linux'
         run: python3 .github/check_vps_setup.py
@@ -63,7 +63,7 @@ jobs:
           /usr/bin/python3 -B scripts/check_fonts.py
           python3 -B scripts/check_licenses.py
           python3 -B scripts/test_licenses.py
-      - name: Test, build and exercise the portable Windows app
+      - name: Test, build and exercise the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -74,7 +74,7 @@ jobs:
           python -B scripts/build_release.py --offline --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
-          $env:PULSE_PAD_PACKAGE_TEST = (Resolve-Path target/windows/pulse_pad-windows-x86_64.exe).Path
+          $env:PULSE_PAD_PACKAGE_TEST = (Resolve-Path target/x86_64-pc-windows-msvc/release/pulse_pad.exe).Path
           cargo test --locked --offline --target x86_64-pc-windows-msvc packaged_windows_upgrade -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B .github/check_windows.py $env:PULSE_PAD_PACKAGE_TEST
@@ -91,6 +91,11 @@ jobs:
             --setenv="CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" --setenv="RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             /bin/bash -ec 'cargo test --locked --offline -- --test-threads=1 && python3 -B scripts/build_release.py --offline' 2>&1 |
             sed -unE 'p; s/^test ([[:alnum:]_:]+) \.\.\. FAILED$/::error title=Offline test failed::\1/p'
+      - name: Exercise DEB installation, upgrade and removal in an isolated root
+        if: runner.os == 'Linux'
+        run: |
+          scripts/package_deb.sh
+          fakeroot python3 -B .github/check_deb.py
       - name: Test offline (Apple Silicon)
         if: runner.os == 'macOS'
         run: PULSE_PAD_CONFIG_DIR="$RUNNER_TEMP/pad-test" cargo test --locked --offline -- --test-threads=1

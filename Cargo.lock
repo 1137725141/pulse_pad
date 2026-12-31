@@ -3058,7 +3058,7 @@ dependencies = [
 
 [[package]]
 name = "pulse_pad"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "httparse",
  "libc",
@@ -3067,6 +3067,7 @@ dependencies = [
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "objc2-quartz-core 0.2.2",
+ "ring",
  "semver",
  "serde",
  "serde_json",

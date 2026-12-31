@@ -1,0 +1,14 @@
+Source: pulsepad
+Section: utils
+Priority: optional
+Maintainer: 1137725141 <81205153+1137725141@users.noreply.github.com>
+Standards-Version: 4.6.0
+
+Package: pulsepad
+Architecture: amd64
+Section: utils
+Priority: optional
+Homepage: https://github.com/1137725141/pulse_pad
+Description: Compact desktop monitor and productivity toolkit
+ Track CPU, memory, disk, network and GPU usage, monitor remote hosts
+ and manage tasks, notes and focus sessions.

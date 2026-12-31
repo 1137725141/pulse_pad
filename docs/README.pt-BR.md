@@ -1,30 +1,32 @@
 <div align="center">
 
-[简体中文](../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Português (Brasil)**
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Português (Brasil)**
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
 [![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
 
-**Monitore o computador, anote tarefas e acompanhe seus servidores em um pequeno painel na área de trabalho.**
+**Acompanhe o uso da CPU e da GPU, organize tarefas e monitore três servidores em um único painel.**
 
-[Instalação](#download-e-primeira-execução) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+**Baixar o PulsePad**
 
-![Monitor, tarefas e seleção de idioma no tema claro e modo Mini no tema escuro](images/overview.png)
+[**Windows 10/11 x64 (.exe)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-windows-x64-setup.exe) · [**Ubuntu x86_64 (.deb)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb) · [**macOS Apple Silicon (.dmg)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.dmg)
 
-<sub>Quatro visualizações da mesma janela com dados de exemplo.</sub>
+![PulsePad com CPU, memória, GPU, armazenamento, rede, tarefas, três VPS e modo Mini](images/overview-pt-BR.png)
+
+<sub>Leituras reais do computador e dados de exemplo para as tarefas e os três VPS. Abaixo, o modo Mini com tema escuro.</sub>
 
 ⭐ Se o PulsePad ajuda você, dê uma [estrela no GitHub](https://github.com/1137725141/pulse_pad) para que mais pessoas o conheçam.
 
 Na primeira vez, o PulsePad abre em inglês. Escolha um dos oito idiomas em **Settings → Language** (Ajustes → Idioma). A mudança é imediata e sua escolha fica salva.
-
-<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## Primeiros passos
 
 - **[Investigar lentidão](guide.en.md#compare-the-last-minute)** Em **Monitor**, passe o mouse sobre um gráfico para comparar CPU, memória e rede no mesmo instante dos últimos **60 segundos**. Abra CPU ou Memória para ver os 10 primeiros. Clique no nome e depois em **+ Fixar** para fixá-lo. É possível fixar até três itens.
+
+- **Veja quais processos usam a GPU** Se o PulsePad detectar uma GPU dedicada no Ubuntu ou no Windows, ative **Ajustes → Monitoramento → GPU dedicada**. O cartão mostra o uso da GPU e da VRAM, a temperatura e o consumo de energia. Abra o cartão para ver os processos em ordem de uso da memória de vídeo.
 
 - **[Conferir disco e tráfego](guide.en.md#follow-disk-usage)** Em **Disco**, explore as cinco maiores subpastas de cada nível. [Rede](guide.en.md#network-and-traffic) mostra os cinco aplicativos com maior tráfego em tempo real e listas separadas de envios e downloads de hoje ou do mês.
 
@@ -38,42 +40,13 @@ O painel tem 320 pixels lógicos de largura, ou 272 no modo compacto. Use o sol 
 
 ## Download e primeira execução
 
-Baixe o arquivo da sua plataforma pelos links acima e o **SHA256SUMS.txt** da mesma [versão](https://github.com/1137725141/pulse_pad/releases/latest). Abra o terminal na pasta de download. O monitor local e o bloco de notas funcionam sem conta ou servidor.
+- **Windows** Execute o instalador e abra o PulsePad pelo menu Iniciar.
+- **Ubuntu** Clique duas vezes no DEB, escolha Instalar e abra o PulsePad pelo menu de aplicativos.
+- **macOS** Abra o DMG, arraste o PulsePad para Aplicativos e abra-o nessa pasta.
 
-### Ubuntu · x86_64
+Se usa a v1.12.0 ou anterior, feche o aplicativo e instale manualmente uma vez. Suas configurações e notas serão mantidas. Depois, atualize pelas configurações. A desinstalação preserva seus dados.
 
-O comando só inicia o PulsePad se a verificação for bem-sucedida. Para adicionar um ícone ao menu de aplicativos, consulte a [instalação pelo código-fonte](development.en.md#ubuntu).
-
-```sh
-grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
-  chmod +x ./pulse_pad-linux-x86_64 &&
-  ./pulse_pad-linux-x86_64
-```
-
-### Windows 10 / 11 · x64
-
-Baixe **`pulse_pad-windows-x86_64.exe`** e o arquivo de somas da mesma versão. Abra o PowerShell na pasta de downloads e execute os comandos abaixo. Após a verificação, clique duas vezes no executável. Não é preciso instalar o Rust. Use uma pasta com permissão de gravação para atualizar pelo aplicativo.
-
-```powershell
-$file = 'pulse_pad-windows-x86_64.exe'
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
-if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
-'SHA-256 OK'
-```
-
-O executável ainda não tem assinatura digital. Confira a origem e a soma de verificação e siga as orientações de segurança do Windows. Os dados ficam em `%LOCALAPPDATA%\PulsePad`. No Windows, você vê as velocidades em tempo real, o tráfego total e o histórico dos últimos sete dias. Os rankings por aplicativo estão disponíveis apenas no Ubuntu e no macOS.
-
-### macOS · Apple Silicon
-
-Na primeira instalação, verifique o arquivo `PulsePad-macos-arm64.tar.gz`.
-
-```sh
-grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
-```
-
-Quando aparecer `OK`, descompacte o arquivo, arraste **PulsePad.app** para Aplicativos e abra o app. Ele usa uma assinatura ad hoc e não passou pela notarização da Apple. Se o macOS bloquear a primeira execução, confirme que confia na origem antes de escolher **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.
-
-Nas três plataformas, clique na engrenagem e em **Atualizações** para buscar atualizações. Abrir o PulsePad novamente mostra ou oculta a janela existente.
+O instalador do Windows não tem assinatura. O app para Mac tem assinatura ad hoc e não foi autenticado pela Apple. Verifique a origem e siga as instruções do sistema. [Verificar o SHA-256 e migrar atalhos](install.md) · [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ## Atalhos do teclado
 

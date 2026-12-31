@@ -14,11 +14,11 @@ PulsePad（`pulse_pad`）是 Ubuntu x86_64、Apple Silicon macOS 和 Windows x64
 
 | 用途 | 默认路径 | 使用约定 |
 | --- | --- | --- |
-| 正式使用版 | `~/.local/bin/pulse_pad` | Ubuntu 桌面图标通过 `~/.local/share/applications/pulse_pad.desktop` 启动。仅由用户手动运行 `./install.sh` 或客户端自更新覆盖。 |
+| 正式使用版 | `/usr/bin/pulse_pad` | Ubuntu 系统包管理器安装与升级，测试限独立根目录。 |
 | 本地调试版 | `./target/release/pulse_pad` | 开发验收直接启动此文件。Debug 构建在 `target/debug/pulse_pad`，性能验收使用 Release。 |
 | 用户数据 | `~/.config/pulse_pad/` | `config.toml` 保存配置，`memos.json` 保存备忘。设置绝对路径 `XDG_CONFIG_HOME` 后，数据位于其 `pulse_pad/` 子目录。 |
 
-macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。Windows 使用便携版 `pulse_pad-windows-x86_64.exe`，数据保存在 `%LOCALAPPDATA%\PulsePad`，自启只写当前用户 Startup 目录下的 `PulsePad.lnk`。三端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
+macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Library/Application Support/pulse_pad/`，登录项位于 `~/Library/LaunchAgents/com.pulsepad.app.plist`。Windows 使用 `%LOCALAPPDATA%\Programs\PulsePad\PulsePad.exe`，数据保存在 `%LOCALAPPDATA%\PulsePad`，自启只写当前用户 Startup 目录下的 `PulsePad.lnk`。三端均以绝对路径 `PULSE_PAD_CONFIG_DIR` 优先指定数据目录。正式版和本地版默认使用同一数据目录。自动测试使用临时目录，桌面回归为被测进程单独设置 `XDG_CONFIG_HOME`。
 
 ## 3. 技术与性能红线
 
@@ -34,7 +34,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 - Windows 10 / 11 x64 共用 Slint 页面、主题与软件渲染。画布使用一张可复用的自顶向下 DIB 和 `UpdateLayeredWindow`。尺寸变化全绘，禁止保留失效 GDI 句柄。显示、托盘、会话锁定和剪贴板使用原生消息。单例事件按会话和数据目录隔离。Windows 配置写入使用同目录同步临时文件和 `MoveFileExW`。
 - CPU 读取处理器计时，内存压力读取原生低内存信号，分页文件只报实测值。进程读取工作集与启动时间，二次确认后仅请求窗口正常关闭。系统盘按逻辑文件大小排行，跳过重解析点。网络通过 IP Helper 读取真实接口和计数，保留七日视图，隐藏不支持的应用流量排行。Windows 不标注未经确认的 Tailscale 路径。
-- Windows 更新只接受 `pulse_pad-windows-x86_64.exe`，严格核对同版 SHA-256。原目录保留已验证身份的旧程序，新文件窗口预检或进程启动失败须回滚。禁止绕过系统信任检查或要求用户关闭安全保护。
+- Windows 使用当前用户的 Inno Setup 安装实例。先验证签名清单和安装目录，保留当前程序，安装失败或窗口预检失败时恢复。
 
 ## 4. 核心 UI 与功能不变量
 
@@ -51,7 +51,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 - **Storage `/`** 收起时显示剩余空间与已用百分比环形仪表，禁止添加读写速率和盘温。展开后在后台扫描同文件系统的 **Top 5 直接子目录**，用 `MetadataExt::dev()` 校验设备号，跳过挂载点并缓存结果，支持手动刷新。
 - **目录下钻**　仅本机允许沿实际返回的路径逐级进入，禁止由展示文本还原路径。每次重新扫描和打开前检查祖先、符号链接、挂载点和设备号。返回只缓存有限层父目录。停止、切换和遮罩取消旧请求，过期结果不得覆盖新视图。嵌套路径不得写入磁盘历史，VPS 和无头接口只返回根目录排行。
 - **Network** 为每个接口独立保留最近 60 秒的收发历史。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
-- **自动更新**通过 GitHub Releases 检查版本。默认仓库预填 `1137725141/pulse_pad`，保留 `github_repo` 覆盖。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，下载进度限频并兼容未知长度。窗口预检、替换和重启在后台串行执行，交接期间禁止二次更新或改写配置。新进程必须通过原生窗口预检，交接单例锁，启动失败时回滚旧文件。Linux 保留 v1.1.0 的 `pulse_pad` 资产及同名校验行。Mac 安装包和独立二进制必须来自同一次 ad-hoc 签名，更新时连同受签名保护的元数据一起替换和回滚。
+- **自动更新**通过 GitHub Releases 检查版本。仅接受同版 SHA256SUMS.txt 和内置 Ed25519 公钥验证通过的清单所绑定的三端安装包。用户确认后保存配置与备忘、安装、预检窗口并交接单例锁。Ubuntu 使用系统包管理器，Windows 使用当前用户安装器，macOS 整包交换。旧版手动迁移见 [安装指南](docs/install.md)。
 
 - **桌面常驻**使用用户私有 Unix Socket 与文件锁，同一数据目录的再次启动只切换可见性。更新重启等待旧实例释放锁。保存物理窗口坐标并按当前屏幕钳制。点击顶栏减号或双击空白切换标准 320 × 36 的 Mini Pill，缩放沿用单一布局边界。专注和网速预设共用 `mini_metrics`，CPU、已用内存、网速、计时至少保留一项。托盘只能使用原生 NSStatusBar 或纯 Rust D-Bus，缺少宿主时关闭按钮正常退出。
 - **结束进程**仅在单进程 Top 10 视图提供，3 秒内二次确认后发送 SIGTERM。PID ≤ 1、自身及启动标识已改变的进程必须拒绝。切换视图和收起抽屉重置确认。
@@ -144,7 +144,7 @@ Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 
 1. 确认目标版本、标签可用且远端 main 对应已验证的提交。发版前运行 `python3 -B scripts/check_licenses.py --release`，逐项解决 REVIEW 和 BLOCKED。NOTICE 仅适用于文档已说明、精确指纹匹配且已落实分发措施的绑定与署名，素材必须全部 PASS。升级 `Cargo.toml` 中的包版本，运行 `cargo update --offline -p pulse_pad` 并核对锁文件差异。
 2. 执行本地测试、Release 构建、身份校验与第 8 节的暂存文件及提交信息扫描。提交 `chore: release vX.Y.Z`，推送 main。按发布提交的 SHA 核验三端 CI。
 3. 在通过验证的发布提交上执行 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。按标签和 SHA 找到 release.yml 的 **Publish desktop release**，用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待完成。
-4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产、Windows x64 便携程序、同提交的版本化源码包、许可包和 `SHA256SUMS.txt`。逐项核对七份附件的校验值。报告 Release 链接与校验结果。
+4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对 Latest、三端安装包、源码、许可包、update.json、update.json.sig 和 SHA256SUMS.txt。逐项验摘要，运行 scripts/update_manifest.py 验签。
 
 禁止强推、移动已发布的标签、合并含清理前历史的旧克隆、绕过 `scripts/check_public.py`、`.githooks/commit-msg` 或 `.githooks/pre-push`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
 

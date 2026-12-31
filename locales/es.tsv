@@ -720,6 +720,14 @@ tray.quit	Salir
 tray.toggle	Mostrar / Ocultar
 trend.first_byte	Primer byte
 trend.summary	Media {mean} · Var. {jitter} · Fallos {fails}
+update.background	Descargar en segundo plano
+update.manual	Descargar instalador manualmente
+update.untrusted	Firma no válida
+update.manual_hint	Abre el instalador para actualizar.
+update.authorize	Esperando autorización del sistema…
+update.cancelled	Actualización cancelada
+update.ready	Listo para instalar
+update.success	Actualización instalada
 update.app_folder	No se encuentra la carpeta de la app
 update.auto	Buscar al iniciar
 update.bad_list	Lista de sumas no válida o demasiado grande

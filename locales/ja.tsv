@@ -720,6 +720,14 @@ tray.quit	終了
 tray.toggle	表示 / 非表示
 trend.first_byte	初回応答
 trend.summary	平均 {mean}  揺らぎ {jitter}  失敗 {fails} 回
+update.background	バックグラウンドでダウンロード
+update.manual	インストーラーを手動でダウンロード
+update.untrusted	署名の確認に失敗しました
+update.manual_hint	インストーラーを手動で開いてください。
+update.authorize	システムの許可を待っています…
+update.cancelled	更新をキャンセルしました
+update.ready	インストールの準備完了
+update.success	更新完了
 update.app_folder	アプリのフォルダーが見つかりません
 update.auto	起動時に更新を確認
 update.bad_list	チェックサム一覧が無効または大きすぎます

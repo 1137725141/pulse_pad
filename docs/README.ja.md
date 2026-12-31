@@ -1,30 +1,32 @@
 <div align="center">
 
-[简体中文](../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
 [![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
 
-**デスクトップの片隅で、PC の負荷を確認し、メモを取り、サーバーの様子をチェック。**
+**CPU と GPU の負荷を確認し、タスクと 3 台の VPS をひとつのデスクトップパネルで管理。**
 
-[インストール手順](#ダウンロードと起動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+**PulsePad をダウンロード**
 
-![ライトテーマのモニター、タスク、言語選択とダークテーマの Mini](images/overview.png)
+[**Windows 10/11 x64 (.exe)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-windows-x64-setup.exe) · [**Ubuntu x86_64 (.deb)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb) · [**macOS Apple Silicon (.dmg)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.dmg)
 
-<sub>サンプルデータを使った、同じウィンドウの 4 つの表示例です。</sub>
+![PulsePad の CPU、メモリ、GPU、ストレージ、ネットワーク、タスク一覧、VPS 3 台と Mini モード](images/overview-ja.png)
+
+<sub>ローカルの測定値と、タスクおよび VPS 3 台のサンプルデータを表示しています。下部はダークテーマの Mini モードです。</sub>
 
 ⭐ PulsePad が役に立ったら、[GitHub でスター](https://github.com/1137725141/pulse_pad)を付けていただけるとうれしいです。
 
 初回起動時の表示は英語です。**Settings → Language**（設定 → 言語）で 8 言語をすぐに切り替えられます。次回も選んだ言語で起動します。
-
-<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## まず試してみる
 
 - **[PC が重くなったら](guide.en.md#compare-the-last-minute)**　**モニター** のグラフにポインターを合わせると、過去 **60 秒** の同じ時点の CPU、メモリ、通信速度を比較できます。CPU またはメモリを開くと上位 10 件が表示されます。名前をクリックして「+ 固定」を選ぶと、最大 3 件まで固定できます。
+
+- **GPU を使っているプロセスを調べる**　Ubuntu または Windows で専用 GPU が検出されたら、**設定 → モニターと測定 → 専用 GPU** をオンにします。カードには GPU 使用率、VRAM 使用量、温度、消費電力が表示されます。クリックすると、VRAM 使用量の多い順にプロセスを確認できます。
 
 - **[ディスクと通信量を調べる](guide.en.md#follow-disk-usage)**　**ストレージ** で各階層の大きなフォルダを上位 5 件ずつたどれます。[ネットワーク](guide.en.md#network-and-traffic) では現在の通信速度の上位 5 アプリと、今日・今月の送信量と受信量のランキングを確認できます。
 
@@ -38,42 +40,13 @@
 
 ## ダウンロードと起動
 
-上のリンクからお使いの環境に合うファイルと、同じ[リリース](https://github.com/1137725141/pulse_pad/releases/latest)の **SHA256SUMS.txt** をダウンロードし、保存先でターミナルを開きます。ローカルの監視とメモにはアカウントやサーバーは不要です。
+- **Windows** EXE を実行し、インストール後にスタートメニューから起動します。
+- **Ubuntu** DEB をダブルクリックしてインストールし、アプリ一覧から起動します。
+- **macOS** DMG を開き、PulsePad を「アプリケーション」にドラッグして起動します。
 
-### Ubuntu · x86_64
+v1.12.0 以前の方は旧アプリを終了し、一度手動でインストールしてください。設定とメモは引き継がれます。以降は設定から更新できます。アンインストールしてもデータは残ります。
 
-次のコマンドは検証に成功した場合だけアプリを起動します。アプリ一覧にアイコンを追加する場合は[ソースからのインストール](development.en.md#ubuntu)をご覧ください。
-
-```sh
-grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
-  chmod +x ./pulse_pad-linux-x86_64 &&
-  ./pulse_pad-linux-x86_64
-```
-
-### Windows 10 / 11 · x64
-
-**`pulse_pad-windows-x86_64.exe`** と同じリリースのチェックサム一覧をダウンロードします。ダウンロード先で PowerShell を開き、次のコマンドで確認後、実行ファイルをダブルクリックします。Rust のインストールは不要です。アプリ内更新のため、書き込み可能なフォルダーに置いてください。
-
-```powershell
-$file = 'pulse_pad-windows-x86_64.exe'
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
-if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
-'SHA-256 OK'
-```
-
-実行ファイルは未署名です。配布元とチェックサムを確認し、Windows のセキュリティ案内に従ってください。保存先は `%LOCALAPPDATA%\PulsePad` です。Windows では現在の通信速度、端末全体の通信量と直近 7 日間の統計を表示します。アプリ別の通信量ランキングは Ubuntu と macOS で利用できます。
-
-### macOS · Apple Silicon
-
-初回は `PulsePad-macos-arm64.tar.gz` をダウンロードして検証します。
-
-```sh
-grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
-```
-
-`OK` と表示されたら展開し、**PulsePad.app** を「アプリケーション」にドラッグして開きます。アプリはアドホック署名済みで、Apple の公証は受けていません。初回起動がブロックされた場合は、配布元を信頼できることを確認してから「システム設定 → プライバシーとセキュリティ → このまま開く」を選択してください。
-
-どの環境でも歯車 → **バージョンと更新** で更新を確認できます。再度起動すると、既存のウィンドウの表示と非表示が切り替わります。
+Windows インストーラーは未署名です。Mac 版はアドホック署名で、未公証です。配布元を確認し、システムの案内に従ってください。 [SHA-256 の確認とショートカットの移行](install.md) · [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ## ショートカット
 

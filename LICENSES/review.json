@@ -16,7 +16,14 @@
       "docs/images/history.png": "38c477b11aef830e09af4fa7569c31c81094921bb5ce12b69fba705ad68a2f6c",
       "docs/images/inspect.png": "879b6ca936abbee36f9822673748c6277d502afbe4f3e119b67b94216b52224e",
       "docs/images/notes.png": "23bdfd8213036477881daa92c30028a4be5dd6b4685cf49626c480583fcfeed4",
-      "docs/images/overview.png": "7154f621ced56a91b0e064c951bea41712cad122434c3904dc52f93926217247",
+      "docs/images/overview-es.png": "74b0789fb2945154ed577607b3bbb61845c7e78ab6c2f3ae1a6c62ccb7a14bb0",
+      "docs/images/overview-fr.png": "fe5b5e3e89fd627428beeb81a570208bcce3fb9f35653a2213976efea6565c57",
+      "docs/images/overview-ja.png": "7bd880c03030d6b2bf55439d79c121374c455af76002b4c89c930c4c3f2f424d",
+      "docs/images/overview-ko.png": "bddb4c6cab6f8fbba705ddb7cc9548b320ccf137a23d5f74964c5a514591ccb2",
+      "docs/images/overview-pt-BR.png": "42ab05bb54c8b163bdf0a296c8d640a74255342b717a1a411403ab90ca1176be",
+      "docs/images/overview-zh-CN.png": "e7ddef3cb9f2e5290848e97f96872103edd7a9ac48497b9fcd61f339fababe12",
+      "docs/images/overview-zh-TW.png": "e0c13f57c01a81afc9b027face2235539d5508aff6ef4ba6a8911339fe832b82",
+      "docs/images/overview.png": "136f67787ae4924b0a79e341f7cc483fe75ddd618bf6fe6ff38c82365df59bcf",
       "docs/images/vps.png": "34f72774b26d2bddf778eddceeb237a86787af407ef312b5676e0725e8a1c323",
       "ui/assets/OFL.txt": "dbf9f89c806a80e250e84da00c2c071c17f3945c866de8e41a413aece3d455fc",
       "ui/assets/captions.ttf": "473a3f92ec20731f97d9a6adca9ecb78d3230958140de81a8a9f9faf3f6d9319",
@@ -384,7 +391,7 @@
         "regex-automata 0.4.9": "c943a6ccdb1b37280dc9d89f2c6caf5d3d88546bb5ec196547af3b6ade5a3080",
         "regex-syntax 0.8.5": "0333eb44181204a5da14608b128a7a4002d473ef6daf832247aca41224436cb0",
         "rgb 0.8.50": "cfbe8ca5746074139a9ae02d210febbe0c2f323f1c885e54830234ab115a94cb",
-        "ring 0.17.14": "f8868d3b093e9bb361341302d57f69bfdcd37774b3d65d840bfa366d0950e56e",
+        "ring 0.17.14": "645faf73321aaae04408cc2a060865bc9333ff6875cdeaf2f3ba1da937a880cc",
         "rowan 0.16.1": "a036326026a89eb966a107fbcb8d8afbd1edfe2f3740908b95dd7833716f2897",
         "roxmltree 0.20.0": "0e1e8784570496d78e46bd0b98d9e3de874d818df5feb8211bca43488ce67e62",
         "rustc-hash 1.1.0": "cc4dd6d133bba20e3b68db03b52674f3484dc7dfb8366287e92cc4400d287b91",
@@ -608,10 +615,10 @@
     },
     "direct": {
       "build": 1,
-      "runtime": 21
+      "runtime": 22
     },
-    "evidence": "a85938b538a696ad23fd45576c48a5cf4b287183b03cf3dbf7c6f9f749a5df4f",
-    "lock": "afb2008a5b495dc1a8e275aa72f2ac6e3effaf4c1ca1a6031f859d0edfd117eb",
+    "evidence": "a03e55c6cf0c8a55d0a87f165705a8edb59530d7b7a67768df080a70cfb8cf52",
+    "lock": "2186b794b017f19cec2082442ae3b8987613dd425d03e1663d5a6a7fbbc29f25",
     "roles": {
       "build": 122,
       "inactive": 146,
@@ -653,8 +660,36 @@
       "source": "PulsePad screenshot from 3445114. The project owner confirmed the depicted application and UI icons are project artwork (2026-12-30). Font notices apply separately.",
       "status": "PASS"
     },
+    "docs/images/overview-es.png": {
+      "source": "PulsePad v1.13.0 (es) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-fr.png": {
+      "source": "PulsePad v1.13.0 (fr) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-ja.png": {
+      "source": "PulsePad v1.13.0 (ja) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-ko.png": {
+      "source": "PulsePad v1.13.0 (ko) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-pt-BR.png": {
+      "source": "PulsePad v1.13.0 (pt-BR) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-zh-CN.png": {
+      "source": "PulsePad v1.13.0 (zh-CN) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
+    "docs/images/overview-zh-TW.png": {
+      "source": "PulsePad v1.13.0 (zh-TW) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
+      "status": "PASS"
+    },
     "docs/images/overview.png": {
-      "source": "PulsePad v1.12.0 light Monitor, sample tasks and language picker with dark Mini. Project artwork confirmed by the owner (2026-12-30). Font notices apply separately.",
+      "source": "PulsePad v1.13.0 (en) running on Xvfb, local GPU, synthetic tasks and loopback test servers. Project-owned UI icons confirmed by the owner. Font notices apply separately.",
       "status": "PASS"
     },
     "docs/images/vps.png": {

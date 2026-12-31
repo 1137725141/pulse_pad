@@ -720,6 +720,14 @@ tray.quit	結束
 tray.toggle	顯示 / 隱藏
 trend.first_byte	首位元組
 trend.summary	平均 {mean}   波動 {jitter}   失敗 {fails} 次
+update.background	在背景下載更新
+update.manual	手動下載安裝程式
+update.untrusted	更新簽章驗證失敗
+update.manual_hint	請手動開啟安裝程式更新。
+update.authorize	等待系統授權…
+update.cancelled	已取消更新
+update.ready	可以安裝更新
+update.success	更新成功
 update.app_folder	找不到應用程式目錄
 update.auto	啟動時自動檢查更新
 update.bad_list	校驗清單無效或過大

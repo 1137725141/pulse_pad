@@ -3,13 +3,13 @@ use crate::repository::slug;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-#[cfg(any(unix, test))]
 use std::fs;
-#[cfg(unix)]
 use std::fs::File;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
+#[cfg(all(unix, test))]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -23,11 +23,15 @@ pub fn identity(path: &Path) -> io::Result<Image> {
 }
 #[cfg(windows)]
 mod windows;
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 use windows::replace;
 #[cfg(windows)]
 pub use windows::{cleanup_previous, identity, Image};
 
+#[cfg(target_os = "linux")]
+mod linux;
+mod manifest;
+pub const MANUAL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BINARY_LIMIT: u64 = 96 * 1024 * 1024;
 #[cfg(target_os = "macos")]
@@ -47,10 +51,17 @@ pub struct Available {
     pub asset: &'static str,
 }
 
+pub struct Installer {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+    digest: [u8; 32],
+    version: String,
+}
+
 pub enum Staged {
+    Installer(Installer),
+    #[cfg(test)]
     Binary(NamedTempFile),
-    #[cfg(target_os = "macos")]
-    Bundle(macos::Bundle),
 }
 
 type Result<T> = std::result::Result<T, Status>;
@@ -62,6 +73,7 @@ pub enum Status {
     Label(&'static str),
     Field(&'static str, &'static str, String),
     Http(u16),
+    #[cfg(any(test, windows, target_os = "macos"))]
     Rollback(String, String),
     Download(&'static str),
     Transfer {
@@ -85,6 +97,7 @@ impl Status {
             Self::Field(key, field, value) => {
                 crate::i18n::format_message(tr(key), &[(field, value)])
             }
+            #[cfg(any(test, windows, target_os = "macos"))]
             Self::Rollback(error, path) => msg!("update.rollback", error = error, path = path),
             Self::Http(code) => format!("GitHub HTTP {code}"),
             Self::Download(asset) => msg!("update.downloading", asset = tr(asset)),
@@ -127,6 +140,7 @@ fn agent() -> ureq::Agent {
     let read = Some(Duration::from_secs(30));
     ureq::Agent::config_builder()
         .https_only(true)
+        .max_redirects(0)
         .proxy(ureq::Proxy::try_from_env())
         .timeout_connect(Some(Duration::from_secs(8)))
         .timeout_resolve(Some(Duration::from_secs(8)))
@@ -138,22 +152,50 @@ fn agent() -> ureq::Agent {
 }
 
 fn get(agent: &ureq::Agent, url: &str) -> Result<ureq::Body> {
-    let reply = agent
-        .get(url)
-        .header(
-            "User-Agent",
-            concat!("PulsePad/", env!("CARGO_PKG_VERSION")),
-        )
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(n) => Status::Http(n),
-            ureq::Error::Timeout(_) => "update.timeout".into(),
-            _ => "update.connection".into(),
-        })?;
-    if reply.status().as_u16() != 200 {
-        return Err(Status::Http(reply.status().as_u16()));
+    let mut target = url.to_owned();
+    for _ in 0..4 {
+        let reply = agent
+            .get(&target)
+            .header(
+                "User-Agent",
+                concat!("PulsePad/", env!("CARGO_PKG_VERSION")),
+            )
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::StatusCode(n) => Status::Http(n),
+                ureq::Error::Timeout(_) => "update.timeout".into(),
+                _ => "update.connection".into(),
+            })?;
+        if reply.status().is_redirection() {
+            let next = reply
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or("update.invalid")?;
+            let uri = next
+                .parse::<ureq::http::Uri>()
+                .map_err(|_| "update.invalid")?;
+            if uri.scheme_str() != Some("https")
+                || !matches!(
+                    uri.authority().map(|a| a.as_str()),
+                    Some(
+                        "github.com"
+                            | "release-assets.githubusercontent.com"
+                            | "objects.githubusercontent.com"
+                    )
+                )
+            {
+                return Err("update.invalid".into());
+            }
+            target = next.to_owned();
+            continue;
+        }
+        if reply.status().as_u16() != 200 {
+            return Err(Status::Http(reply.status().as_u16()));
+        }
+        return Ok(reply.into_body());
     }
-    Ok(reply.into_body())
+    Err("update.invalid".into())
 }
 
 pub fn check(repo: &str) -> Result<Option<Available>> {
@@ -184,25 +226,26 @@ fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option
     {
         return Err("update.list_unique".into());
     }
-    let candidates: &[&str] = match (os, arch) {
-        ("linux", "x86_64") => &["pulse_pad-linux-x86_64", "pulse_pad"],
-        ("windows", "x86_64") => &["pulse_pad-windows-x86_64.exe"],
-        ("macos", "aarch64") => &["pulse_pad-macos-arm64"],
-        _ => return Err("update.platform".into()),
-    };
-    for &asset in candidates {
-        match release.assets.iter().filter(|a| a.name == asset).count() {
-            0 => continue,
-            1 => {
-                return Ok(Some(Available {
-                    tag: release.tag_name,
-                    asset,
-                }))
-            }
-            _ => return Err(Status::Field("update.duplicate", "asset", asset.into())),
+    let asset = manifest::asset(os, arch)?;
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .ok_or("update.invalid_version")?;
+    let version = Version::parse(version).map_err(|_| "update.invalid_version")?;
+    if !version.pre.is_empty() || !version.build.is_empty() {
+        return Err("update.invalid_version".into());
+    }
+    for name in [asset, "update.json", "update.json.sig"] {
+        match release.assets.iter().filter(|a| a.name == name).count() {
+            0 => return Err("update.missing".into()),
+            1 => (),
+            _ => return Err(Status::Field("update.duplicate", "asset", name.into())),
         }
     }
-    Err("update.missing".into())
+    Ok(Some(Available {
+        tag: release.tag_name,
+        asset,
+    }))
 }
 
 fn expected_hash(sums: &str, wanted: &str) -> Result<[u8; 32]> {
@@ -249,7 +292,7 @@ fn receive(
     if length.is_some_and(|n| n > BINARY_LIMIT) {
         return Err("update.large".into());
     }
-    let asset = if name.ends_with(".tar.gz") {
+    let asset = if name.ends_with(".dmg") {
         "update.resources"
     } else {
         "update.program"
@@ -295,8 +338,8 @@ fn receive(
     if total == 0 || hash.finalize()[..] != expected {
         return Err("update.mismatch".into());
     }
-    #[cfg(unix)]
-    if !name.ends_with(".tar.gz") {
+    #[cfg(all(unix, test))]
+    if name == "pulse_pad" {
         file.as_file()
             .set_permissions(fs::Permissions::from_mode(0o755))
             .map_err(local_error)?;
@@ -305,10 +348,21 @@ fn receive(
     Ok(file)
 }
 
+struct Cancelable<'a, R>(&'a mut R, &'a std::sync::atomic::AtomicBool);
+
+impl<R: Read> Read for Cancelable<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.1.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(0);
+        }
+        self.0.read(buffer)
+    }
+}
+
 pub fn download(
     repo: &str,
     release: &Available,
-    exe: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
     status: &dyn Fn(Status),
 ) -> Result<Staged> {
     let repo = slug(repo).ok_or("update.repository")?;
@@ -326,21 +380,50 @@ pub fn download(
         .limit(65536)
         .read_to_string()
         .map_err(|_| "update.bad_list")?;
-    let dir = exe.parent().ok_or("update.location")?;
-    let fetch = |asset: &str| {
-        expected_hash(&sums, asset)?;
-        let mut body = get(&agent, &format!("{url}/{asset}"))?;
-        let length = body.content_length();
-        receive(dir, &sums, asset, body.as_reader(), length, status)
+
+    status("update.verify".into());
+    let metadata = |name: &str| -> Result<Vec<u8>> {
+        get(&agent, &format!("{url}/{name}"))?
+            .with_config()
+            .limit(65536)
+            .read_to_vec()
+            .map_err(|_| "update.read".into())
     };
-    let file = fetch(release.asset)?;
-    #[cfg(target_os = "macos")]
-    if let Some(app) = macos::app_root(exe) {
-        let archive = fetch("PulsePad-macos-arm64.tar.gz")?;
-        status("update.verify".into());
-        return macos::Bundle::prepare(app, file, archive.path()).map(Staged::Bundle);
+    let raw = metadata("update.json")?;
+    let signature = metadata("update.json.sig")?;
+    let key = expected_hash(
+        &format!("{}  public", include_str!("update/public-key.hex").trim()),
+        "public",
+    )?;
+    let (size, digest) = manifest::verify(&raw, &signature, &key, &url, &release.tag, &sums)?;
+    if release.asset != manifest::asset(std::env::consts::OS, std::env::consts::ARCH)? {
+        return Err("update.platform".into());
     }
-    Ok(Staged::Binary(file))
+    let dir = tempfile::Builder::new()
+        .prefix("pulsepad-")
+        .tempdir()
+        .map_err(local_error)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).map_err(local_error)?;
+    }
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("update.cancelled".into());
+    }
+    let mut body = get(&agent, &format!("{url}/{}", release.asset))?;
+    let mut reader = body.as_reader();
+    let stream = Cancelable(&mut reader, cancel);
+    let tmp = receive(dir.path(), &sums, release.asset, stream, Some(size), status)?;
+    let path = dir.path().join(release.asset);
+    tmp.persist_noclobber(&path)
+        .map_err(|e| local_error(e.error))?;
+    Ok(Staged::Installer(Installer {
+        _dir: dir,
+        path,
+        digest,
+        version: release.tag[1..].into(),
+    }))
 }
 
 pub fn replace_and_restart(
@@ -353,6 +436,7 @@ pub fn replace_and_restart(
         let mut command = Command::new(path);
         #[cfg(windows)]
         command.env("PULSE_PAD_OLD_ID", running.to_string());
+        command.env("PULSE_PAD_UPDATED_FROM", VERSION);
         command.env("PULSE_PAD_RESTART_FROM", std::process::id().to_string());
         // Desktop launchers may leave the process in a deleted working directory.
         if let Some(dir) = path.parent() {
@@ -371,9 +455,43 @@ pub fn replace_and_restart(
         Ok(())
     };
     match staged {
+        #[cfg(test)]
         Staged::Binary(file) => replace(file, exe, running, launch),
-        #[cfg(target_os = "macos")]
-        Staged::Bundle(bundle) => bundle.install(exe, running, launch),
+        Staged::Installer(pkg) => {
+            if !newer(&pkg.version, VERSION)? {
+                return Err("update.changed".into());
+            }
+            let mut options = File::options();
+            options.read(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+            }
+            let mut file = options.open(&pkg.path).map_err(local_error)?;
+            let mut hash = Sha256::new();
+            io::copy(&mut file, &mut hash).map_err(local_error)?;
+            if hash.finalize()[..] != pkg.digest {
+                return Err("update.mismatch".into());
+            }
+            #[cfg(target_os = "linux")]
+            {
+                linux::install(pkg, &file, exe, running, status, launch)
+            }
+            #[cfg(windows)]
+            {
+                windows::install(&pkg, exe, running, launch)
+            }
+            #[cfg(target_os = "macos")]
+            {
+                macos::Bundle::prepare(
+                    macos::app_root(exe).ok_or("update.bundle")?,
+                    &pkg.path,
+                    &pkg.version,
+                )?
+                .install(exe, running, launch)
+            }
+        }
     }
 }
 
@@ -426,7 +544,7 @@ fn lock_running(dir: &Path, exe: &Path, running: &fs::Metadata) -> Result<File> 
     Ok(lock)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, test))]
 fn replace(
     staged: NamedTempFile,
     exe: &Path,
@@ -549,7 +667,7 @@ mod tests {
     #[test]
     fn release_assets_and_atomic_restart() {
         let json =
-            br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"SHA256SUMS.txt"}]}"#;
+            br#"{"tag_name":"v2.0.0","assets":[{"name":"PulsePad-linux-amd64.deb"},{"name":"update.json"},{"name":"update.json.sig"},{"name":"SHA256SUMS.txt"}]}"#;
         assert_eq!(
             release_tag(json, "1.1.0", "linux", "x86_64")
                 .unwrap()
@@ -612,14 +730,14 @@ mod tests {
     #[test]
     fn select_platform_assets_and_verify_only_the_matching_digest() {
         let json = br#"{"tag_name":"v2.0.0","assets":[
-            {"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},
-            {"name":"pulse_pad-macos-arm64"},{"name":"PulsePad-macos-arm64.tar.gz"},
-            {"name":"pulse_pad-windows-x86_64.exe"},{"name":"PulsePad-v2.0.0-source.tar.gz"},
+            {"name":"update.json"},{"name":"update.json.sig"},{"name":"PulsePad-linux-amd64.deb"},
+            {"name":"PulsePad-macos-arm64.dmg"},
+            {"name":"PulsePad-windows-x64-setup.exe"},{"name":"PulsePad-v2.0.0-source.tar.gz"},
             {"name":"PulsePad-v2.0.0-licenses.tar.gz"},{"name":"SHA256SUMS.txt"}]}"#;
         for (os, arch, asset) in [
-            ("macos", "aarch64", "pulse_pad-macos-arm64"),
-            ("windows", "x86_64", "pulse_pad-windows-x86_64.exe"),
-            ("linux", "x86_64", "pulse_pad-linux-x86_64"),
+            ("macos", "aarch64", "PulsePad-macos-arm64.dmg"),
+            ("windows", "x86_64", "PulsePad-windows-x64-setup.exe"),
+            ("linux", "x86_64", "PulsePad-linux-amd64.deb"),
         ] {
             assert_eq!(
                 release_tag(json, "1.1.0", os, arch).unwrap().unwrap().asset,
@@ -629,6 +747,7 @@ mod tests {
         assert!(release_tag(json, "1.1.0", "macos", "x86_64").is_err());
         let legacy =
             br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"SHA256SUMS.txt"}]}"#;
+        assert!(release_tag(legacy, "1.1.0", "linux", "x86_64").is_err());
         assert!(release_tag(legacy, "1.1.0", "macos", "aarch64").is_err());
         let sums = format!(
             "{}  pulse_pad\n{} *pulse_pad-macos-arm64\n{}  PulsePad-v2.0.0-source.tar.gz\n{}  PulsePad-v2.0.0-licenses.tar.gz\n",

@@ -1,4 +1,4 @@
-[PulsePad 首页](../README.md) · [桌面指南](guide.md) · **VPS 指南** · [构建与验证](development.md) · [English](vps.en.md)
+[PulsePad 首页](README.zh-CN.md) · [桌面指南](guide.md) · **VPS 指南** · [构建与验证](development.md) · [English](vps.en.md)
 
 # 监测自己的 VPS
 
@@ -17,7 +17,7 @@ Windows 桌面端可接入同一批主机。Windows 暂不标注 Tailscale 直�
 
 ## 一次安装到 Ubuntu x86_64
 
-采集端与桌面端共用同一份 Linux 可执行文件。以下操作适用于使用 systemd 的 Ubuntu x86_64 主机。开始前确认 VPS 已登录 Tailscale，能从 GitHub 下载版本文件。你可以先[查看安装脚本](../src/remote/setup.sh)。
+采集端与桌面端共用同一份 Ubuntu DEB。以下操作适用于使用 systemd 的 Ubuntu x86_64 主机。开始前确认 VPS 已登录 Tailscale，能从 GitHub 下载版本文件。你可以先[查看安装脚本](../src/remote/setup.sh)。
 
 1. 将电脑和 VPS 加入同一 Tailscale 私网，限制只有自己的设备能访问采集端口。在应用中打开 **VPS → 接入指南 → 复制常驻安装命令**。
 2. 在 VPS 的私人 SSH 终端中，用准备长期运行采集端的账号粘贴整段命令并回车。命令自动读取本机 Tailscale IPv4，只绑定该私网地址。首次安装显示下载进度，校验 GitHub Release 的 SHA-256，安装到 `~/.local/bin/pulse-pad-agent`，并用 `openssl` 生成权限为 `0600` 的随机令牌。成功后可退出 SSH。
@@ -109,18 +109,19 @@ bash scripts/update_vps_agent.sh
 
 ## 无头采集与多主机
 
-在远端 Ubuntu x86_64 上下载 [Linux 可执行文件](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64)和同一版本的 [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)。在下载目录运行下列命令，校验通过后会在前台启动采集端。首次运行用 OpenSSL 生成仅当前用户可读的随机凭据，以后复用同一文件。默认只监听回环。跨主机使用时，将监听地址改为**本机的 Tailscale 地址**，并通过访问控制限定允许连接的客户端。
+在远端 Ubuntu x86_64 上下载 [Ubuntu DEB](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb)和同一版本的 [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)。在下载目录运行下列命令，校验通过后会在前台启动采集端。首次运行用 OpenSSL 生成仅当前用户可读的随机凭据，以后复用同一文件。默认只监听回环。跨主机使用时，将监听地址改为**本机的 Tailscale 地址**，并通过访问控制限定允许连接的客户端。
 
 ```bash
 (
   set -eu
-  grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c -
-  chmod +x ./pulse_pad-linux-x86_64
+  grep '  PulsePad-linux-amd64.deb$' SHA256SUMS.txt | sha256sum -c -
+  dpkg-deb --fsys-tarfile ./PulsePad-linux-amd64.deb | tar -xOf - ./usr/bin/pulse_pad > ./pulse-pad-agent.new
+  chmod 700 ./pulse-pad-agent.new
   umask 077
   mkdir -p "$HOME/.config/pulse_pad"
   file="$HOME/.config/pulse_pad/agent.token"
   if [ ! -s "$file" ]; then openssl rand -hex 32 > "$file"; fi
-  exec ./pulse_pad-linux-x86_64 --agent --listen 127.0.0.1:19190 --token-file "$file"
+  exec ./pulse-pad-agent.new --agent --listen 127.0.0.1:19190 --token-file "$file"
 )
 ```
 
@@ -178,4 +179,4 @@ direction = "both" # both、upload 或 download
 
 CPU 和内存默认按应用合并（`?grouped=true`），追加 `?grouped=false` 可切换为单进程。所有请求使用 Bearer 鉴权，未授权返回 401。客户端直连并拒绝重定向。探针和远程轮询均不调用外部命令。
 
-[返回首页](../README.md) · [查看桌面指南](guide.md)
+[返回首页](README.zh-CN.md) · [查看桌面指南](guide.md)

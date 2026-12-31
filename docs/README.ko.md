@@ -1,30 +1,32 @@
 <div align="center">
 
-[简体中文](../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
 [![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
 
-**작은 데스크톱 패널에서 컴퓨터 상태를 확인하고, 할 일을 적고, 서버를 살펴보세요.**
+**작은 데스크톱 패널 하나로 CPU와 GPU 사용량을 확인하고 할 일과 VPS 3대를 관리하세요.**
 
-[설치 방법](#다운로드-및-실행) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+**PulsePad 다운로드**
 
-![밝은 테마의 모니터, 할 일, 언어 선택 메뉴와 어두운 테마의 Mini](images/overview.png)
+[**Windows 10/11 x64 (.exe)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-windows-x64-setup.exe) · [**Ubuntu x86_64 (.deb)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb) · [**macOS Apple Silicon (.dmg)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.dmg)
 
-<sub>예시 데이터로 살펴보는 한 창의 네 가지 화면입니다.</sub>
+![PulsePad의 CPU, 메모리, GPU, 저장 공간, 네트워크, 할 일 목록, VPS 3대와 Mini 모드](images/overview-ko.png)
+
+<sub>내 컴퓨터의 실제 측정값과 할 일 및 VPS 3대의 예시 데이터입니다. 아래는 다크 테마의 Mini 모드입니다.</sub>
 
 ⭐ PulsePad가 유용하다면 [GitHub에서 별표](https://github.com/1137725141/pulse_pad)를 눌러 더 많은 분에게 알려 주세요.
 
 처음 실행하면 영어로 표시됩니다. **Settings → Language**(설정 → 언어)에서 8개 언어 중 하나를 선택하면 바로 적용되며 다음 실행 시에도 유지됩니다.
-
-<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## 먼저 사용해 보기
 
 - **[컴퓨터가 느릴 때](guide.en.md#compare-the-last-minute)** **모니터** 탭의 그래프 위에 마우스를 올리면 최근 **60초** 중 같은 시점의 CPU, 메모리, 네트워크 속도를 비교할 수 있습니다. CPU나 메모리를 열면 상위 10개가 표시됩니다. 이름을 클릭하고 **+ 고정**을 선택하면 최대 3개까지 고정할 수 있습니다.
+
+- **GPU를 사용하는 프로세스 확인**　Ubuntu 또는 Windows에서 외장 GPU가 감지되면 **설정 → 모니터링 → 외장 GPU** 항목을 켜세요. 카드에 GPU 사용률, VRAM 사용량, 온도와 소비 전력이 표시됩니다. 카드를 클릭하면 VRAM 사용량이 많은 순서로 프로세스를 볼 수 있습니다.
 
 - **[디스크와 트래픽 확인](guide.en.md#follow-disk-usage)** **저장소**에서 각 단계의 가장 큰 하위 폴더 5개를 따라갈 수 있습니다. [네트워크](guide.en.md#network-and-traffic)에는 현재 전송 속도가 높은 앱 5개와 오늘 또는 이번 달의 업로드 및 다운로드 순위가 표시됩니다.
 
@@ -38,42 +40,13 @@
 
 ## 다운로드 및 실행
 
-위에서 운영체제에 맞는 파일과 같은 [릴리스](https://github.com/1137725141/pulse_pad/releases/latest)의 **SHA256SUMS.txt** 를 내려받고, 다운로드 폴더에서 터미널을 여세요. 로컬 모니터와 메모는 계정이나 서버 없이 사용할 수 있습니다.
+- **Windows** EXE를 실행해 설치한 후 시작 메뉴에서 엽니다.
+- **Ubuntu** DEB를 두 번 클릭해 설치하고 앱 메뉴에서 실행합니다.
+- **macOS** DMG를 열고 PulsePad를 응용 프로그램 폴더로 끌어다 놓은 후 실행합니다.
 
-### Ubuntu · x86_64
+v1.12.0 이하 버전은 기존 앱을 종료하고 한 번만 직접 설치하세요. 설정과 메모는 유지되며 이후에는 설정에서 업데이트할 수 있습니다. 앱을 제거해도 데이터는 남습니다.
 
-아래 명령은 파일 검증에 성공한 경우에만 앱을 실행합니다. 앱 메뉴에 아이콘을 추가하려면 [소스에서 설치하기](development.en.md#ubuntu)를 참고하세요.
-
-```sh
-grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
-  chmod +x ./pulse_pad-linux-x86_64 &&
-  ./pulse_pad-linux-x86_64
-```
-
-### Windows 10 / 11 · x64
-
-**`pulse_pad-windows-x86_64.exe`** 파일과 같은 릴리스의 체크섬 목록을 다운로드하세요. 다운로드 폴더에서 PowerShell을 열고 아래 명령으로 검증한 다음 실행 파일을 두 번 클릭하세요. Rust를 설치할 필요가 없습니다. 앱 내 업데이트를 위해 쓰기 권한이 있는 폴더에 보관하세요.
-
-```powershell
-$file = 'pulse_pad-windows-x86_64.exe'
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
-if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
-'SHA-256 OK'
-```
-
-실행 파일에는 아직 디지털 서명이 없습니다. 출처와 체크섬을 확인하고 Windows 보안 안내를 따르세요. 데이터는 `%LOCALAPPDATA%\PulsePad`에 저장됩니다. Windows에서는 실시간 속도, 장치 전체 트래픽과 최근 7일 통계를 볼 수 있습니다. 앱별 트래픽 순위는 Ubuntu와 macOS에서만 지원합니다.
-
-### macOS · Apple Silicon
-
-처음 설치할 때는 `PulsePad-macos-arm64.tar.gz` 파일을 검증하세요.
-
-```sh
-grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
-```
-
-`OK`가 표시되면 압축을 풀고 **PulsePad.app** 을 응용 프로그램 폴더로 옮겨 여세요. 앱에는 임시 서명이 적용되어 있으며 Apple의 공증을 받지 않았습니다. 처음 실행할 때 차단되면 출처를 신뢰할 수 있는지 확인한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기** 를 선택하세요.
-
-세 운영체제 모두 톱니바퀴 → **버전 및 업데이트**에서 업데이트를 확인할 수 있습니다. PulsePad를 다시 실행하면 기존 창을 표시하거나 숨깁니다.
+Windows 설치 파일은 서명되지 않았습니다. Mac 앱은 임시 서명되어 있으며 공증되지 않았습니다. 출처를 확인하고 시스템 안내를 따르세요. [SHA-256 확인 및 바로 가기 이전](install.md) · [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ## 키보드 단축키
 

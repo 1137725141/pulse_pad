@@ -86,7 +86,7 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential python3 curl ca-certificates git pkg-config libfontconfig1-dev libxkbcommon-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential dpkg-dev python3 curl ca-certificates git pkg-config libfontconfig1-dev libxkbcommon-dev
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -94,7 +94,7 @@ jobs:
         with:
           toolchain: ${{ needs.version.outputs.rust }}
           targets: x86_64-unknown-linux-gnu
-      - name: Build current and legacy Linux assets
+      - name: Build and inspect Ubuntu package
         env:
           COMPILER: ${{ needs.version.outputs.compiler }}
           COMMIT: ${{ needs.version.outputs.commit }}
@@ -102,9 +102,9 @@ jobs:
           test "$(rustc --version)" = "$COMPILER"
           test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$COMMIT"
           python3 -B scripts/build_release.py --target x86_64-unknown-linux-gnu
-          mkdir -p target/assets
-          cp target/x86_64-unknown-linux-gnu/release/pulse_pad target/assets/pulse_pad-linux-x86_64
-          cp target/assets/pulse_pad-linux-x86_64 target/assets/pulse_pad
+          scripts/package_deb.sh target/x86_64-unknown-linux-gnu/release/pulse_pad target/assets
+          cd target/assets
+          sha256sum PulsePad-linux-amd64.deb > linux.sha256
       - uses: actions/upload-artifact@v6
         if: github.ref_type == 'tag'
         with:
@@ -134,11 +134,15 @@ jobs:
           test "$(uname -m)" = arm64
           brew install librsvg
           scripts/package_macos_app.sh
+          cd target/macos
+          shasum -a 256 PulsePad-macos-arm64.dmg > macos.sha256
       - uses: actions/upload-artifact@v6
         if: github.ref_type == 'tag'
         with:
           name: macos
-          path: target/macos/
+          path: |
+            target/macos/PulsePad-macos-arm64.dmg
+            target/macos/macos.sha256
           if-no-files-found: error
   windows:
     needs: version
@@ -152,7 +156,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ needs.version.outputs.rust }}
-      - name: Build and preflight the portable Windows app
+      - name: Build and preflight the Windows installer
         shell: pwsh
         env:
           COMPILER: ${{ needs.version.outputs.compiler }}
@@ -163,11 +167,15 @@ jobs:
           python -B scripts/build_release.py --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
+          $file = Get-Item target/windows/PulsePad-windows-x64-setup.exe
+          "$((Get-FileHash $file.FullName).Hash)  $($file.Name)" | Set-Content -Encoding ascii target/windows/windows.sha256
       - uses: actions/upload-artifact@v6
         if: github.ref_type == 'tag'
         with:
           name: windows
-          path: target/windows/pulse_pad-windows-x86_64.exe
+          path: |
+            target/windows/PulsePad-windows-x64-setup.exe
+            target/windows/windows.sha256
           if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -188,47 +196,48 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+      - name: Verify packages and corresponding source
+        working-directory: assets
+        env:
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          sha256sum --check --strict linux.sha256 macos.sha256 windows.sha256
+          python3 -B ../source/scripts/check_artifacts.py --release-dir . --source-commit "$COMMIT"
+      - name: Sign the installer manifest and verify against the embedded key
+        working-directory: assets
+        env:
+          PULSEPAD_UPDATE_KEY: ${{ secrets.PULSEPAD_UPDATE_KEY }}
+        run: python3 -B ../source/scripts/update_manifest.py . "$GITHUB_REF_NAME" --sign
       - name: Verify all three builds and publish one release
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.version.outputs.commit }}
         run: |
-          python3 -B ../source/scripts/check_artifacts.py --release-dir . --source-commit "$COMMIT"
-          cmp pulse_pad pulse_pad-linux-x86_64
-          set -- pulse_pad pulse_pad-linux-x86_64 pulse_pad-macos-arm64 PulsePad-macos-arm64.tar.gz pulse_pad-windows-x86_64.exe
+          python3 -B ../source/scripts/update_manifest.py . "$GITHUB_REF_NAME"
+          set -- PulsePad-linux-amd64.deb PulsePad-macos-arm64.dmg PulsePad-windows-x64-setup.exe update.json update.json.sig
           set -- "$@" "PulsePad-$GITHUB_REF_NAME-source.tar.gz" "PulsePad-$GITHUB_REF_NAME-licenses.tar.gz"
           sha256sum "$@" > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
-          : > "$RUNNER_TEMP/desktop-notes.md"
-          if [ "$GITHUB_REF_NAME" = v1.12.0 ]; then
-          cat >> "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          ### What's new in PulsePad 1.12
+          cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          ### Install PulsePad
 
-          - Switch instantly between English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Spanish, French and Brazilian Portuguese in **Settings → Language**. English is the default on first launch and when upgrading without a language preference.
-          - Click **−** in the title bar to enter Mini. Double-click a blank area to restore the full panel.
-          - Open **Settings → About PulsePad** to read the GPL and third-party notices offline. PulsePad is now available under **GPL-3.0-only**.
-          - In same-machine Ubuntu tests, the executable was about **22.5% smaller** than v1.11.0. Resident memory also fell in light, dark, Mini and background modes.
+          | Platform | Download | Install |
+          | --- | --- | --- |
+          | Windows 10 / 11 x64 | `PulsePad-windows-x64-setup.exe` | Run Setup for your account |
+          | Ubuntu x86_64 | `PulsePad-linux-amd64.deb` | Open in Software Install |
+          | macOS Apple Silicon | `PulsePad-macos-arm64.dmg` | Drag PulsePad to Applications |
+
+          **Coming from v1.12.0 or earlier?** Quit the old app and install once by hand. Your existing data and language carry over. Check old shortcuts and login items using the [migration guide](https://github.com/1137725141/pulse_pad/blob/main/docs/install.md).
+
+          Future in-app upgrades verify a signed Ed25519 manifest and SHA-256 before installation. Background downloads are optional. Windows Setup is unsigned and the Mac app is ad hoc signed and unnotarized. Verify the download and follow system security prompts.
+
+          The toolbar now fits each language. The eight localized guides show GPU monitoring, tasks, Mini and VPS.
 
           ### 中文摘要
 
-          首次启动默认英文，可在设置中即时切换八种语言。点击顶栏的 **−** 进入 Mini，双击空白处恢复。新增「关于 PulsePad」，支持离线阅读 GPL-3.0-only 许可证和第三方声明。Ubuntu 同机实测程序体积较 v1.11.0 减少约 22.5%，日间、深色、Mini 和后台常驻内存均有所降低。
+          v1.12.0 及更早版本请先退出旧程序，手动安装一次对应平台的安装包。沿用原数据目录和语言设置，请核对旧快捷方式和登录项。后续可在设置中检查更新，安装前验证 Ed25519 签名和 SHA-256。Windows 安装器尚无代码签名，macOS 使用临时签名，尚未公证。顶栏按文字宽度自适应，八种语言的首页均已更新独显、待办、Mini 与 VPS 展示图。
 
-          NOTES
-          fi
-          cat >> "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          ### Downloads · 下载
-
-          | Platform | File |
-          | --- | --- |
-          | Windows 10 / 11 x64 | `pulse_pad-windows-x86_64.exe` |
-          | Ubuntu x86_64 | `pulse_pad-linux-x86_64` |
-          | macOS Apple Silicon | `PulsePad-macos-arm64.tar.gz` |
-
-          The Windows app is portable and unsigned. Verify it against this release’s SHA-256 list before running.
-          Windows 使用未签名的便携版，请核对本页的 `SHA256SUMS.txt` 后运行。
-
-          [中文安装指南](https://github.com/1137725141/pulse_pad#下载与启动) · [Installation guide](https://github.com/1137725141/pulse_pad/blob/main/docs/README.en.md#download-and-run)
           NOTES
           download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/PulsePad-$GITHUB_REF_NAME"
           cat >> "$RUNNER_TEMP/desktop-notes.md" <<NOTES

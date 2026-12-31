@@ -427,7 +427,7 @@ files even where Cargo lists a single license.
 | [regex-syntax 0.8.5](https://github.com/rust-lang/regex/tree/master/regex-syntax) | - | MIT OR Apache-2.0 | MIT | 14435fbcd271 ea8df489e83b | PASS |
 | [resvg 0.45.1](https://github.com/linebender/resvg) | LMW | Apache-2.0 OR MIT | MIT | bf23df5f4fa1 1afcebce8bb2 | NOTICE |
 | [rgb 0.8.50](https://github.com/kornelski/rust-rgb) | LMW | MIT | MIT | c7d50fa44b04 | PASS |
-| [ring 0.17.14](https://github.com/briansmith/ring) | LMW | Apache-2.0 AND ISC | Apache-2.0 AND ISC | edb9c6dbff46 473867fcf89f 07414b6c33f3 f1954d2b51ee 954f335b8baf 740a360e4d9c 6dc0e068dcf3 a7799d3c802f | PASS |
+| [ring 0.17.14](https://github.com/briansmith/ring) | direct LMW | Apache-2.0 AND ISC | Apache-2.0 AND ISC | edb9c6dbff46 473867fcf89f 07414b6c33f3 f1954d2b51ee 954f335b8baf 740a360e4d9c 6dc0e068dcf3 a7799d3c802f | PASS |
 | [rowan 0.16.1](https://github.com/rust-analyzer/rowan) | lmw | MIT OR Apache-2.0 | MIT | 30fefc3a7d6a | PASS |
 | [roxmltree 0.20.0](https://github.com/RazrFalcon/roxmltree) | LMW | MIT OR Apache-2.0 | MIT | 92f2a160c78f | PASS |
 | [rustc-hash 1.1.0](https://github.com/rust-lang-nursery/rustc-hash) | lmw | Apache-2.0/MIT | MIT | 30fefc3a7d6a | PASS |

@@ -11,7 +11,7 @@ import unittest
 
 
 SETUP = Path("src/remote/setup.sh").read_text()
-ASSET = "pulse_pad-linux-x86_64"
+ASSET = "PulsePad-linux-amd64.deb"
 UNIT = "pulse-pad-agent.service"
 CANDIDATE = b"""#!/bin/bash
 [[ $* == '--agent --capabilities' ]] || exit 1
@@ -53,7 +53,7 @@ case "$cmd" in
       daemon-reload) ;;
       enable) [[ $2 == --now ]]; : > "$HOME/started" ;;
       restart)
-        if cmp -s "$HOME/.local/bin/pulse-pad-agent" "$HOME/files/pulse_pad-linux-x86_64"; then
+        if cmp -s "$HOME/.local/bin/pulse-pad-agent" "$HOME/files/candidate"; then
           if [[ $CASE == restart-failed ]]; then exit 1; fi
           if [[ $CASE == no-listener ]]; then : > "$HOME/not-ready"; fi
         else
@@ -87,7 +87,7 @@ class Installer(unittest.TestCase):
         self.commands.mkdir()
         # Fail closed on accidental calls to anything outside this allowlist.
         for tool in ("bash uname timeout sha256sum mktemp chmod mkdir install openssl "
-                     "stat awk id cmp cat cp rm ln mv flock tar gzip dirname python3").split():
+                     "stat awk id cmp cat cp rm ln mv flock tar gzip dirname python3 dpkg-deb").split():
             (self.commands / tool).symlink_to(shutil.which(tool))
         for tool in "tailscale loginctl sudo curl ss systemctl sleep ssh".split():
             path = self.commands / tool
@@ -96,9 +96,8 @@ class Installer(unittest.TestCase):
         files = self.home / "files"
         files.mkdir()
         self.asset = files / ASSET
-        self.asset.write_bytes(b"fixture")
         self.sums = files / "SHA256SUMS.txt"
-        self.sums.write_text(f"{sha256(self.asset.read_bytes()).hexdigest()}  {ASSET}\n")
+        self.candidate(b"fixture")
 
     def fixture(self, root=False, case="", subnet=64):
         # Force both uid branches into the temporary home, including system units.
@@ -125,8 +124,15 @@ class Installer(unittest.TestCase):
         return result
 
     def candidate(self, data=CANDIDATE):
-        self.asset.write_bytes(data)
-        self.sums.write_text(f"{sha256(data).hexdigest()}  {ASSET}\n")
+        root = self.home / "package"
+        (root / "DEBIAN").mkdir(parents=True, exist_ok=True)
+        (root / "DEBIAN/control").write_text(
+            "Package: pulsepad\nVersion: 1.0\nArchitecture: amd64\nMaintainer: fixture\nDescription: fixture\n")
+        (root / "usr/bin").mkdir(parents=True, exist_ok=True)
+        (root / "usr/bin/pulse_pad").write_bytes(data)
+        (self.home / "files/candidate").write_bytes(data)
+        subprocess.run(["dpkg-deb", "--build", root, self.asset], check=True, capture_output=True)
+        self.sums.write_text(f"{sha256(self.asset.read_bytes()).hexdigest()}  {ASSET}\n")
 
     def test_localized_guide_keeps_all_messages_literal(self):
         body, env = self.fixture()
@@ -256,7 +262,7 @@ int main(int n, char **v) {
 
     def test_new_user_service_and_repeat(self):
         self.install()
-        self.assertEqual(self.bin.read_bytes(), self.asset.read_bytes())
+        self.assertEqual(self.bin.read_bytes(), b"fixture")
         self.assertEqual(self.key.stat().st_mode & 0o777, 0o600)
         self.assertEqual(len(self.key.read_text().strip()), 64)
         self.assertTrue((self.home / "linger").exists())

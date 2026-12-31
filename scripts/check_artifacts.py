@@ -9,6 +9,8 @@ import socket
 import struct
 import sys
 import tarfile
+import subprocess
+import tempfile
 
 MAX_BYTES = 128 * 1024 * 1024
 APP = "PulsePad.app/Contents/"
@@ -17,7 +19,9 @@ ARCHIVE = "PulsePad-macos-arm64.tar.gz"
 MAC = "pulse_pad-macos-arm64"
 WINDOWS = "pulse_pad-windows-x86_64.exe"
 LINUX = "pulse_pad-linux-x86_64"
-ASSETS = {LINUX: "elf", "pulse_pad": "elf", WINDOWS: "pe", MAC: "macho", ARCHIVE: "app"}
+INSTALLERS = {"PulsePad-linux-amd64.deb": "deb", "PulsePad-windows-x64-setup.exe": "setup",
+              "PulsePad-macos-arm64.dmg": "dmg"}
+ASSETS = {**INSTALLERS, LINUX: "elf", "pulse_pad": "elf", WINDOWS: "pe", MAC: "macho", ARCHIVE: "app"}
 
 
 def private_terms():
@@ -83,9 +87,49 @@ def validate_binary(data, kind):
     return False
 
 
+def bundle_hits(app, terms):
+    hits = set()
+    binary = app / "Contents/MacOS/pulse_pad"
+    for item in app.rglob("*"):
+        if item.is_symlink():
+            raise ValueError("Unexpected bundle link")
+        if item.is_file():
+            hits.update(path_hits(item.read_bytes(), terms))
+    return hits | check(binary, "macho", terms)
+
+
+def deb_hits(path, terms):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        subprocess.run(["dpkg-deb", "-x", path, root], check=True)
+        info = subprocess.check_output(["dpkg-deb", "-f", path, "Package", "Architecture", "Version"]).decode()
+        version = re.search(r'^version = "([^"]+)"', (Path(__file__).resolve().parents[1] / "Cargo.toml").read_text(), re.M)[1]
+        if set(info.splitlines()) != {"Package: pulsepad", "Architecture: amd64", "Version: " + version}:
+            raise ValueError("Invalid package identity")
+        exe = root / "usr/bin/pulse_pad"
+        entry = root / "usr/share/applications/pulse_pad.desktop"
+        if exe.stat().st_mode & 0o7777 != 0o755 or "Exec=/usr/bin/pulse_pad" not in entry.read_text().splitlines():
+            raise ValueError("Invalid desktop installation")
+        for name in ["copyright", "LICENSE", "THIRD_PARTY_NOTICES.md", "third-party.txt", "OFL.txt"]:
+            if not (root / "usr/share/doc/pulsepad" / name).is_file():
+                raise ValueError("Missing legal document")
+        return check(exe, "elf", terms)
+
+
 def check(path, kind, terms, companion=None):
     if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
         raise ValueError("missing, linked or oversized artifact")
+    if kind == "deb":
+        return deb_hits(path, terms)
+    if kind in ("setup", "dmg"):
+        # The native packaging jobs check the installed PE and mounted app.
+        # Bind their checks to the exact installer transferred to this job.
+        data = path.read_bytes()
+        if kind == "dmg" and data[-512:-508] != b"koly":
+            raise ValueError("Invalid DMG")
+        if kind == "setup" and not validate_binary(data, "pe"):
+            raise ValueError("Invalid installer")
+        return path_hits(data, terms)
     if kind != "app":
         data = path.read_bytes()
         if not validate_binary(data, kind):
@@ -131,16 +175,21 @@ def check(path, kind, terms, companion=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=["elf", "pe", "macho", "app"])
+    parser.add_argument("--bundle", type=Path)
     parser.add_argument("--release-dir", type=Path)
     parser.add_argument("--source-commit", help="release checkout SHA for source and notice verification")
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.bundle:
+        if bundle_hits(args.bundle, private_terms()):
+            raise ValueError("Private data in app")
+        return 0
     if args.release_dir:
         if args.files or args.kind or not args.source_commit:
             parser.error("specify the release directory and its source commit")
         from package_source import verify_dir
         verify_dir(args.release_dir, args.source_commit)
-        files = [args.release_dir / name for name in ASSETS]
+        files = [args.release_dir / name for name in INSTALLERS]
     elif args.source_commit:
         parser.error("--source-commit requires --release-dir")
     elif args.files:

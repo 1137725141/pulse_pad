@@ -105,11 +105,17 @@ def launch(binary, root, code=None, theme="dark", zoom=100, scale=1, high=False)
 
 
 def exercise(window, directory, code, light, extended):
+    # Probe the actual captions, away from the selected segment outline.
+    centers = {
+        "en": (41, 96, 139), "es": (41, 96, 139), "pt-BR": (41, 96, 139),
+        "zh-CN": (32, 73, 113), "zh-TW": (32, 73, 113),
+        "ja": (44, 89, 129), "ko": (37, 81, 120), "fr": (33, 80, 125),
+    }[code]
     def snap(page):
         window.idle()
         # Sample the text alone. The surrounding selection border can hide
         # low-contrast strokes in a measurement of the entire button.
-        center = {"monitor": 41, "memo": 96, "vps": 138}.get(page)
+        center = {"monitor": centers[0], "memo": centers[1], "vps": centers[2]}.get(page)
         if center:
             window.assert_text(center - 14, 12, 28, 14, light, minimum=3.0)
         if directory:
@@ -120,7 +126,7 @@ def exercise(window, directory, code, light, extended):
         window.click(*args)
 
     snap("monitor")
-    for x, w in [(14, 55), (72, 48), (121, 34), (263, 18)]:
+    for x, w in [(x - 15, 30) for x in centers] + [(263, 18)]:
         window.assert_text(x, 9, w, 21, light)
     click(272, 19)
     window.size(36)
@@ -130,7 +136,7 @@ def exercise(window, directory, code, light, extended):
     click(18, 18)
     click(103, 18, True)
     window.size(310)
-    click(92, 19)
+    click(centers[1], 19)
     window.size(391)
     snap("memo")
     if extended:
@@ -152,7 +158,7 @@ def exercise(window, directory, code, light, extended):
         output("xdotool", "key", "ctrl+f")
         snap("search")
         output("xdotool", "key", "Escape")
-    click(138, 19)
+    click(centers[2], 19)
     window.size(398)
     snap("vps")
     if extended:

@@ -720,6 +720,14 @@ tray.quit	종료
 tray.toggle	표시 / 숨기기
 trend.first_byte	첫 바이트
 trend.summary	평균 {mean}  변동 {jitter}  실패 {fails}회
+update.background	백그라운드에서 업데이트 다운로드
+update.manual	설치 파일 직접 다운로드
+update.untrusted	서명 확인 실패
+update.manual_hint	설치 파일을 직접 열어 업데이트하세요.
+update.authorize	시스템 승인 대기 중…
+update.cancelled	업데이트 취소됨
+update.ready	설치 준비 완료
+update.success	업데이트 완료
 update.app_folder	앱 폴더를 찾을 수 없습니다
 update.auto	시작 시 업데이트 확인
 update.bad_list	체크섬 목록이 잘못됐거나 너무 큽니다

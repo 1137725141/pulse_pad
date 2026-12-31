@@ -1,30 +1,32 @@
 <div align="center">
 
-[简体中文](../README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
+[English](../README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md)
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
 [![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
 
-**在桌面一角查看系統負載、記下待辦、掌握 VPS 狀態。**
+**在同一個桌面面板查看 CPU 和 GPU 負載、安排待辦事項，並監控三台 VPS。**
 
-[安裝步驟](#下載與啟動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
+**下載 PulsePad**
 
-![PulsePad 淺色監控、待辦清單、語言選單與深色 Mini](images/overview.png)
+[**Windows 10/11 x64 (.exe)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-windows-x64-setup.exe) · [**Ubuntu x86_64 (.deb)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-linux-amd64.deb) · [**macOS Apple Silicon (.dmg)**](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.dmg)
 
-<sub>同一視窗的四種畫面，使用範例資料。</sub>
+![PulsePad 顯示 CPU、記憶體、獨立顯示卡、儲存空間、網路、待辦事項、三台 VPS 與 Mini 模式](images/overview-zh-TW.png)
+
+<sub>本機監控顯示實際讀數，待辦事項和三台 VPS 採用範例資料。下方為深色 Mini 模式。</sub>
 
 ⭐ 如果 PulsePad 對你有幫助，歡迎在 [GitHub 給顆星](https://github.com/1137725141/pulse_pad)，讓更多人認識它。
 
 首次啟動時預設為英文。前往 **Settings → Language**（設定 → 語言），即可在 8 種語言之間即時切換。系統會記住你的選擇。
-
-<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## 先試試這幾個功能
 
 - **[找出卡頓原因](guide.md#回看最近一分钟)**　在 **監控** 將滑鼠移到曲線上，對照過去 **60 秒** 同一時間的 CPU、記憶體與網路用量。展開 CPU 或記憶體查看前 10 名，點選名稱再選「+ 關注」，最多可固定追蹤 3 個項目。
+
+- **查看哪些程序占用顯示記憶體**　在 Ubuntu 或 Windows 偵測到獨立顯示卡後，開啟 **設定 → 監控與取樣 → 獨立顯示卡**。卡片會顯示 GPU 使用率、顯示記憶體用量、溫度和功耗，點選即可依顯示記憶體用量查看程序排名。
 
 - **[查看磁碟和流量](guide.md#磁盘空间去了哪里)**　點 **儲存空間** 逐層查看最大的 5 個子資料夾。[網路](guide.md#网络与流量) 列出即時網速前 5 名的應用程式，也能分別查看今日與本月的上傳、下載排行。
 
@@ -38,42 +40,13 @@
 
 ## 下載與啟動
 
-從上方下載符合你電腦的檔案，以及同一[發行版本](https://github.com/1137725141/pulse_pad/releases/latest)的 **SHA256SUMS.txt**。在下載資料夾開啟終端機。本機監控與備忘功能無須註冊帳號或設定伺服器。
+- **Windows** 按兩下 EXE 安裝程式，完成後從開始功能表開啟。
+- **Ubuntu** 按兩下 DEB，選擇安裝，再從應用程式選單啟動。
+- **macOS** 開啟 DMG，將 PulsePad 拖到「應用程式」後啟動。
 
-### Ubuntu · x86_64
+使用 v1.12.0 或更早版本時，請先結束舊程式並手動安裝一次，沿用原設定和備忘。日後可在設定中更新。解除安裝時會保留資料。
 
-這段指令會先驗證檔案，通過後才啟動程式。若要在應用程式選單加入圖示，請參閱[從原始碼安裝](development.md#ubuntu)。
-
-```sh
-grep '  pulse_pad-linux-x86_64$' SHA256SUMS.txt | sha256sum -c - &&
-  chmod +x ./pulse_pad-linux-x86_64 &&
-  ./pulse_pad-linux-x86_64
-```
-
-### Windows 10 / 11 · x64
-
-下載 **`pulse_pad-windows-x86_64.exe`** 與同一版本的校驗清單。在下載目錄開啟 PowerShell，執行下列指令。驗證成功後按兩下執行檔即可，不必安裝 Rust。請將檔案放在帳號可寫入的固定資料夾，方便日後在應用程式內更新。
-
-```powershell
-$file = 'pulse_pad-windows-x86_64.exe'
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
-if ((Get-Content -LiteralPath SHA256SUMS.txt) -notcontains "$hash  $file") { throw 'SHA-256 mismatch' }
-'SHA-256 OK'
-```
-
-執行檔尚未簽署。請確認下載來源與校驗結果，並遵循 Windows 安全提示。資料存放於 `%LOCALAPPDATA%\PulsePad`。Windows 版提供即時網速、整機流量和七日統計。應用程式流量排行目前僅支援 Ubuntu 和 macOS。
-
-### macOS · Apple Silicon
-
-首次安裝請先驗證 `PulsePad-macos-arm64.tar.gz` 壓縮檔。
-
-```sh
-grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
-```
-
-看到 `OK` 後解壓縮，將 **PulsePad.app** 拖入「應用程式」並開啟。程式採用臨時簽章，未經 Apple 公證。若 macOS 阻擋首次啟動，確認來源可信後，在「系統設定 → 隱私權與安全性」選擇「強制打開」。
-
-三個平台都可以點齒輪 → **版本與更新** 檢查更新。再次啟動 PulsePad 會顯示或隱藏現有視窗。
+Windows 安裝程式尚未簽署。Mac 應用程式採用臨時簽章，尚未公證。請確認來源並遵循系統安全提示。 [SHA-256 驗證與捷徑移轉](install.md) · [SHA256SUMS.txt](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
 ## 常用快速鍵
 

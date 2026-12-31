@@ -2736,6 +2736,10 @@ fn grouping_autostart_repository_and_update_state() {
     assert_eq!(d.config().github_repo, "owner/repo");
     d.ui.invoke_toggle_auto_check();
     assert!(!d.config().auto_check_updates);
+    assert!(!d.config().auto_download_updates);
+    d.ui.invoke_toggle_auto_download();
+    assert!(d.config().auto_download_updates);
+    d.ui.invoke_toggle_auto_download();
     d.session
         .update_tx
         .send((
@@ -4229,7 +4233,7 @@ fn vps_budget_draft_survives_mini_and_live_language_changes_until_saved() {
     d.key(platform::Key::Return);
     assert_eq!(String::from(d.config().language), "zh-CN");
     assert!(d.config().remote_hosts[0].quota.is_none());
-    d.click(134., 19.);
+    d.click(113., 19.); // Center of VPS after switching to Simplified Chinese.
     d.draw();
     assert_eq!(d.ui.get_traffic_mode(), TrafficView::Budget);
     assert_eq!(d.ui.get_frame_height(), 572.);
@@ -4773,6 +4777,7 @@ fn remote_review_modes_are_read_only_mutually_exclusive_and_keep_drawer_generati
 fn failed_restart_rolls_back_outside_the_gui_loop_and_unblocks_input() {
     let d = Desktop::new();
     d.ui.invoke_open_settings();
+    d.session.installing_update.set(true);
     let exe = d.dir.join("dummy");
     std::fs::write(&exe, "old").unwrap();
     let file = tempfile::NamedTempFile::new_in(&d.dir).unwrap();

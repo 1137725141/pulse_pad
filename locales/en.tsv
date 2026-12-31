@@ -720,6 +720,14 @@ tray.quit	Quit
 tray.toggle	Show / Hide
 trend.first_byte	First byte
 trend.summary	Avg {mean} · Jitter {jitter} · Failed {fails}
+update.background	Download updates in background
+update.manual	Download installer manually
+update.untrusted	Signature verification failed
+update.manual_hint	Open the installer manually to upgrade.
+update.authorize	Waiting for system authorization…
+update.cancelled	Update canceled
+update.ready	Ready to install
+update.success	Update installed
 update.app_folder	Can't locate the app folder
 update.auto	Check for updates at launch
 update.bad_list	Invalid or oversized checksum file

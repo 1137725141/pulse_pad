@@ -1,4 +1,4 @@
-[PulsePad home](README.en.md) · **Desktop guide** · [VPS guide](vps.en.md) · [Development](development.en.md) · [简体中文](guide.md)
+[PulsePad home](../README.md) · **Desktop guide** · [VPS guide](vps.en.md) · [Development](development.en.md) · [简体中文](guide.md)
 
 # A tour of PulsePad
 
@@ -180,10 +180,8 @@ Open **Settings → About PulsePad** below **Version & updates** to see the inst
 
 ## Updates and removal
 
-Open **Version & updates → Check now**. The default source is `1137725141/pulse_pad`. **Update & restart** downloads the matching file and SHA-256 list, saves your work and replaces the executable. A failed startup check triggers rollback. The install location must be writable. Check the update panel for errors. Desktop updates leave your [VPS agent](vps.en.md#updating-an-agent) untouched.
+Open **Settings → Version & updates**. PulsePad checks at launch by default. Optional background downloads keep a verified package for the current session. Choose **Update & restart** to save your work and install. Checks cover the Ed25519 signature, release version, platform, size and SHA-256. Cancel a download or use the manual installer link to retry. Ubuntu prompts for system authorization. Windows upgrades the registered per-user installation. macOS replaces the signed app bundle. Desktop updates leave your [VPS agent](vps.en.md#updating-an-agent) untouched.
 
-Windows updates use `pulse_pad-windows-x86_64.exe`. The updater renames the old image in place, validates the new window and rolls back if startup fails. Launch at login uses a shortcut in your own Startup folder. To uninstall, disable it, quit and delete the executable.
+For v1.12.0 and earlier, quit and install once by hand. See [migration, verification and removal](install.md). Uninstalling preserves user data.
 
-Turn off launch at login before removing or relocating the app. On Ubuntu, delete the downloaded executable or use `./uninstall.sh` in the source tree for a launcher installation. On Mac, quit and move PulsePad.app to the Trash. Your data stays in the directory above.
-
-[Back to PulsePad](README.en.md) · [Set up a VPS](vps.en.md)
+[Back to PulsePad](../README.md) · [Set up a VPS](vps.en.md)

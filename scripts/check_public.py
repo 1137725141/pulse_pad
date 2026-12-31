@@ -27,7 +27,8 @@ RULES = {
 RULES = {key: re.compile(value) for key, value in RULES.items()}
 EMAIL = re.compile(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b")
 DOMAIN = re.compile(r"(?i)\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|cn|dev|cloud|biz|edu|tech|xyz|top|co|cc|ai|info|site|online|vip|pro|hk|sg|uk|us|de|jp|ru|work)\b")
-PUBLIC_DOMAINS = {"github.com", "api.github.com", "www.apple.com", "www.w3.org",
+PUBLIC_DOMAINS = {"github.com", "api.github.com", "release-assets.githubusercontent.com",
+                  "objects.githubusercontent.com", "www.apple.com", "www.w3.org",
                   "gitlab.com", "www.mozilla.org",
                   "slint.dev", "img.shields.io", "www.gnu.org", "www.apache.org",
                   "www.adobe.com", "crates.io", "openfontlicense.org", "scripts.sil.org", "www.google.com"}
@@ -142,6 +143,7 @@ LEGAL_NOTICES = {
         "b325d4d87cea9dbc24b1528121a52c6049755d3d2df6647b0fc823503800299f",
     },
     "THIRD_PARTY_NOTICES.md": {
+        "440257d0a71f4c2b868852bdac53902a6abe597e771571f939e06ab91e414b89",
         "b00fca9827bba1a2f45cc1799ea9050cb2e46d098626a2485e2b03e2562087c3",
         "f662f1962f32e21d7bcf659d41c26d7363a7bee3b373bff1172331297aa76fad",
     },

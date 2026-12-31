@@ -1,12 +1,16 @@
-[PulsePad home](README.en.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md) · **Development** · [简体中文](development.md)
+[PulsePad home](../README.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md) · **Development** · [简体中文](development.md)
 
 # Build and test PulsePad
 
-For everyday use, [download a prebuilt release](README.en.md#download-and-run). For development, run the commands below from the repository root with stable Rust. The manifest specifies Rust 1.85 as the minimum. The first build needs network access for the locked dependencies, including a pinned softbuffer Git revision.
+For everyday use, [download a prebuilt release](../README.md#download-and-run). For development, run the commands below from the repository root with stable Rust. The manifest specifies Rust 1.85 as the minimum. The first build needs network access for the locked dependencies, including a pinned softbuffer Git revision.
 
 PulsePad uses Slint with Winit and software rendering. Native collectors read operating system counters directly. The bundled Noto glyphs are covered by the [SIL Open Font License](../ui/assets/OFL.txt).
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [Tests](#offline-tests) · [Performance](#reading-the-benchmarks) · [Endurance](#optional-eight-hour-test)
+
+## Changes in v1.13.0
+
+Native installers, signed updates, adaptive navigation and localized screenshots. See [migration](install.md).
 
 ## Changes in v1.12.0
 
@@ -30,7 +34,7 @@ python -B scripts/build_release.py --target x86_64-pc-windows-msvc
 ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
 ```
 
-The output is `target/windows/pulse_pad-windows-x86_64.exe`. Windows CI runs the offline tests, tests a packaged upgrade and rollback and uses [.github/check_windows.py](../.github/check_windows.py) for an isolated real-window test. Each usage sample follows a ten-second warm-up and covers at least 61 seconds.
+The output is `target/windows/PulsePad-windows-x64-setup.exe`. Windows CI runs the offline tests, tests a packaged upgrade and rollback and uses [.github/check_windows.py](../.github/check_windows.py) for an isolated real-window test. Each usage sample follows a ten-second warm-up and covers at least 61 seconds.
 
 ## Ubuntu
 
@@ -53,7 +57,7 @@ By default, a local build shares the data directory and instance lock with your 
 )
 ```
 
-**Desktop launcher.** When ready, run [`./install.sh`](../install.sh) yourself. It rebuilds, stops your existing installed or in-tree instance, replaces `~/.local/bin/pulse_pad` and installs the desktop entry and icon. Search for PulsePad in the application menu. Enable login startup under **Startup & tray**. The [uninstaller](../uninstall.sh) removes the executable, icon, launcher and autostart entry and leaves your data in place.
+With dpkg-dev installed, run `scripts/package_deb.sh target/release/pulse_pad` → `target/installers/PulsePad-linux-amd64.deb`.
 
 ## Apple Silicon
 
@@ -65,7 +69,7 @@ rustup target add aarch64-apple-darwin
 scripts/package_macos_app.sh
 ```
 
-[The packaging script](../scripts/package_macos_app.sh) produces `PulsePad-macos-arm64.tar.gz` for initial installation and `pulse_pad-macos-arm64` for the updater under `target/macos/`. The distributed app runs without developer tools.
+[Package the Mac app](../scripts/package_macos_app.sh) to generate and verify `target/macos/PulsePad-macos-arm64.dmg`.
 
 ## Offline tests
 
@@ -156,6 +160,6 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 [Desktop CI](../.github/workflows/ci.yml) runs on pushes to main and pull requests. The Mac job also checks signing and exercises a packaged app upgrade and rollback. The endurance check runs independently.
 
-[The release workflow](../.github/workflows/release.yml) checks the tag, build commit, compiler version and license reviews. It rebuilds the source archive with an empty Cargo cache. One SHA-256 list covers all five desktop downloads and the versioned source and license archives. The `pulse_pad` download is identical to `pulse_pad-linux-x86_64` for older Linux clients. The Mac bundle and update executable come from a single signing pass. See [AGENTS.md](../AGENTS.md) for repository checks and release rules.
+[The release workflow](../.github/workflows/release.yml) checks the tag, build commit, compiler version and license reviews. SHA256SUMS.txt covers the three installers, source, licenses, update.json and its detached signature.
 
-[Back to PulsePad](README.en.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md)
+[Back to PulsePad](../README.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md)

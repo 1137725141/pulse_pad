@@ -194,16 +194,17 @@ if [[ -e $bin || -L $bin ]]; then
   [[ -f $bin && -O $bin && -x $bin && ! -L $bin ]] && (( (8#$(stat -c %a "$bin") & 022) == 0 )) ||
     fail "${messages[permissions]}"
 fi
-asset=pulse_pad-linux-x86_64
+asset=PulsePad-linux-amd64.deb
 if [[ $mode == install && -e $bin ]]; then
   echo "[2/4] ${messages[existing]}"
 elif [[ $mode == local ]]; then
   [[ ${2:-} =~ ^[a-f0-9]{64}$ ]] || fail "${messages[hash_missing]}"
   echo "[2/4] ${messages[hash]}"
+  asset=pulse_pad
   cp target/release/pulse_pad "$tmp/$asset"
   printf '%s  %s\n' "$2" "$asset" > "$tmp/SHA256SUMS.txt"
 else
-  need curl sha256sum
+  need curl sha256sum dpkg-deb tar
   base=https://github.com/1137725141/pulse_pad/releases/latest/download
   for file in SHA256SUMS.txt "$asset"; do
     echo "[2/4] ${messages[download]} $file"
@@ -220,6 +221,12 @@ if [[ $mode != install || ! -e $bin ]]; then
     }
     END { if (n != 1) exit 1 }
   ' SHA256SUMS.txt | sha256sum --check --strict -) || fail "${messages[mismatch]}"
+  if [[ $mode != local ]]; then
+    dpkg-deb --fsys-tarfile "$tmp/$asset" | tar -xOf - ./usr/bin/pulse_pad > "$tmp/pulse_pad" ||
+      fail "${messages[incompatible]}"
+    asset=pulse_pad
+    [[ -s "$tmp/$asset" ]] || fail "${messages[incompatible]}"
+  fi
   if [[ $mode != install ]]; then
     echo "[3/4] ${messages[compat]}"
     stage=$(mktemp "$bin.XXXXXXXX")

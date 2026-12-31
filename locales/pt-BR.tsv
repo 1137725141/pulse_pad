@@ -720,6 +720,14 @@ tray.quit	Sair
 tray.toggle	Mostrar / Ocultar
 trend.first_byte	1º byte
 trend.summary	Média {mean} · Var. {jitter} · Falhas {fails}
+update.background	Baixar em segundo plano
+update.manual	Baixar instalador manualmente
+update.untrusted	Assinatura inválida
+update.manual_hint	Abra o instalador para atualizar.
+update.authorize	Aguardando autorização do sistema…
+update.cancelled	Atualização cancelada
+update.ready	Pronto para instalar
+update.success	Atualização instalada
 update.app_folder	Pasta do aplicativo não encontrada
 update.auto	Verificar ao iniciar
 update.bad_list	Lista de verificação inválida ou muito grande
