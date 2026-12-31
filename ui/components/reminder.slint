@@ -1,3 +1,4 @@
+import { I18n } from "../i18n.slint";
 import { Theme, ReminderDraft, Action } from "../theme.slint";
 
 component Entry inherits Rectangle {
@@ -21,7 +22,7 @@ component Entry inherits Rectangle {
 }
 
 component Label inherits Text {
-    font-family: Theme.captions; font-size: 12px; color: Theme.label; vertical-alignment: center;
+    font-family: Theme.label-font(self.text); font-size: 12px; color: Theme.label; vertical-alignment: center;
 }
 export component Reminder inherits Rectangle {
     in property <string> title;
@@ -57,7 +58,7 @@ export component Reminder inherits Rectangle {
     }
     Rectangle {
         x: 12px; y: 7px; height: 29px; width: 181px; border-radius: 9px; background: Theme.field;
-        for tab[i] in ["提醒", "专注"]: Action {
+        for tab[i] in [I18n.t("reminder.title"), I18n.t("focus.title")]: Action {
             x: 2px + i * 89px; y: 2px; width: 88px; height: 25px;
             label: tab; family: Theme.label-font(tab); ink: Theme.label;
             selected: root.focus-tab == (i == 1);
@@ -67,33 +68,33 @@ export component Reminder inherits Rectangle {
             }
         }
     }
-    Action { x: parent.width - 58px; y: 9px; height: 25px; width: 45px;
-        label: "取消"; family: Theme.captions; ink: Theme.label; triggered => { root.dismiss(); } }
+    Action { x: parent.width - 86px; y: 9px; height: 25px; width: 76px;
+        label: I18n.t("common.cancel"); family: Theme.label-font(self.label); ink: Theme.label; triggered => { root.dismiss(); } }
     Label { x: 15px; y: 38px; width: parent.width - 30px; height: 22px; text: root.title;
         overflow: elide; font-family: Theme.label-font(self.text); }
     if root.focus-tab: Rectangle {
         x: 0px; y: 65px; width: parent.width; height: parent.height - self.y;
-        Label { x: 15px; y: 0px; height: 24px; width: 264px; text: "本轮时长"; font-family: Theme.label-font(self.text); }
+        Label { x: 15px; y: 0px; height: 24px; width: 264px; text: I18n.t("focus.length"); font-family: Theme.label-font(self.text); }
         for value[i] in [15,25,45]: Action {
             x: 14px + 92px * i; y: 29px; width: 87px; height: 34px;
-            label: value + " 分钟"; family: Theme.label-font(self.label); ink: Theme.label;
+            label: I18n.f("time.min", value); family: Theme.label-font(self.label); ink: Theme.label;
             selected: value == root.minutes;
             background: self.selected ? Theme.memory.with-alpha(0.19) : self.hovered ? Theme.hover : Theme.field;
             triggered => { root.minutes = value; root.confirming = false; }
         }
         Label { x: 16px; y: 76px; height: 23px; width: 268px; font-family: Theme.label-font(self.text);
-            text: "本项累计 " + root.prior-minutes + " 分钟   ·   今日专注 " + root.today + " 分钟"; }
-        Label { x: 16px; y: 102px; height: 25px; width: 268px; font-family: Theme.label-font(self.text);
-            text: root.confirming ? "将结束当前计时，再点一次确认" :
-                root.linked && root.finished ? "计时已结束，可回到 Mini 完成待办或休息" :
-                root.linked ? "回到 Mini 可暂停、继续或停止计时" : "进入 Mini 计时，到时再选择是否完成";
+            text: I18n.two("focus.totals", "task", root.prior-minutes, "today", root.today); }
+        Label { x: 16px; y: 102px; height: 54px; width: 268px; wrap: word-wrap;
+            text: root.confirming ? I18n.t("focus.replace") :
+                root.linked && root.finished ? I18n.t("focus.finished") :
+                root.linked ? I18n.t("focus.control") : I18n.t("focus.explain");
             color: root.confirming ? Theme.amber : Theme.muted; font-size: 11px; }
         if root.linked: Action { x: 14px; y: 168px; width: 102px; height: 33px;
-            family: Theme.label-font(self.label); label: "回到计时"; ink: Theme.label;
+            family: Theme.label-font(self.label); label: I18n.t("focus.return"); ink: Theme.label;
             triggered => { root.start(root.minutes,false); } }
         Action {
             x: root.linked ? 128px : 14px; y: 168px; width: 286px - self.x; height: 33px;
-            family: Theme.label-font(self.label); label: root.confirming ? "确认重新开始" : root.busy ? "换一轮" : "开始专注";
+            family: Theme.label-font(self.label); label: root.confirming ? I18n.t("focus.confirm") : root.busy ? I18n.t("focus.another") : I18n.t("focus.start");
             ink: root.confirming ? Theme.amber : Theme.memory;
             background: self.hovered ? Theme.hover : self.ink.with-alpha(0.16);
             triggered => {
@@ -104,8 +105,8 @@ export component Reminder inherits Rectangle {
     }
     Rectangle {
         visible: !root.focus-tab;
-        for choice[i] in ["今天","明天","自定义"]: Action {
-            x: 14px+92px*i; y: 73px; width: 87px; height: 28px; type-size: 12px; label: choice; family: Theme.captions;
+        for choice[i] in [I18n.t("reminder.today"),I18n.t("reminder.tomorrow"),I18n.t("reminder.custom")]: Action {
+            x: 14px+92px*i; y: 73px; width: 87px; height: 28px; type-size: 12px; label: choice; family: Theme.label-font(self.label);
             selected: i == root.active;
             background: self.selected ? Theme.accent.with-alpha(0.13) : self.hovered ? Theme.hover : Theme.field;
             ink: Theme.label;
@@ -116,39 +117,39 @@ export component Reminder inherits Rectangle {
                 else { date.choose(); }
             }
         }
-        Label { x: 17px; y: 111px; height: 22px; text: "日期  ·  YYYY-MM-DD"; }
-        Label { x: 183px; y: 111px; height: 22px; text: "时间  ·  24h"; }
+        Label { x: 17px; y: 111px; height: 22px; text: I18n.t("reminder.date"); }
+        Label { x: 183px; y: 111px; height: 22px; text: I18n.t("reminder.time"); }
         date := Entry {
-            x: 14px; y: 137px; width: 152px; label: "提醒日期";
+            x: 14px; y: 137px; width: 152px; label: I18n.t("reminder.enter_date");
             edited => { root.active = 2; root.problem = ""; }
             submit => { clock.choose(); } cancel => { root.dismiss(); }
         }
         clock := Entry {
-            x: 180px; y: 137px; width: 106px; label: "提醒时间";
+            x: 180px; y: 137px; width: 106px; label: I18n.t("reminder.enter_time");
             edited => { root.problem = ""; }
             submit => { root.apply(date.value,clock.value); } cancel => { root.dismiss(); }
         }
-        for choice[i] in ["一次","每天","工作日","每周"]: Action {
-            x: 14px + i * 69px; y: 181px; height: 26px; width: 65px;
+        for choice[i] in [I18n.t("repeat.once"),I18n.t("repeat.daily"),I18n.t("repeat.weekdays"),I18n.t("repeat.weekly")]: Action {
+            x: 14px + i * 69px; y: 177px; height: 26px; width: 65px;
             family: Theme.label-font(choice); label: choice; type-size: 12px;
             ink: Theme.label; selected: root.recurrence == i;
             triggered => { root.recurrence = i; }
         }
-        Label { x: 16px; y: 210px; width: 268px; height: 23px; overflow: elide;
-            text: root.problem == "" ? "按本地时间提醒，关闭后下次启动补发" : root.problem;
+        Label { x: 16px; y: 203px; width: 268px; height: 36px; wrap: word-wrap;
+            text: root.problem == "" ? I18n.t("reminder.local_time") : I18n.t(root.problem);
             color: root.problem == "" ? Theme.muted : Theme.amber; }
 
-        for delay[i] in ["10 分钟后","1 小时后"]: Action {
+        for delay[i] in [I18n.t("reminder.later10"),I18n.t("reminder.later60")]: Action {
             x: 14px + i * 139px; y: 269px; height: 26px; width: 133px;
-            label: delay + " 再提醒"; family: Theme.label-font(self.label); type-size: 11px;
+            label: delay; family: Theme.label-font(self.label); type-size: 11px;
             ink: Theme.accent; background: self.hovered ? Theme.hover : Theme.field;
             triggered => { root.later(i == 0 ? "later10" : "later60"); root.dismiss(); }
         }
         if root.scheduled: Action {
-            x: 10px; y: 232px; width: 91px; height: 31px; label: "移除提醒"; family: Theme.captions;
+            x: 10px; y: 239px; width: 110px; height: 27px; label: I18n.t("reminder.remove"); family: Theme.label-font(self.label);
             ink: Theme.red; triggered => { root.apply("",""); }
         }
-        Action { x: 189px; y: 232px; width: 97px; height: 31px; label: "保存提醒"; family: Theme.captions;
+        Action { x: 176px; y: 239px; width: 110px; height: 27px; label: I18n.t("reminder.save"); family: Theme.label-font(self.label);
             ink: Theme.accent; background: Theme.accent.with-alpha(0.15); triggered => { root.apply(date.value,clock.value); } }
     }
     init => {

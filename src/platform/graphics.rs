@@ -1,5 +1,6 @@
 //! Desktop-only discrete adapters. Discovery runs once without opening NVML.
 //! A lazy worker coalesces ticks and releases the driver when the card is hidden.
+use crate::i18n::tr;
 use crate::{collectors::memory::GIB, App, GpuProcess, GraphicsReading};
 use slint::{ComponentHandle, Model, VecModel};
 use std::sync::{mpsc, Arc, Mutex};
@@ -95,10 +96,10 @@ impl Sample {
         }
         let rows = self.processes.as_deref().unwrap_or_default();
         let status = match (&self.processes, self.partial) {
-            (None, _) => "进程信息不可用",
-            (Some(_), true) if rows.is_empty() => "部分进程信息不可用",
-            (Some(_), true) => "部分进程",
-            (Some(_), false) if rows.is_empty() => "暂无占用进程",
+            (None, _) => tr("gpu.no_processes"),
+            (Some(_), true) if rows.is_empty() => tr("gpu.incomplete"),
+            (Some(_), true) => tr("gpu.some"),
+            (Some(_), false) if rows.is_empty() => tr("gpu.idle"),
             _ => "",
         };
         ui.set_gpu_status(status.into());
@@ -116,7 +117,7 @@ impl Process {
     fn row(&self) -> GpuProcess {
         GpuProcess {
             name: if self.name.is_empty() {
-                "未知进程".into()
+                tr("process.unknown").into()
             } else {
                 self.name.as_str().into()
             },
@@ -337,7 +338,7 @@ impl Monitor {
             self.target = target;
             ui.set_gpu_processes(crate::model(Vec::new()));
             ui.set_gpu_status(if target.is_some_and(|t| t.expanded) {
-                "正在采样…".into()
+                tr("monitor.sampling").into()
             } else {
                 "".into()
             });

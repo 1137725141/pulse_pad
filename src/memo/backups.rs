@@ -105,8 +105,11 @@ impl History {
     pub fn labels(&mut self, dir: &Path) -> io::Result<Vec<slint::SharedString>> {
         self.choices.clear();
         self.choices = list(dir)?;
-        Ok(self
-            .choices
+        Ok(self.current_labels())
+    }
+
+    pub fn current_labels(&self) -> Vec<slint::SharedString> {
+        self.choices
             .iter()
             .map(|f| {
                 let ms = f
@@ -118,9 +121,8 @@ impl History {
                     || "—".into(),
                     |t| {
                         format!(
-                            "{:02}-{:02}  {:02}:{:02}:{:02}",
-                            t.tm_mon + 1,
-                            t.tm_mday,
+                            "{}  {:02}:{:02}:{:02}",
+                            crate::i18n::short_date((t.tm_mon + 1) as u32, t.tm_mday as u32),
                             t.tm_hour,
                             t.tm_min,
                             t.tm_sec
@@ -129,7 +131,7 @@ impl History {
                 );
                 label.into()
             })
-            .collect())
+            .collect()
     }
 
     pub fn checkpoint(&mut self, dir: &Path, force: bool) -> io::Result<()> {

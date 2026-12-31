@@ -1,5 +1,6 @@
 //! Decimal GB budgets, evaluated in the monitored machine's calendar.
 //! A custom renewal date uses only measured days, never a scaled projection.
+use crate::i18n::tr;
 use crate::{
     collectors::traffic::{self, Bytes, Daily, Totals},
     Budget,
@@ -97,7 +98,7 @@ impl Quota {
             .parse::<u32>()
             .ok()
             .filter(|n| *n <= 1_000_000)
-            .ok_or("额度请输入 0 至 1000000 的整数")?;
+            .ok_or("quota.invalid")?;
         if gb == 0 {
             return Ok(None);
         }
@@ -106,12 +107,12 @@ impl Quota {
             .parse::<u8>()
             .ok()
             .filter(|n| (1..=31).contains(n))
-            .ok_or("重置日请输入 1 至 31")?;
+            .ok_or("quota.day_range")?;
         let direction = match direction {
             0 => Direction::Both,
             1 => Direction::Upload,
             2 => Direction::Download,
-            _ => return Err("请选择计费方向"),
+            _ => return Err("quota.direction"),
         };
         Ok(Some(Self {
             gb,
@@ -232,7 +233,8 @@ impl Quota {
             } else {
                 i32::from(u.tier == 80)
             };
-            let direction = ["双向", "上传", "下载"][card.direction as usize];
+            let direction =
+                [tr("quota.total"), tr("quota.up"), tr("quota.down")][card.direction as usize];
             let prefix = if u.partial { "≥ " } else { "" };
             card.label = format!(
                 "{direction}  {prefix}{} / {} GB",
@@ -249,39 +251,50 @@ impl Quota {
                     Some(bytes) => {
                         let over = bytes > self.limit();
                         card.over = over;
-                        format!(
-                            "预计{} {}  ·  每日可用 {per_day}",
-                            if over { "超出" } else { "本期" },
-                            traffic::amount(if over { bytes - self.limit() } else { bytes })
+                        msg!(
+                            "quota.estimate",
+                            state = if over {
+                                tr("quota.forecast_over")
+                            } else {
+                                tr("quota.forecast_total")
+                            },
+                            amount =
+                                traffic::amount(if over { bytes - self.limit() } else { bytes }),
+                            per_day = per_day
                         )
                     }
-                    None => format!("每日可用 {per_day}  ·  需 3 个完整日预测"),
+                    None => msg!("quota.wait", per_day = per_day),
                 }
                 .into();
             }
             let state = if u.used > self.limit() {
-                "已超"
+                tr("quota.over")
             } else {
-                "剩余"
+                tr("quota.left")
             };
             card.note = if u.partial {
-                format!("部分日期无记录 · {} 天后重置", u.days_left)
+                msg!("quota.partial", days = u.days_left)
             } else if u.legacy {
-                format!("{state} {} · 月初重置", traffic::amount(remaining))
+                msg!(
+                    "quota.month_start",
+                    state = state,
+                    amount = traffic::amount(remaining)
+                )
             } else {
-                format!(
-                    "{state} {} · {} 天后重置",
-                    traffic::amount(remaining),
-                    u.days_left
+                msg!(
+                    "quota.renews",
+                    state = state,
+                    amount = traffic::amount(remaining),
+                    days = u.days_left
                 )
             }
             .into();
         } else {
-            card.label = format!("每月 {} GB", self.gb).into();
+            card.label = msg!("quota.monthly", amount = self.gb).into();
             card.note = if legacy && self.reset_day != 1 {
-                "自选重置日需要每日流量数据"
+                tr("quota.need_daily")
             } else {
-                "等待可用流量数据"
+                tr("quota.wait_data")
             }
             .into();
         }
@@ -352,7 +365,7 @@ mod tests {
         assert_eq!(u.used, 14_000_000_000);
         assert_eq!(u.projected, Some(120_000_000_000));
         let card = q.card(Some(u), false);
-        assert!(card.over && card.forecast.contains("每日可用"));
+        assert!(card.over && card.forecast.contains("/day"));
         history[1].bytes = None;
         assert_eq!(usage(&history).projected, None);
         assert!(q.card(Some(usage(&history)), false).forecast.is_empty());

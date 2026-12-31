@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::WinitWindowAccessor;
 use crate::{update_rows_in_place, App, Refresh, Session};
 use slint::{ComponentHandle, TimerMode};
@@ -221,11 +222,16 @@ impl Session {
             "passthrough" => self.set_passthrough(ui, !ui.get_passthrough()),
             "toggle" => self.toggle_visible(ui),
             "mini" => {
-                self.clear_trend(ui);
-                self.reset_drawer(ui);
+                self.suspend_panels(ui);
                 ui.set_mini(!ui.get_mini());
-                crate::window_geometry::resize(ui.window(), ui.get_frame_height());
-                self.restore_position(ui);
+                let size = crate::window_geometry::resize(ui.window(), ui.get_frame_height());
+                // A window manager may report a drag only on the next resize.
+                // Use the live frame and drawer anchor while the panel is visible.
+                if Self::visible(ui) && !self.position.is_tucked() {
+                    self.fit_frame(ui, size);
+                } else {
+                    self.restore_position(ui);
+                }
                 self.refresh(ui, Refresh::View);
             }
             "quit" => self.close(ui, true),
@@ -302,7 +308,7 @@ impl Session {
             self.feedback(
                 ui,
                 &match crate::process_control::terminate(who) {
-                    Ok(()) => "已发送结束请求".into(),
+                    Ok(()) => tr("process.sent").into(),
                     Err(e) => e,
                 },
             );
@@ -354,7 +360,7 @@ impl Session {
         if always_notify || ui.get_mini() || !visible {
             if let Some(d) = self.desktop.borrow().as_ref() {
                 d.notify(if ui.get_masked() || self.locked.get() {
-                    "有新的提醒，内容已遮罩"
+                    tr("privacy.notification")
                 } else {
                     text
                 });

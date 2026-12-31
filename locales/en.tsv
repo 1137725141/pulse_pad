@@ -1,0 +1,861 @@
+about.built	Built with Rust & Slint
+about.contents	Contents
+about.copy_document	Copy all
+about.copyright	© PulsePad contributors
+about.failed	Can't open browser. Copy the link below.
+about.issue	Report an issue
+about.license	Open source license
+about.next	Next page
+about.no_warranty	Redistribution allowed · No warranty
+about.original	Original license texts
+about.previous	Previous page
+about.repo	GitHub repository
+about.star	Star on GitHub
+about.summary	Lightweight desktop system monitor and productivity toolkit.
+about.third	Third-party notices
+about.title	About PulsePad
+agent.copy_local	Copy local command
+agent.copy_vps	Copy VPS update command
+agent.github	Downloads from GitHub and keeps your settings and token.
+agent.how	How to update
+agent.local_build	Local build
+agent.no_adapter	No eligible interfaces
+agent.no_daily	Agent didn't send daily data usage.
+agent.no_totals	Agent didn't send uptime or data usage.
+agent.no_usage	No traffic reported
+agent.old	v1.5.0 lacks traffic stats. Wait for a newer release or build locally.
+agent.paste_local	Paste in the source folder on Ubuntu.
+agent.paste_vps	On the VPS, paste the command using the account that installed the agent.
+agent.platform	For Ubuntu x86_64 services set up here.
+agent.reconnect	Offline · auto-refresh on reconnect
+agent.release	Release
+agent.requires	Needs a Linux x86_64 build. Keeps token.
+agent.totals_only	Day and month totals only
+agent.update	Update VPS agent
+agent.upload	Enter the original user and SSH address.
+agent.wait	Waiting for first sample…
+alert.disk	Less than 10% free on the system drive
+alert.memory	Memory pressure remains critical
+alert.recovered	Monitoring restored after {elapsed}
+alert.temperature	CPU temperature remains high
+alert.unreachable	Monitoring offline for at least {minutes} min
+alert.usage	Memory usage remains above 90%
+backups.clear	Clear copies
+backups.clear_error	Couldn't clear backups. Check again.
+backups.clear_hint	Only backups are deleted. Current data stays.
+backups.cleared	Backups cleared
+backups.confirm_clear	Confirm
+backups.empty	Keeps up to 5 local copies after edits
+backups.failed	Couldn't save backup
+backups.focus	Stop the linked focus timer first
+backups.read_error	Can't read backups
+backups.replace	Replace all
+backups.replace_hint	Backs up, then replaces all tasks and notes.
+backups.restore	Restore
+backups.restore_error	Restore failed. Check the backup.
+backups.restore_hint	Keeps saved clips and weekly focus stats.
+backups.restored	Tasks and notes restored
+backups.title	Task & note backups
+battery.ac	Plugged in
+battery.charging	Charging
+battery.cycles	Cycles: {c}
+battery.discharging	On battery
+battery.estimate	~{hours}h{minutes}m {state}
+battery.health	Health {health}%
+battery.label	Battery · {value}
+battery.left	left
+battery.toggle	Toggle battery details
+battery.until	to full
+battery.watts	Power {power} W
+card.masked_app	App {id}
+card.memory	MEMORY
+card.network	NETWORK
+card.storage	STORAGE /
+chart.diagnosis	Diagnosis
+chart.empty	No samples in this range\nUpdates automatically
+chart.gaps	Gaps = no data
+chart.link	Latency
+chart.resources	Resources
+city.hkg	Hong Kong
+city.hz	Hangzhou
+city.sel	Seoul
+city.sin	Singapore
+city.syd	Sydney
+city.tok	Tokyo
+city.tpe	Taipei
+clips.after	Clear in {value} min
+clips.clear	Clear
+clips.copied	Copied
+clips.empty	Copied text appears here until you quit
+clips.error	Can't copy
+clips.expiry	Click to change how long temporary clips are kept
+clips.favorite	Save to favorites on this device
+clips.filter	Filter likely codes and secrets
+clips.note	+ Note
+clips.on_exit	Clear on exit
+clips.pause	Pause 10 min
+clips.paused	Paused · new clips won't be recorded
+clips.plain	Plain text
+clips.removed	Removed from favorites
+clips.requested	Copy requested
+clips.resume	Resume · {value}m
+clips.saved	Saved to favorites
+clips.star	☆ Save
+clips.starred	★ Saved
+clips.task	+ Task
+clips.to_note	Saved as a note
+clips.to_task	Added to tasks
+clips.unstar	Remove from favorites
+clips.warning	Not foolproof. Pause before copying secrets.
+common.add	Add
+common.all	All
+common.apply	Apply
+common.back	Back
+common.back_arrow	← Back
+common.cancel	Cancel
+common.collapse	Hide
+common.copy	Copy
+common.hide	Hide {value}
+common.off	Off
+common.ok	OK
+common.on	On
+common.open	Open
+common.previous	‹ Back
+common.refresh	Refresh
+common.save	Save
+common.stop	Stop
+common.temporary	Temp.
+common.unavailable	Unavailable
+common.unreadable	Can't read data
+common.view	Show {value}
+cpu.core	Core {value}
+diagnosis.address	Invalid agent address
+diagnosis.address_next	Check the address and port in Edit host.
+diagnosis.address_reason	No connection to the target yet.
+diagnosis.auth	Agent rejected credentials
+diagnosis.auth_next	Check that both tokens match.
+diagnosis.auth_reason	The service replied without resource data.
+diagnosis.both_failed	Neither link returned enough data to find the cause.
+diagnosis.check_agent	Check local and private networks, the agent and recent events.
+diagnosis.check_host	Check the target address, port and service status.
+diagnosis.connect_failed	Connection failed
+diagnosis.connect_timeout	Connection timed out
+diagnosis.cpu	High CPU usage now
+diagnosis.cpu_next	Check trends and the CPU list to see if it lasts.
+diagnosis.cpu_reason	CPU above 90%. A brief task can cause a spike.
+diagnosis.credentials	Missing credentials
+diagnosis.credentials_next	Edit the host token or check the local token file.
+diagnosis.credentials_reason	Can't read this host's credentials.
+diagnosis.disk	Low disk space
+diagnosis.disk_free	Less than 10% free on the root partition.
+diagnosis.disk_next	Open storage to check the largest directories.
+diagnosis.disk_used	Root partition over 90% full.
+diagnosis.elevated	Elevated memory pressure
+diagnosis.elevated_next	Compare memory history with PSI and swap if available.
+diagnosis.elevated_reason	Memory pressure is above normal but below the critical level.
+diagnosis.healthy	Recent checks normal
+diagnosis.healthy_agent	Connected. Resource summary received.
+diagnosis.healthy_port	Connected. Only this service port is monitored.
+diagnosis.hot	High CPU temperature
+diagnosis.hot_next	Check sustained load and cooling.
+diagnosis.hot_reason	Agent reported over 88°C.
+diagnosis.load	Sustained CPU load
+diagnosis.load_next	Compare top CPU users with resource trends.
+diagnosis.load_reason	CPU triggered a load alert and is still above 90%.
+diagnosis.local_network	Local network unavailable
+diagnosis.local_next	Restore the local connection, then check the host.
+diagnosis.local_reason	No local interface. Outage timer paused.
+diagnosis.no_connection	The host may still be running despite the failed connection.
+diagnosis.paused	Monitoring paused
+diagnosis.paused_next	Resume monitoring and wait for a new sample.
+diagnosis.paused_reason	Host status isn't evaluated while paused.
+diagnosis.pressure	Critical memory pressure
+diagnosis.pressure_next	Check memory rankings, swap and history together.
+diagnosis.pressure_reason	Agent reported high memory pressure.
+diagnosis.private	Private address required
+diagnosis.private_next	Use the agent's private address. Public ports only test latency.
+diagnosis.private_reason	The address is outside the allowed private network.
+diagnosis.public	Public connection failed
+diagnosis.public_next	Check the public service port and your network route.
+diagnosis.public_reason	Resource data arrived. The public check failed.
+diagnosis.ram	High memory usage
+diagnosis.ram_next	Check memory trends and processes. Usage alone can't show stalls.
+diagnosis.ram_reason	No pressure reading. Alert based on usage.
+diagnosis.relay	Connected via relay
+diagnosis.relay_next	Review recent latency. A relay alone doesn't imply a host fault.
+diagnosis.relay_reason	A relay is in use and may extend the route.
+diagnosis.review	See latency history for variations and failures.
+diagnosis.service	Agent service error
+diagnosis.service_next	Check the service port, agent version and logs.
+diagnosis.service_reason	Port reachable. No usable resource summary.
+diagnosis.silent	Connected, no first byte
+diagnosis.silent_next	Choose an existing service that sends data first.
+diagnosis.silent_reason	With a proxy or tunnel, TCP time alone can be misleading.
+diagnosis.slow	High latency now
+diagnosis.slow_next	Review the 5-minute trend and 24-hour statistics.
+diagnosis.slow_reason	Connected. One reading can't identify the cause.
+diagnosis.stale	Stale data
+diagnosis.stale_next	Check clocks and the agent. Wait for fresh readings.
+diagnosis.stale_reason	The last sample is old or the clocks are out of sync.
+diagnosis.timeout	Response timed out
+diagnosis.timeout_next	Check agent status and load, then review latency.
+diagnosis.timeout_reason	TCP connected, but the full response took too long.
+diagnosis.unreachable	Private link unavailable
+diagnosis.unreachable_next	Check both private connections and the agent service.
+diagnosis.unreachable_reason	The public port responded recently. The agent didn't.
+diagnosis.wait	Waiting for data
+diagnosis.wait_next	Updates automatically after the first request.
+diagnosis.wait_public	No recent public check. Return to overview to refresh.
+diagnosis.wait_reason	No link measurements yet.
+diagnosis.warm	Agent starting up
+diagnosis.warm_next	Wait for the next automatic sample.
+diagnosis.warm_reason	Connected. Waiting for the first full summary.
+disk.deltas	Free · today {today}   7d {week}
+event.agent	Reachable. Check the agent service.
+event.auth	Authentication failed
+event.cpu	CPU above 90% for 1 minute
+event.cpu_below	CPU below 85%
+event.direct	Relay to direct
+event.disk	Disk usage above 90%
+event.disk_normal	Disk space recovered
+event.down	Monitoring interrupted
+event.duration	Offline for {elapsed}
+event.empty	No events in the last 24 hours
+event.estimate	Forecast {used} / {limit} GB
+event.forecast	Forecast {used} may exceed {limit} GB
+event.high_cpu	High CPU load
+event.low_cpu	CPU back to normal
+event.low_disk	Disk space low
+event.may_exceed	May exceed data limit
+event.minute	Above 90% for 1 minute
+event.percent	{tier}% of data limit used
+event.ping	Private  {before} → {after} ms
+event.quota	{tier}% of data limit · {used} / {limit} GB
+event.recent	Events
+event.relay	Direct to relay
+event.root_high	Root usage above 90%
+event.root_low	Root usage below 85%
+event.route	Relay changed
+event.three	3 consecutive connection failures
+event.token	Reachable. Update the host token.
+event.total	24h · {value}
+event.up	Monitoring restored
+event.used	Used {used} / {limit} GB
+focus.active	Focusing
+focus.another	New session
+focus.break_over	Break's over. Ready to focus again?
+focus.complete	Today: {rounds} × · {time} min\nCompleted sessions only
+focus.confirm	Confirm restart
+focus.control	Pause, resume or stop in Mini.
+focus.day	{value}
+focus.explain	Start in Mini. Mark the task done when ready.
+focus.finished	Time's up. Finish the task or rest in Mini.
+focus.length	Session length
+focus.recent	Focus over the last 7 days
+focus.replace	This ends the current timer. Click again to confirm.
+focus.return	Back to timer
+focus.rounds.one	{count} session
+focus.rounds.other	{count} sessions
+focus.short	{rounds} × · {time}m ›
+focus.start	Start focus
+focus.stats	Focus stats ›
+focus.time_up	Focus session complete. Take a break.
+focus.title	Focus
+focus.today	Today {rounds} × · {time}m ›
+focus.totals	Task: {task} min · Today: {today} min
+focus.week	Focus · 7 days
+folder.copy	Copy path
+folder.copy_desc	Copy current folder path
+folder.empty	No readable folders
+folder.invalid	Path contains non-text bytes
+folder.open_desc	Open this folder in the file manager
+folder.open_failed	Can't open file manager
+folder.root	Root
+folder.root_scan	Scanning root folder…
+folder.scanning	Scanning folders…
+folder.stopped	Stopped. Refresh to retry.
+folder.up	← Up
+gpu.clock	Core clock
+gpu.device	Discrete GPU · {value}
+gpu.discrete	Discrete
+gpu.driver_error	Can't read NVIDIA driver data
+gpu.idle	No processes using this GPU
+gpu.incomplete	Some process data unavailable
+gpu.model_only	Only the GPU model is available
+gpu.next	Next GPU
+gpu.no_processes	Process data unavailable
+gpu.not_loaded	NVIDIA driver not loaded or inaccessible
+gpu.nvml	Unable to load NVIDIA NVML
+gpu.offline	No live data
+gpu.permission	Permission denied for NVIDIA GPU
+gpu.processes	GPU processes
+gpu.some	Partial list
+gpu.version	NVIDIA driver and NVML versions differ
+gpu.vram	VRAM
+host.enter_address	Enter a host address and optional port
+host.existing_service	Use a public service port, never the agent port
+host.exists	Address already added
+host.limit	You can add up to 3 hosts
+host.name_length	Name limited to 32 characters
+host.permissions	Can't save. Check folder permissions.
+host.port_range	Use a port from 1 to 65535
+host.public_required	Enter a public host or IP with a port
+host.retry	Return to the list and try again
+host.return_usage	Return to data usage settings
+host.select	Select a host
+host.select_agent	Choose a host with an agent
+host.token_changed	Address changed. Re-enter the token.
+host.token_invalid	Check the token. Spaces aren't allowed.
+host.token_required	Enter a token or choose latency only
+host.unmask	Turn off the privacy mask first
+link.agent	Agent link
+link.coverage	{value} · gaps: no data
+link.diagnose	Check
+link.invalid	Invalid
+link.latency	Latency
+link.next	Show next route change
+link.offline	Offline
+link.overview	Overview
+link.primary	Primary
+link.private	Private
+link.public	Public
+link.resources	Usage
+link.short	‹ Back to 5 min
+link.silent	No reply
+link.timeout	Timeout
+link.wait	Waiting for latency data…
+mask.app	App {value}
+mask.directory	Folder {value}
+mask.process	Process {value}
+memo.clips	Clipboard
+memo.notes	Notes
+memo.search	Search all memos
+memo.tasks	Tasks
+metric.disk	Disk
+metric.peak	Peak {value}
+metric.ram	RAM
+mini.again	Again
+mini.break_end	Break over
+mini.break_time	5 min break
+mini.cancel	Cancel changes
+mini.done	Done
+mini.duration	Duration in minutes, 1–99
+mini.edit	Set focus duration
+mini.end	End session
+mini.finish	Complete task
+mini.focus	Focus timer
+mini.focus_end	Time's up
+mini.minutes	min
+mini.pause	Pause focus · {value}
+mini.repeat	Start another session
+mini.reset	Reset
+mini.rest	Break
+mini.restart	Restart
+mini.resume	Resume focus · {value}
+mini.start	Start focus · {value}
+mini.stop	Stop timer
+monitor.empty	Choose cards in Settings
+monitor.empty_data	No readings yet
+monitor.next	Waiting for next sample…
+monitor.sampling	Sampling…
+nav.close	Close
+nav.dark	Switch to dark mode
+nav.drag	Drag to move · Double-click for Mini
+nav.light	Switch to light mode
+nav.memo	Memo
+nav.mini	Enter Mini mode
+nav.monitor	Monitor
+nav.pin	Keep on top
+nav.restore	Exit Mini mode
+nav.settings	Settings
+nav.unpin	Stop keeping on top
+net.details	Network details
+net.interface	Interface
+net.live	Live
+net.none	No interface
+net.offline	{name} (offline)
+net.received	Total received
+net.sent	Total sent
+net.unsaved	{label} · unsaved
+net.uptime	Uptime {value}
+notes.body	Note text
+notes.chars.one	{count} character
+notes.chars.other	{count} characters
+notes.delete	Delete note
+notes.edit	Edit
+notes.empty	Keep a command, an idea or a snippet here
+notes.hint	The first line becomes the title. Write an idea, a command or a snippet…
+notes.markdown	Markdown preview
+notes.new	+ New
+notes.no_preview	Nothing to preview
+notes.pin	Pin note
+notes.pinned	Pinned
+notes.preview	Preview
+notes.saved	Saved {time}
+notes.total.one	{count} note
+notes.total.other	{count} notes
+notes.truncated	Preview shortened. Edit to see the full note.
+notes.undo	Undo
+notes.untitled	Untitled note
+notes.updated	Updated {time}
+opacity.clear	Airy
+opacity.dark	Dark opacity
+opacity.light	Light opacity
+opacity.mid	Even
+opacity.strong	Solid
+opacity.title	Window opacity
+opacity.unsupported	No transparency support. Preference saved.
+policy.button	Alerts
+policy.delay	Notify after continuous downtime
+policy.hint	“Log only” applies to outages and recovery after you save this host.
+policy.log	Log only
+policy.quiet	Quiet hours · 22:00–07:00
+policy.quota	Data limit and forecast alerts
+policy.resources	CPU and disk alerts
+policy.restore	Notify after stable recovery
+policy.title	Host alerts
+pressure.critical	Critical
+pressure.high	Elevated
+privacy.desc	Content hidden. Clipboard history paused.
+privacy.disable	Unmask
+privacy.hidden	Masked
+privacy.mask	Privacy mask
+privacy.notification	New reminder · content hidden
+privacy.shortcut	Privacy mask · Ctrl or Command + Shift + P
+privacy.title	Privacy mask is on
+process.changed	Process exited or identity changed
+process.confirm	End?
+process.copy	Copy name
+process.denied	No permission to end this process
+process.end	End process
+process.exited	Process already exited
+process.failure	Couldn't end process
+process.no_window	No window to close
+process.protected	This process is protected
+process.sent	Close request sent
+process.unknown	Unknown process
+quality.latency	Avg {mean} ms\nP95 ≤ {p95} ms
+quality.none	Avg —\nP95 —
+quality.stats	OK {rate}% · n={count}\n{latency}\nDrops {drops} · Max {longest}\nSpan {span}
+quota.both	Both ways
+quota.day_range	Enter a reset day from 1 to 31
+quota.direction	Choose which traffic to count
+quota.down	Down
+quota.download	Download only
+quota.edit	Edit limit
+quota.estimate	{state} {amount} · {per_day}/day
+quota.forecast_over	Est. excess
+quota.forecast_total	Forecast
+quota.gb	Limit GB
+quota.help	Alerts at 80% and 95%. Short months reset on the last day.
+quota.invalid	Enter a whole number from 0 to 1000000
+quota.left	Left
+quota.month_start	{state} {amount} · Resets on the 1st
+quota.monthly	{amount} GB/month
+quota.need_daily	Custom reset days require daily data
+quota.off	Disable
+quota.over	Over
+quota.partial	Missing days · Resets in {days}d
+quota.renews	{state} {amount} · Resets in {days}d
+quota.reset	Reset day
+quota.save	Save limit
+quota.set	Set limit
+quota.title	Monthly data limit
+quota.total	Total
+quota.up	Up
+quota.upload	Upload only
+quota.wait	{per_day}/day · Forecast after 3 full days
+quota.wait_data	Waiting for traffic data
+rank.apps	Top 10 apps
+rank.by_app	Apps
+rank.by_pid	PIDs
+rank.processes	Top 10 PIDs
+rank.root	Root / Top 5
+reminder.custom	Custom
+reminder.date	Date · YYYY-MM-DD
+reminder.due	{count} tasks due · {first}
+reminder.enter_date	Reminder date
+reminder.enter_time	Reminder time
+reminder.future	Choose a future time
+reminder.gone	Task already completed or removed
+reminder.invalid	Enter a valid date and time
+reminder.later10	Snooze 10 min
+reminder.later60	Snooze 1 hour
+reminder.local_time	Local time. Missed alerts show at next launch.
+reminder.notification	Task reminder · {first}
+reminder.now	Task due
+reminder.remove	Remove
+reminder.save	Save
+reminder.set	Reminder set
+reminder.time	Time · 24h
+reminder.title	Reminder
+reminder.today	Today
+reminder.tomorrow	Tomorrow
+remote.address	Check address
+remote.agent	Check agent
+remote.auth	Invalid token
+remote.failed	Unreachable
+remote.local_network	Local network down
+remote.lost	Disconnected
+remote.need_private	Enter the agent's private Tailscale address
+remote.private	Use private IP
+remote.refresh	Refreshing
+remote.response	Invalid reply
+remote.timeout	Request timed out
+remote.token	Check token
+remote.unreachable	Private link down
+repeat.daily	Daily
+repeat.once	Once
+repeat.weekdays	Weekdays
+repeat.weekly	Weekly
+route.direct	Direct
+route.peer	Peer relay
+route.relay	Relay
+save.failed	Save failed
+save.retry	Save failed. Try again.
+save.saving	Saving…
+search.apps	Search apps
+search.clip	Clip
+search.close	Close search
+search.empty	No results
+search.hint	Find tasks, notes and clips…
+search.name	Search by name
+search.no_names	No matching names
+search.note	Note
+search.processes	Search processes
+search.start	Type to search · Enter opens the first result
+search.task	Task
+service.account	Run this from your own login session.
+service.address	Agent
+service.backup	Cannot back up the existing executable.
+service.backup_manual	Restore this backup manually
+service.busy	Port 19190 is busy. Stop any old foreground agent with Ctrl+C in its terminal, then reinstall.
+service.check	Checking Tailscale and systemd…
+service.compat	Checking daily traffic support and system compatibility…
+service.confirm	Checking automatic startup and the private listener…
+service.conflict	A different service configuration exists. Check the service and Tailscale address.
+service.custom	Custom service settings detected. Update cancelled.
+service.denied	Cannot enable linger. Contact the administrator.
+service.disabled	Could not verify automatic startup.
+service.download	Downloading (10 s connection timeout, up to 3 min)
+service.enable	Configuring automatic startup and recovery in the background…
+service.existing	Keeping the installed agent. To upgrade, open Data usage and select How to update.
+service.exists	Destination already exists. File preserved.
+service.fetch	Download failed. Check the VPS connection to GitHub and try again.
+service.hash	Checking the local build’s SHA-256…
+service.hash_missing	Missing checksum for the local build.
+service.incompatible	Cannot run this version or it lacks daily traffic support. Service preserved. Use a compatible build or wait for an update.
+service.installed	Installation complete. Save the address and token before closing SSH. The agent will keep running.
+service.key	Check the existing token file. The token was preserved.
+service.key_lost	The service token is missing. Restore it first.
+service.key_mode	Set the existing token file permissions to 600 first.
+service.linger	Enabling linger so the service keeps running after SSH disconnects.
+service.listener	Restore the service on its private address before updating.
+service.login	Sign in to Tailscale first.
+service.mismatch	SHA-256 verification failed. Original binary preserved.
+service.missing	Agent executable missing. Update cancelled.
+service.need	Install this tool first
+service.no_ip	No local Tailscale IPv4 address found. Stopping.
+service.no_service	Cannot find the service installed by the guide. Check the original account and service status.
+service.not_ready	Service readiness unconfirmed. Check with
+service.permissions	Check the installed agent and its permissions.
+service.port	Cannot check the agent port.
+service.private	Token (keep private)
+service.read_key	To read the token in a private terminal, run
+service.reload	Pending service changes. Check the existing service before updating.
+service.restart	Updating and restarting the agent…
+service.restored	Previous binary restored. Restarting the service.
+service.rollback	New service did not start correctly. Rolling back.
+service.same	Identical agent installed. No replacement needed.
+service.same_name	A service with this name already exists. Keeping it.
+service.status	Check the service with
+service.system	Ubuntu x86_64 is required.
+service.systemd	Cannot access systemd. Use a regular SSH login session.
+service.unknown	Unknown operation.
+service.updated	Update complete. Token and service settings preserved. Return to PulsePad to view traffic.
+service.updating	Update in progress. Try again later.
+service.verify	Cannot verify the current service.
+settings.alerts	Resource alerts
+settings.alerts_off	Alerts off
+settings.alerts_on	Alerts on
+settings.appearance	Appearance
+settings.auto_interface	Auto-select active interface
+settings.background	Monitor VPS in background · 30s
+settings.cards	Cards
+settings.disk	Storage /
+settings.gpu	Discrete GPU
+settings.high_pressure	Alert after 10s of critical pressure. If unavailable, alert above 90% usage for 10s.
+settings.high_usage	Alert above 90% usage for 10 seconds.
+settings.history	Backups
+settings.host_policy	Edit each VPS to set its notification rules.
+settings.interface	Network interface
+settings.language	Language
+settings.language_menu	Choose a language
+settings.login	At login
+settings.manual	Manual
+settings.mask	Mask
+settings.masked_shortcut	Privacy mask · Ctrl/Cmd+Shift+P
+settings.metrics	Metrics
+settings.mini	Mini mode
+settings.mini_help	Use − or double-click the top bar. Click a metric for details.
+settings.monitor	Monitoring
+settings.move	Move {value} to top
+settings.network	Network & alerts
+settings.network_card	Network
+settings.preset	CPU + RAM
+settings.preset_only	Show only CPU and memory
+settings.presets	Presets
+settings.pressure	Prefer memory pressure for alerts
+settings.privacy	Memos & privacy
+settings.ram	Memory
+settings.refresh	Refresh interval
+settings.scale	Scale
+settings.show_all	Show all cards
+settings.snapshots	Snapshots
+settings.speed	Speed
+settings.startup	Startup & tray
+settings.timer	Timer
+settings.updates	Version & updates
+settings.visible	Cards
+setup.autostart	Runs in background · at boot · auto-restart
+setup.copy	Copy service install command
+setup.fill	Enter agent address and token. Public address optional.
+setup.guide	Setup
+setup.join	Join the same Tailscale network on both devices.
+setup.latency	Latency only · TCP or first byte
+setup.paste	Paste in the VPS terminal to detect its private IP.
+setup.platform	Resources · Ubuntu x86_64
+setup.secret	Then close SSH. Never share the token.
+setup.service	Use an existing service like SSH. No install.
+snapshot.cpu	CPU {cpu}% · 10s sustained
+snapshot.metrics	CPU {cpu} · RAM {memory} · Disk {disk}
+snapshot.ram	Critical memory pressure · 10s
+snapshot.ranking	Top by {metric}
+snapshot.space	Free space {delta} · last min
+snapshot.summary	Summary only
+snapshot.swap	Swap +{delta} MiB · last min
+snapshots.help	Load, memory pressure or sudden space loss. Only when visible and unmasked. Never saved to disk.
+snapshots.last	Incident snapshots · last 5
+snapshots.live	Back to live ranking
+snapshots.view	Snapshots · {value}
+startup.cpu	Show CPU in tray
+startup.error	Login setting failed ({value})
+startup.login	Start at login
+startup.no_tray	Without a tray, closing quits the app.
+startup.tray	Close to tray
+stats.cursor	Avg {mean}%    Peak {peak}%
+stats.delta	{change} pp
+stats.empty	No samples for this interval
+stats.note	Peak {stamp} · {minutes} min sampled
+stats.samples.one	{count} sample
+stats.samples.other	{count} samples
+stats.single	1 sample
+stats.summary	Avg {mean}%   Peak {peak}%   {change}
+storage.free	{value} free
+swap.off	Swap disabled
+swap.unknown	Swap unavailable
+tasks.add	Add a task
+tasks.clear	Clear done
+tasks.clock	Reminder & focus
+tasks.clock_for	Reminder and focus · {value}
+tasks.delete	Delete task
+tasks.edit	Edit task
+tasks.empty	Add your first task above
+tasks.left	{value} left
+tasks.pin	Pin task
+tasks.placeholder	Add a task · Enter to save…
+theme.accent	Accent
+theme.blue	Ocean blue
+theme.choose	Custom accent color
+theme.color	Color
+theme.contrast	High contrast
+theme.custom	Custom
+theme.dark	Dark
+theme.fade	Fade when pointer leaves
+theme.hex	Hex RGB value
+theme.light	Light
+theme.orange	Amber
+theme.system	System
+theme.teal	Turquoise
+theme.violet	Lavender
+time.ago	{value} ago
+time.days_hours	{days}d {hours}h
+time.host_week	7 days · host time
+time.hours_minutes	{hours}h {minutes}m
+time.last_day	Yesterday {time}
+time.min	{value} min
+time.min_sec	{minutes}m {seconds}s
+time.minutes_ago	{value}m ago
+time.month	Month
+time.now	Now
+time.seconds	{seconds}s
+time.seconds_ago	{value}s ago
+time.short_date	{month}/{day}
+time.today	Today
+time.week	7 days
+traffic.avg	{value} · 5s avg · Coverage ›
+traffic.by_app	App traffic · {value}
+traffic.coverage	{value}/7 days
+traffic.down	↓ Down
+traffic.downloads	↓ Top 5 downloads
+traffic.no_down	No app downloads yet
+traffic.no_up	No app uploads yet
+traffic.none	No active apps identified
+traffic.partial	Partial · Scope ›
+traffic.proxy	Proxies may be split. Totals may differ.
+traffic.rates	Top 5 · App speeds
+traffic.scope	Known connections only. Proxies may be split.
+traffic.scope_action	Show what's counted
+traffic.seven	7-day total
+traffic.since	Since {stamp}
+traffic.tcp	TCP samples
+traffic.tcp_udp	TCP/UDP samples
+traffic.total	Total traffic for {value}
+traffic.unavailable	No samples
+traffic.unsupported	Per-app speeds aren't available here
+traffic.up	↑ Up
+traffic.uploads	↑ Top 5 uploads
+tray.mini	Mini mode
+tray.quit	Quit
+tray.toggle	Show / Hide
+trend.first_byte	First byte
+trend.summary	Avg {mean} · Jitter {jitter} · Failed {fails}
+update.app_folder	Can't locate the app folder
+update.auto	Check for updates at launch
+update.bad_list	Invalid or oversized checksum file
+update.bundle	App bundle not found
+update.busy	Another update is in progress
+update.changed	Version changed. Check again.
+update.check	Check now
+update.checking	Checking…
+update.connection	Connection failed. Check network, proxy and certificates.
+update.downloading	Downloading {asset}…
+update.duplicate	Duplicate release asset: {asset}
+update.early	Updater exited early ({status})
+update.failure	Update failed. See Settings for details.
+update.fetch	Downloading and verifying…
+update.found	Update available
+update.get_list	Fetching checksums…
+update.hash_duplicate	Invalid or duplicate checksum
+update.hash_format	Invalid checksum format
+update.hash_missing	Missing checksum for {wanted}
+update.hashing	Verifying SHA-256 for {asset}…
+update.incomplete	Download incomplete. Try again.
+update.install	Update & restart
+update.interrupted	Download interrupted. Check your network and retry.
+update.invalid	Invalid release information
+update.invalid_version	Invalid version number
+update.io_error	File operation failed ({error})
+update.large	Update file too large
+update.latest	You're up to date
+update.launch	Starting the new version…
+update.list_format	Invalid checksum file format
+update.list_unique	Release must contain exactly one SHA256SUMS.txt
+update.location	Can't find the installation folder
+update.member	Invalid app resource: {member}
+update.mismatch	SHA-256 verification failed
+update.missing	Release lacks the update for this platform
+update.platform	No update for this platform
+update.private	GitHub · Masked
+update.program	update
+update.progress	Downloading {asset}{percent} · {size} MiB
+update.read	Can't read release information
+update.replaced	The executable changed. Restart PulsePad.
+update.replacing	Installing verified update…
+update.repo	Enter the GitHub owner/repo
+update.repository	Invalid repository address
+update.resources	app resources
+update.restored	Launch failed. Previous version restored ({error})
+update.rollback	Restore failed ({error}). Previous version at {path}
+update.save_error	Couldn't save data. Update canceled.
+update.signature_id	Can't verify PulsePad signing identity
+update.signature_mismatch	App signature doesn't match version resources
+update.start_error	Couldn't start update ({error})
+update.start_timeout	New version startup timed out
+update.timeout	Connection or read timed out
+update.unchanged	Couldn't start update. Original version unchanged.
+update.verify	Checking app signature…
+update.version	Update available: {version}
+update.window	Testing the new window…
+update.window_error	New window failed to start ({status})
+vps.actions	Host actions
+vps.add	+ Add
+vps.address	Address
+vps.agent	Agent
+vps.commands	Setup guide ›
+vps.confirm	Remove?
+vps.connect	Set up the agent for usage & processes ›
+vps.copy_private	Copy private address
+vps.copy_public	Copy public address
+vps.delete	Confirm removal
+vps.disk	DISK
+vps.edit	Edit host
+vps.events	Events
+vps.events_link	Events ›
+vps.extra	Use the agent for usage and top 10 processes
+vps.first	Add your first host
+vps.hide_traffic	Hide traffic
+vps.hostname	Host or IP:port
+vps.hosts	Hosts · {value} / 3
+vps.how	Set up the agent ›
+vps.keep	Leave blank if address unchanged
+vps.latency	Latency only
+vps.limit	Measure TCP latency for up to 3 addresses
+vps.local_secret	Private link. Token stored on this device.
+vps.methods	Response: first byte · Connect: TCP handshake
+vps.name	Name
+vps.new	Add host
+vps.no_reply	No reply · use a service that speaks first, e.g. SSH
+vps.optional	Optional · defaults to address
+vps.paste	Paste the token from the agent
+vps.pause	Pause
+vps.paused	Paused
+vps.port	Optional · existing host:port
+vps.private	Private
+vps.private_route	Tailscale IP · port 19190 by default
+vps.proxy	Proxy
+vps.proxy_byte	Proxy: time to first byte. No agent needed.
+vps.proxy_ssh	Proxy: use the public SSH host and port.
+vps.public	Public TCP
+vps.public_trend	Show public latency history
+vps.recent	View recent events ›
+vps.refresh	Refresh now
+vps.region	{value} relay
+vps.remove	Remove host
+vps.remove_secret	Switching to “Latency only” deletes the saved token.
+vps.resources	Resources
+vps.resume	Resume
+vps.sampled	{value} ago
+vps.tap	Click latency for history · More for diagnosis
+vps.token	Token
+vps.traffic	Data usage ›
+vps.trend	Show latency history
+vps.trends	Trends
+vps.tunnel	Tunnel
+vps.updated	Updated {value} ago
+vps.uptime	Up {value}
+vps.use_ssh	Use a service port like SSH. Default: 19190.
+vps.wait	Sampling…
+vps.wait_data	No data yet
+watch.last	Last 60s · {value}
+watch.limit	Unpin one item first. Limit: 3.
+watch.oldest	{identity} · Oldest {life}
+watch.persist	Pin an app to track it across restarts
+watch.pin	+ Pin
+watch.pins	Pinned · {value} / 3
+watch.processes.one	{count} process
+watch.processes.other	{count} processes
+watch.runtime	{identity} · Running {life}
+watch.session	Tracked until PulsePad closes
+watch.stopped	Stopped or unavailable
+watch.unpin	Unpin
+window.always_on_top	Always on top
+window.closed	Window closed
+window.hide	Auto-hide at left or right edge
+window.pass	Click-through
+window.pass_once	Click-through · this session
+window.pass_restore	Relaunch to restore · Ctrl/Cmd+Shift+X
+window.passing	Click-through on
+window.restored	Mouse control restored
+window.snap	Snap to screen edges
+window.unsupported	Not supported

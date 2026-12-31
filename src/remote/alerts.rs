@@ -72,7 +72,7 @@ impl ConnectionNotices {
                 return None;
             }
             self.reported_since = Some(start);
-            return Some(format!("监控连接已中断至少 {} 分钟", policy.delay()));
+            return Some(msg!("alert.unreachable", minutes = policy.delay()));
         }
         self.down_since = None;
         let start = self.reported_since?;
@@ -82,7 +82,7 @@ impl ConnectionNotices {
         }
         self.reset();
         let elapsed = super::history::duration(restored.duration_since(start).as_secs());
-        (audible && policy.recovery).then(|| format!("监控连接已稳定恢复，异常持续 {elapsed}"))
+        (audible && policy.recovery).then(|| msg!("alert.recovered", elapsed = elapsed))
     }
 }
 
@@ -302,7 +302,7 @@ mod tests {
             notices.iter().map(|n| n.0).collect::<Vec<_>>(),
             [1920, 2070, 3900]
         );
-        assert!(notices[1].1.contains("31 分 30 秒"));
+        assert!(notices[1].1.contains("31m 30s"));
     }
 
     #[test]

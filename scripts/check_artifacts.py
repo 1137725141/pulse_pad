@@ -132,12 +132,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=["elf", "pe", "macho", "app"])
     parser.add_argument("--release-dir", type=Path)
+    parser.add_argument("--source-commit", help="release checkout SHA for source and notice verification")
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
     if args.release_dir:
-        if args.files or args.kind:
-            parser.error("specify only the release directory")
+        if args.files or args.kind or not args.source_commit:
+            parser.error("specify the release directory and its source commit")
+        from package_source import verify_dir
+        verify_dir(args.release_dir, args.source_commit)
         files = [args.release_dir / name for name in ASSETS]
+    elif args.source_commit:
+        parser.error("--source-commit requires --release-dir")
     elif args.files:
         files = args.files
     else:

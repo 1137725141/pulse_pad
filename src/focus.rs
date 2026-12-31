@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{collectors::summary::now, memo, App, Session, TaskClock};
 use slint::TimerMode;
 use std::{
@@ -184,7 +185,7 @@ impl Session {
             {
                 clock.task = (i + 1) as i32;
                 clock.title = if ui.get_masked() {
-                    "专注中"
+                    tr("focus.active")
                 } else {
                     &task.text
                 }
@@ -301,9 +302,9 @@ impl Session {
             self.remind(
                 ui,
                 if link.is_some_and(|l| l.rest) {
-                    "休息结束，可以继续专注"
+                    tr("focus.break_over")
                 } else {
-                    "专注时间到，休息一下"
+                    tr("focus.time_up")
                 },
                 true,
             );

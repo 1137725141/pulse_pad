@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::{
     collections::HashMap,
     sync::{
@@ -11,6 +12,7 @@ use zbus::{
 };
 type SendAction = Arc<dyn Fn(&str) + Send + Sync>;
 enum Message {
+    Language,
     Notify(String),
     Reading(Option<u8>),
 }
@@ -105,7 +107,7 @@ impl Item {
         false
     }
 }
-struct Menu(SendAction);
+struct Menu(SendAction, Arc<std::sync::atomic::AtomicU32>);
 type Properties = HashMap<String, OwnedValue>;
 type Layout = (i32, Properties, Vec<OwnedValue>);
 fn properties(id: i32) -> Properties {
@@ -116,7 +118,8 @@ fn properties(id: i32) -> Properties {
             Value::from("submenu").try_to_owned().unwrap(),
         );
     }
-    if let Some(label) = ["", "显示 / 隐藏", "迷你模式", "退出"].get(id as usize) {
+    if let Some(label) = ["", tr("tray.toggle"), tr("tray.mini"), tr("tray.quit")].get(id as usize)
+    {
         p.insert("label".into(), Value::from(*label).try_to_owned().unwrap());
         p.insert("enabled".into(), true.into());
         p.insert("visible".into(), true.into());
@@ -142,7 +145,10 @@ impl Menu {
         } else {
             vec![]
         };
-        (1, (parent_id, properties(parent_id), children))
+        (
+            self.1.load(Ordering::Relaxed),
+            (parent_id, properties(parent_id), children),
+        )
     }
     fn get_group_properties(&self, ids: Vec<i32>, _names: Vec<String>) -> Vec<(i32, Properties)> {
         ids.into_iter().map(|id| (id, properties(id))).collect()
@@ -196,11 +202,12 @@ impl Desktop {
                         ui.upgrade_in_event_loop(move |w| w.invoke_desktop_action(action.into()));
                 });
                 let cpu = Arc::new(std::sync::atomic::AtomicU8::new(255));
+                let revision = Arc::new(std::sync::atomic::AtomicU32::new(1));
                 let Ok(c) = Builder::session()
                     .and_then(|b| {
                         b.serve_at("/StatusNotifierItem", Item(callback.clone(), cpu.clone()))
                     })
-                    .and_then(|b| b.serve_at("/Menu", Menu(callback.clone())))
+                    .and_then(|b| b.serve_at("/Menu", Menu(callback.clone(), revision.clone())))
                     .and_then(|b| b.build())
                 else {
                     return;
@@ -251,6 +258,16 @@ impl Desktop {
                             deadline.saturating_duration_since(std::time::Instant::now()),
                         ) {
                             Ok(Message::Notify(text)) => notify(&c, &text),
+                            Ok(Message::Language) => {
+                                let next = revision.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+                                let _ = c.emit_signal(
+                                    None::<&str>,
+                                    "/Menu",
+                                    "com.canonical.dbusmenu",
+                                    "LayoutUpdated",
+                                    &(next, 0i32),
+                                );
+                            }
                             Ok(Message::Reading(value)) => {
                                 cpu.store(value.unwrap_or(255), Ordering::Relaxed);
                                 for signal in ["NewIcon", "NewTitle"] {
@@ -299,6 +316,9 @@ impl Desktop {
                 .upgrade_in_event_loop(move |w| w.invoke_clip_ready(generation));
         }
         text
+    }
+    pub fn language_changed(&self) {
+        let _ = self.tx.try_send(Message::Language);
     }
     pub fn reading(&self, cpu: Option<u8>) {
         let _ = self.tx.try_send(Message::Reading(cpu));

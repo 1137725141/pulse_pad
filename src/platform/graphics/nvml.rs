@@ -2,6 +2,7 @@
 //! Only bind the stable C interfaces we use. No NVIDIA SDK or link-time
 //! driver dependency is required. All supported desktop targets are 64-bit.
 use super::{Adapter, Process, Sample};
+use crate::i18n::tr;
 use libloading::Library;
 use std::{
     collections::BTreeMap,
@@ -27,11 +28,11 @@ pub(super) struct Failure(Status);
 impl Failure {
     pub(super) fn message(self) -> &'static str {
         match self.0 {
-            4 => "没有读取 NVIDIA 独显的权限",
-            9 => "NVIDIA 驱动未加载或无法访问",
-            12 | 13 => "无法加载 NVIDIA 监控接口 NVML",
-            18 => "NVIDIA 驱动与 NVML 版本不匹配",
-            _ => "无法读取 NVIDIA 驱动数据",
+            4 => tr("gpu.permission"),
+            9 => tr("gpu.not_loaded"),
+            12 | 13 => tr("gpu.nvml"),
+            18 => tr("gpu.version"),
+            _ => tr("gpu.driver_error"),
         }
     }
 
@@ -420,7 +421,12 @@ mod tests {
             occurrence: 0,
         };
         assert!(Failure::check(SUCCESS).is_ok());
-        for (status, reason) in [(4, "权限"), (9, "未加载"), (12, "NVML"), (18, "版本")] {
+        for (status, reason) in [
+            (4, "Permission"),
+            (9, "not loaded"),
+            (12, "NVML"),
+            (18, "versions"),
+        ] {
             let issue = Failure::check(status).unwrap_err().message();
             assert!(issue.contains(reason));
             let mut source = Source {

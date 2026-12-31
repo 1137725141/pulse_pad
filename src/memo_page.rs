@@ -1,4 +1,5 @@
 use super::{memo, model, App, NoteRow, Session};
+use crate::i18n::tr;
 use slint::private_unstable_api::re_exports::WindowInner;
 use slint::{platform::Clipboard, ComponentHandle, Model, TimerMode};
 use std::rc::Rc;
@@ -13,7 +14,7 @@ impl Session {
             history.checkpoint(&self.dir, false)
         };
         if result.is_err() {
-            self.feedback(ui, "历史副本保存失败");
+            self.feedback(ui, tr("backups.failed"));
         }
     }
 
@@ -23,13 +24,13 @@ impl Session {
         }
         if index == -2 {
             if self.memo_history.borrow_mut().clear(&self.dir).is_ok() {
-                self.feedback(ui, "已清空历史副本");
+                self.feedback(ui, tr("backups.cleared"));
             } else {
-                self.feedback(ui, "清空失败，请重新检查");
+                self.feedback(ui, tr("backups.clear_error"));
             }
         } else if index >= 0 {
             if self.memo.borrow().tasks.iter().any(|t| t.linked) {
-                self.feedback(ui, "请先停止关联专注");
+                self.feedback(ui, tr("backups.focus"));
                 return;
             }
             if !self.flush(ui) {
@@ -41,14 +42,18 @@ impl Session {
                 &mut self.memo.borrow_mut(),
             );
             if result.is_ok() {
+                // A restore replaces the entire notes array. The old editor
+                // index must never be reused when relabeling or saving.
+                self.close_editor(ui);
                 self.undo.borrow_mut().clear();
                 ui.set_can_undo(false);
                 ui.set_focus_task(-1);
+                ui.set_tasks(Default::default());
                 self.render_tasks(ui);
                 self.show_note_list(ui);
-                self.feedback(ui, "已恢复待办和笔记");
+                self.feedback(ui, tr("backups.restored"));
             } else {
-                self.feedback(ui, "恢复失败，请检查副本");
+                self.feedback(ui, tr("backups.restore_error"));
             }
         }
         let choices = self
@@ -56,7 +61,7 @@ impl Session {
             .borrow_mut()
             .labels(&self.dir)
             .unwrap_or_else(|_| {
-                self.feedback(ui, "无法读取历史副本");
+                self.feedback(ui, tr("backups.read_error"));
                 Vec::new()
             });
         ui.set_history_entries(model(choices));
@@ -83,6 +88,41 @@ impl Session {
             .collect();
         ui.set_notes(model(rows));
         ui.set_note_count(memo.notes.len() as i32);
+    }
+
+    pub(super) fn relabel_memo(&self, ui: &App) {
+        if !ui.get_pad() || ui.get_masked() {
+            return;
+        }
+        if ui.get_search_open() {
+            self.search(ui, &ui.get_search_query());
+        }
+        if ui.get_editing_note() {
+            if let Some(index) = self.note_index.get() {
+                let key = if self.note_saved_here.get() {
+                    "notes.saved"
+                } else {
+                    "notes.updated"
+                };
+                let status = if self.note_pending.get() {
+                    tr(if ui.get_memo_error() {
+                        "save.failed"
+                    } else {
+                        "save.saving"
+                    })
+                    .into()
+                } else {
+                    let time = self.memo.borrow().notes[index].updated_at;
+                    msg!(key, time = memo::timestamp(time, false))
+                };
+                ui.set_note_status(status.into());
+            }
+            if ui.get_note_preview().row_count() > 0 {
+                ui.set_note_preview(model(memo::preview::render(&ui.get_note_body())));
+            }
+        } else if ui.get_notes_tab() {
+            self.show_note_list(ui);
+        }
     }
 
     pub(super) fn leave_editor(&self, ui: &App) -> bool {
@@ -129,7 +169,11 @@ impl Session {
             self.note_index.set(Some(index as usize));
             ui.set_note_body(note.content.as_str().into());
             ui.set_note_status(
-                format!("更新于 {}", memo::timestamp(note.updated_at, false)).into(),
+                msg!(
+                    "notes.updated",
+                    time = memo::timestamp(note.updated_at, false)
+                )
+                .into(),
             );
             ui.set_note_pinned(note.pinned);
         } else {
@@ -137,6 +181,7 @@ impl Session {
         }
         self.copy_timer.stop();
         ui.set_copy_status("".into());
+        self.note_saved_here.set(false);
         ui.set_editing_note(true);
     }
 
@@ -162,15 +207,16 @@ impl Session {
             ui.set_note_count(memo.notes.len() as i32);
         }
         self.note_pending.set(true);
-        ui.set_note_status("保存中…".into());
+        ui.set_note_status(tr("save.saving").into());
         self.schedule_save(ui);
     }
 
     pub(super) fn note_saved(&self, ui: &App) {
         if self.note_pending.replace(false) {
+            self.note_saved_here.set(true);
             if let Some(index) = self.note_index.get() {
                 let time = self.memo.borrow().notes[index].updated_at;
-                ui.set_note_status(format!("已保存 {}", memo::timestamp(time, false)).into());
+                ui.set_note_status(msg!("notes.saved", time = memo::timestamp(time, false)).into());
             }
         }
     }
@@ -191,11 +237,11 @@ impl Session {
                 == Some(text);
         ui.set_copy_status(
             if paused {
-                "已请求复制"
+                tr("clips.requested")
             } else if copied {
-                "已复制"
+                tr("clips.copied")
             } else {
-                "剪贴板不可用"
+                tr("clips.error")
             }
             .into(),
         );
@@ -222,7 +268,7 @@ impl Session {
             } else {
                 let rendered = memo::preview::render(&ui.get_note_body());
                 if rendered.is_empty() {
-                    self.feedback(ui, "暂无预览内容");
+                    self.feedback(ui, tr("notes.no_preview"));
                     return;
                 }
                 ui.set_note_preview(model(rendered));

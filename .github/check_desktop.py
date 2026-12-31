@@ -317,7 +317,7 @@ def verify(binary, temp):
         wait_for(is_above, "window manager did not apply default pin")
         wait_for(lambda: abs(alpha(win, 170, 8) - 230) <= 2, "default glass opacity")
         # The new button must never initiate a move or change the pin.
-        click(213, 19)
+        click(198, 19)
         setting("theme", '"light"')
         wait_for(lambda: abs(alpha(win, 170, 8) - 245) <= 2, "day opacity")
         assert is_above() and int(geometry()["WIDTH"]) == 320
@@ -329,7 +329,7 @@ def verify(binary, temp):
         day = capture(win)
         assert contrast(day, (22, 84, 175, 26), 0) >= 4.5
         assert contrast(day, (18, 352, 96, 27), 0) >= 4.5
-        click(213, 19)
+        click(198, 19)
         setting("theme", '"dark"')
         height(391)
         click(36, 19)
@@ -353,16 +353,16 @@ def verify(binary, temp):
         output("xdotool", "mousemove", "--window", win, 176, 19, "mousedown", 1, "sleep", ".2",
                "mousemove_relative", "--", 55, 35, "sleep", ".2", "mouseup", 1)
         wait_for(lambda: int(geometry()["X"]) >= int(before["X"]) + 40, "native toolbar drag failed")
-        click(240, 19)
+        click(222, 19)
         wait_for(lambda: not is_above(), "native unpin failed")
         setting("always_on_top", "false")
-        click(269, 19)
+        click(247, 19)
         height(428)
         click(151, 54)
         setting("ui_scale_percent", "85")
         height(364)
         assert int(geometry()["WIDTH"]) == 272
-        click(181, 16)
+        click(168, 16)
         setting("theme", '"light"')
         height(364)
         # Exercise the compact text on the actual composited window. Keep
@@ -374,7 +374,7 @@ def verify(binary, temp):
             wait_for(legible, f"faint daylight labels at {areas}")
 
         day_text((57, 39, 43, 14), (111, 39, 35, 14), (151, 39, 35, 14))
-        click(100, 122)  # Monitor settings at 85% scale
+        click(100, 144)  # Monitor settings at 85% scale
         click(206, 231)  # Network switch
         hidden("gpu", "network")
         assert card_list("order") == ["cpu", "memory", "storage", "network", "gpu"]
@@ -408,14 +408,14 @@ def verify(binary, temp):
         day_text((13, 7, 24, 16), (96, 7, 27, 16))
         output("xdotool", "mousemove", "--window", win, 153, 16, "click", "--repeat", 2, "--delay", 150, "1")
         height(264)
-        click(228, 16)
+        click(210, 16)
         height(364)
-        click(181, 16)
+        click(168, 16)
         setting("theme", '"dark"')
         assert not is_above()
         click(30, 16)
         height(264)
-        click(228, 16)
+        click(210, 16)
         height(364)
         click(170, 46)
         setting("ui_scale_percent", "100")
@@ -426,7 +426,7 @@ def verify(binary, temp):
         key("ctrl+shift+p")
         setting("privacy_mask", "false")
         def group(i):
-            click(118, 95 + i * 48)
+            click(118, 131 + i * 38)
 
         def toggle_option(y, name, default):
             for state in [not default, default]:
@@ -459,7 +459,7 @@ def verify(binary, temp):
         click(274, 241)
         setting("high_contrast", "true")
         for mode, backdrop in [("light", 0), ("dark", 255)]:
-            click(213, 19)
+            click(198, 19)
             setting("theme", f'"{mode}"')
             wait_for(lambda: contrast(capture(win), (271, 239, 22, 5), backdrop) >= 5,
                      "switch thumb disappeared in high contrast")
@@ -473,7 +473,7 @@ def verify(binary, temp):
         wait_for(lambda: abs(alpha(win, 170, 8) - 191) <= 3, "fade after leaving dashboard")
         output("xdotool", "mousemove", "--window", win, 175, 20)
         wait_for(lambda: abs(alpha(win, 170, 8) - 230) <= 2, "restore on entry")
-        click(269, 19)
+        click(247, 19)
         height(428)
         group(0)
         click(274, 268)
@@ -486,9 +486,9 @@ def verify(binary, temp):
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "slider drag did not update window alpha")
         toggle_option(322, "snap", True)
         toggle_option(349, "edge_hide", False)
-        click(213, 19)
+        click(198, 19)
         wait_for(lambda: abs(alpha(win, 170, 8) - day_alpha) <= 2, "day opacity lost")
-        click(213, 19)
+        click(198, 19)
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "night opacity lost")
         print("Day/night, compact toolbar, independent opacity, accents, contrast and pointer fade passed.", flush=True)
         # A second launch must rescue an input-transparent window without
@@ -500,7 +500,7 @@ def verify(binary, temp):
         subprocess.run([binary], env=env, check=True, timeout=5)
         win = window(app)
         height(310)
-        click(269, 19)
+        click(247, 19)
         height(428)
         group(1)
         for x, n in [(246, 2), (280, 3), (209, 1)]:
@@ -514,7 +514,7 @@ def verify(binary, temp):
         hidden("storage", "network", "gpu")
         click(36, 19)
         height(178)
-        click(269, 19)
+        click(247, 19)
         height(428)
         group(1)
         click(265, 164)  # all cards
@@ -534,14 +534,14 @@ def verify(binary, temp):
                 except FileNotFoundError:
                     continue  # A short-lived unrelated thread may have exited.
                 assert not name.startswith("pulse-gpu"), "GPU worker without a discrete adapter"
-        click(269, 19)
+        click(247, 19)
         height(428)
         group(1)
         if has_gpu:
             click(242, 299)  # GPU switch, clear of the move-to-top button
         hidden("gpu")
         toggle_option(332 if has_gpu else 305, "snapshots", False)
-        group(0)  # The open group scrolls its heading into view.
+        click(118, 95)  # Close the group at the top of the scroll area.
         group(2)
         click(150, 181)
         wait_for(lambda: "selected = " in settings.read_text(), "interface selection failed")
@@ -561,41 +561,41 @@ def verify(binary, temp):
         setting("alerts_enabled", "true")
         toggle_option(337, "pressure_alerts", True)
         setting("alerts_enabled", "true")
-        group(0)
+        click(118, 95)
         group(3)
         def mini_options():
             values = re.search(r'^mini_metrics\s*=\s*\[([^\]]+)\]', settings.read_text(), re.M)
             return re.findall(r'"(\w+)"', values[1]) if values else []
-        click(258, 177)
+        click(258, 137)
         wait_for(lambda: mini_options() == ["cpu", "memory", "network"], "Mini network layout")
-        click(204, 177)
+        click(204, 137)
         wait_for(lambda: mini_options() == ["cpu", "memory", "timer"], "Mini focus layout")
-        click(112, 139)
+        click(112, 95)
         group(4)
         autostart = temp / "autostart" / "pulse_pad.desktop"
-        click(274, 203)
+        click(274, 141)
         wait_for(autostart.exists, "autostart toggle failed")
         assert 'StartupWMClass=pulse_pad' in autostart.read_text()
-        click(274, 203)
+        click(274, 141)
         wait_for(lambda: not autostart.exists(), "autostart entry survived toggle")
-        assert contrast(capture(win), (87, 226, 20, 20)) >= 2.5
-        toggle_option(236, "close_to_tray", False)
-        toggle_option(269, "tray_cpu", False)
-        click(112, 161)
+        assert contrast(capture(win), (87, 168, 20, 20)) >= 2.5
+        toggle_option(178, "close_to_tray", False)
+        toggle_option(215, "tray_cpu", False)
+        click(112, 95)
         group(5)
         toggle_option(136, "filter_sensitive", True)
-        group(0)
+        click(118, 95)
         group(6)
-        toggle_option(236, "auto_check_updates", False)
-        click(105, 271)
+        toggle_option(140, "auto_check_updates", False)
+        click(105, 175)
         key("ctrl+a")
         entered("invalid-repository")
         setting("github_repo", '"invalid-repository"')
         def status_pixels():
             pixel = capture(win)
-            return tuple(pixel(x, y) for y in range(307, 359) for x in range(23, 216))
+            return tuple(pixel(x, y) for y in range(196, 248) for x in range(23, 216))
         before_check = status_pixels()
-        click(61, 383)
+        click(61, 347)
         wait_for(lambda: status_pixels() != before_check, "update card did not show repository error")
         click(36, 19)
         height(310)
@@ -660,7 +660,7 @@ def verify(binary, temp):
                 observe(0.3)
             click(145, y)
             height(310)
-        click(269, 19)
+        click(247, 19)
         height(428)
         group(1)
         click(130, 191)
@@ -671,7 +671,7 @@ def verify(binary, temp):
         hidden("cpu", "gpu")
         click(36, 19)
         height(244)
-        click(269, 19)
+        click(247, 19)
         group(1)
         click(130, 218)
         click(282, 218)
@@ -720,7 +720,7 @@ def verify(binary, temp):
         assert read_memo()["tasks"][0].get("remind_at"), "task focus replaced the reminder"
         click(285, 142)
         wait_for(lambda: not read_memo()["tasks"], "delete failed")
-        click(269, 19)
+        click(247, 19)
         height(428)
         click(81, 19)
         height(391)
@@ -818,9 +818,9 @@ def verify(binary, temp):
         win = window(app)
         wait_for(is_above, "pin lost after restart")
         wait_for(lambda: abs(alpha(win, 170, 8) - 184) <= 4, "saved opacity lost after restart")
-        click(213, 19)
+        click(198, 19)
         wait_for(lambda: abs(alpha(win, 170, 8) - day_alpha) <= 2, "saved day opacity lost after restart")
-        click(213, 19)
+        click(198, 19)
         setting("theme", '"dark"')
         key("ctrl+2")
         height(391)
@@ -1360,7 +1360,7 @@ def verify_retina(binary, temp):
                  "2x launch did not restore compact dimensions")
         # Check the live ARGB surface at the most transparent daylight setting.
         # Keep the pointer in the toolbar until all four idle cards are sampled.
-        output("xdotool", "mousemove", "--window", win, 362, 32, "click", 1)
+        output("xdotool", "mousemove", "--window", win, 336, 32, "click", 1)
         wait_for(lambda: abs(alpha(win, 289, 14) - 128) <= 2, "compact daylight panel")
         day = capture(win)
         levels = [day(170, round(y * 1.7)) >> 24 for y in (72, 138, 204, 270)]
@@ -1368,10 +1368,10 @@ def verify_retina(binary, temp):
         assert contrast(day, (179, 80, 55, 31), 0) >= 4.5
         output("xdotool", "mousemove", "--window", win, 170, 122)
         wait_for(lambda: 211 <= alpha(win, 170, 122) <= 222, "compact daylight hover")
-        output("xdotool", "mousemove", "--window", win, 362, 32, "click", 1)
+        output("xdotool", "mousemove", "--window", win, 336, 32, "click", 1)
         wait_for(lambda: abs(alpha(win, 289, 14) - 230) <= 2, "compact night panel")
         print(f"2x daylight at 50%: collapsed card alpha {levels} / 255", flush=True)
-        output("xdotool", "mousemove", "--window", win, 457, 32, "click", 1)
+        output("xdotool", "mousemove", "--window", win, 420, 32, "click", 1)
         wait_for(lambda: "544x728" in output("xdotool", "getwindowgeometry", win), "2x compact settings")
         output("xdotool", "mousemove", "--window", win, 340, 92, "click", 1)
         wait_for(lambda: "640x856" in output("xdotool", "getwindowgeometry", win), "2x standard settings")

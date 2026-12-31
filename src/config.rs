@@ -19,6 +19,8 @@ pub struct Network {
     pub exclude: Vec<String>,
     pub aliases: BTreeMap<String, String>,
     pub overrides: BTreeMap<String, bool>,
+    #[serde(flatten)]
+    extensions: toml::Table,
 }
 
 impl Default for Network {
@@ -33,6 +35,7 @@ impl Default for Network {
                 .collect(),
             aliases: BTreeMap::new(),
             overrides: BTreeMap::new(),
+            extensions: toml::Table::new(),
         }
     }
 }
@@ -92,6 +95,7 @@ enum AccentDef {
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub language: crate::i18n::Language,
     pub focus_minutes: u64,
     pub mini_metrics: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -137,11 +141,16 @@ pub struct Config {
     pub order: Vec<String>,
     pub hidden: Vec<String>,
     pub network: Network,
+    // Writing a language preference must also preserve user-defined sections
+    // and settings introduced by other versions of the desktop application.
+    #[serde(flatten)]
+    pub(crate) extensions: toml::Table,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: Default::default(),
             focus_minutes: 25,
             mini_metrics: vec!["cpu".into(), "memory".into(), "timer".into()],
             remote_hosts: Vec::new(),
@@ -178,6 +187,7 @@ impl Default for Config {
             order: CARDS.map(String::from).to_vec(),
             hidden: vec!["gpu".into()],
             network: Network::default(),
+            extensions: toml::Table::new(),
         }
     }
 }

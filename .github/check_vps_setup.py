@@ -117,7 +117,7 @@ class Installer(unittest.TestCase):
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         if not upgrade:
-            self.assertEqual("安装成功" in result.stdout, success)
+            self.assertEqual("Installation complete." in result.stdout, success)
         if self.key.exists():
             self.assertFalse(self.key.read_text().strip() in result.stdout + result.stderr)
         if success and not upgrade:
@@ -128,16 +128,40 @@ class Installer(unittest.TestCase):
         self.asset.write_bytes(data)
         self.sums.write_text(f"{sha256(data).hexdigest()}  {ASSET}\n")
 
+    def test_localized_guide_keeps_all_messages_literal(self):
+        body, env = self.fixture()
+        marker = "done <<'PULSEPAD_MESSAGES'\n"
+        head, rest = body.split(marker)
+        block, tail = rest.split("PULSEPAD_MESSAGES\n")
+        keys = [line.split("\t", 1)[0] for line in block.splitlines()]
+        catalogs = sorted(Path("locales").glob("*.tsv"))
+        self.assertEqual(len(catalogs), 8)
+        for path in catalogs:
+            with self.subTest(language=path.stem):
+                entries = dict(line.split("\t") for line in path.read_text().splitlines())
+                messages = {key: entries["service." + key] for key in keys}
+                messages["check"] += " $(echo unsafe > evaluated) `echo unsafe` $HOME ' \""
+                localized = "".join(f"{key}\t{value}\n" for key, value in messages.items())
+                script = head + marker + localized + "PULSEPAD_MESSAGES\n" + tail
+                command = f"bash -s -- install <<'PULSEPAD_SETUP'\n{script}\nPULSEPAD_SETUP\n"
+                result = subprocess.run(["bash"], input=command, cwd=self.home, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0)
+                self.assertIn(messages["check"], result.stdout)
+                self.assertIn(messages["installed"], result.stdout)
+                self.assertFalse((self.home / "evaluated").exists())
+                self.assertFalse(self.key.read_text().strip() in result.stdout + result.stderr)
+
     def test_upgrade_preserves_credentials_ledger_and_service_and_skips_repeat(self):
         self.install()
         ledger = self.key.with_name("agent-traffic.json")
         ledger.write_bytes(b"accounting")
         saved = {p: p.read_bytes() for p in [self.key, self.service, ledger]}
         self.candidate()
-        self.assertIn("更新成功", self.install(upgrade=True).stdout)
+        self.assertIn("Update complete.", self.install(upgrade=True).stdout)
         self.assertEqual(self.bin.read_bytes(), CANDIDATE)
         self.assertEqual(self.bin.stat().st_mode & 0o777, 0o700)
-        self.assertIn("不需要替换", self.install(upgrade=True).stdout)
+        self.assertIn("No replacement needed.", self.install(upgrade=True).stdout)
         actions = self.actions.read_text()
         self.assertEqual(actions.count("systemctl --user restart " + UNIT), 1)
         self.assertEqual(actions.count("daemon-reload"), 1)
@@ -157,7 +181,7 @@ class Installer(unittest.TestCase):
         self.candidate(b"#!/bin/bash\necho 'uptime traffic daily'\nexit 1\n")
         self.install(upgrade=True, success=False)
         self.candidate(b"#!/bin/bash\necho 'old'\n")
-        self.assertIn("每日流量", self.install(upgrade=True, success=False).stderr)
+        self.assertIn("daily traffic", self.install(upgrade=True, success=False).stderr)
         self.assertEqual(self.bin.read_bytes(), b"fixture")
         self.assertNotIn("restart ", self.actions.read_text())
         self.assertEqual(list(self.bin.parent.iterdir()), [self.bin])
@@ -168,7 +192,7 @@ class Installer(unittest.TestCase):
         with self.service.open() as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             attempt = self.install(upgrade=True, success=False)
-        self.assertIn("正在更新", attempt.stderr)
+        self.assertIn("Update in progress.", attempt.stderr)
         self.assertEqual(self.bin.read_bytes(), b"fixture")
         self.assertNotIn("restart ", self.actions.read_text())
 
@@ -177,7 +201,7 @@ class Installer(unittest.TestCase):
         self.candidate()
         for case in ("restart-failed", "no-listener"):
             result = self.install(root=True, case=case, upgrade=True, success=False)
-            self.assertIn("已还原", result.stderr)
+            self.assertIn("Previous binary restored.", result.stderr)
             self.assertFalse((self.home / "not-ready").exists())
             self.assertEqual(self.bin.read_bytes(), b"fixture")
             self.assertEqual(list(self.bin.parent.iterdir()), [self.bin])

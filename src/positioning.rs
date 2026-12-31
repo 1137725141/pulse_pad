@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{
     winit::{dpi::PhysicalPosition, window::Window},
     App, Session, WinitWindowAccessor,
@@ -278,7 +279,7 @@ impl Session {
             .with_winit_window(|w| w.set_cursor_hittest(!enabled).is_ok())
             != Some(true)
         {
-            self.feedback(ui, "暂不支持");
+            self.feedback(ui, tr("window.unsupported"));
             return;
         }
         self.position.input_changed.set(true);
@@ -286,7 +287,14 @@ impl Session {
         if enabled && ui.get_settings() {
             self.toggle_settings(ui);
         }
-        self.feedback(ui, if enabled { "已穿透" } else { "已恢复" });
+        self.feedback(
+            ui,
+            if enabled {
+                tr("window.passing")
+            } else {
+                tr("window.restored")
+            },
+        );
     }
     pub fn mini_jump(self: &Rc<Self>, ui: &App, x: f32) {
         if !ui.get_mini() || ui.get_task_clock().task > 0 {

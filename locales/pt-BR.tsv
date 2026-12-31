@@ -1,0 +1,861 @@
+about.built	Feito com Rust e Slint
+about.contents	Índice
+about.copy_document	Copiar tudo
+about.copyright	© Colaboradores do PulsePad
+about.failed	Não foi possível abrir o navegador. Copie o link.
+about.issue	Relatar um problema
+about.license	Licença de código aberto
+about.next	Próxima
+about.no_warranty	Redistribuição permitida · Sem garantia
+about.original	Textos originais
+about.previous	Anterior
+about.repo	Repositório no GitHub
+about.star	Dê uma estrela no GitHub
+about.summary	Monitor de sistema leve e ferramentas de produtividade
+about.third	Avisos de terceiros
+about.title	Sobre o PulsePad
+agent.copy_local	Copiar comando local
+agent.copy_vps	Copiar comando de atualização
+agent.github	GitHub. Mantém ajustes e token.
+agent.how	Atualizar
+agent.local_build	Build local
+agent.no_adapter	Nenhuma interface disponível
+agent.no_daily	O agente não enviou o tráfego diário.
+agent.no_totals	Sem tempo de atividade ou tráfego.
+agent.no_usage	Tráfego não informado
+agent.old	A v1.5.0 não mede o tráfego. Aguarde a próxima versão ou compile localmente.
+agent.paste_local	Cole na pasta do código no Ubuntu.
+agent.paste_vps	Cole no VPS com a conta de instalação.
+agent.platform	Para Ubuntu x86_64 instalado pelo guia.
+agent.reconnect	Offline · atualiza ao reconectar
+agent.release	Versão estável
+agent.requires	Exige build Linux x86_64. Mantém o token.
+agent.totals_only	Só hoje e este mês
+agent.update	Atualizar agente
+agent.upload	Informe a conta original e o endereço SSH.
+agent.wait	Aguardando a primeira leitura…
+alert.disk	Menos de 10% livre no disco do sistema
+alert.memory	A pressão de memória continua crítica
+alert.recovered	Monitoramento retomado após {elapsed}
+alert.temperature	A temperatura da CPU continua alta
+alert.unreachable	Monitoramento offline há pelo menos {minutes} min
+alert.usage	O uso de memória continua acima de 90%
+backups.clear	Limpar
+backups.clear_error	Falha ao limpar. Verifique as cópias.
+backups.clear_hint	Apaga só os backups. Os dados atuais ficam.
+backups.cleared	Backups apagados
+backups.confirm_clear	Confirmar
+backups.empty	Até 5 cópias locais após edições
+backups.failed	Falha ao salvar backup
+backups.focus	Primeiro pare o timer vinculado
+backups.read_error	Falha ao ler backups
+backups.replace	Substituir
+backups.replace_hint	Faz backup e substitui todas as tarefas e notas.
+backups.restore	Restaurar
+backups.restore_error	Falha ao restaurar. Verifique o backup.
+backups.restore_hint	Mantém favoritos e estatísticas de foco.
+backups.restored	Tarefas e notas restauradas
+backups.title	Tarefas e notas · Cópias
+battery.ac	Na tomada
+battery.charging	Carregando
+battery.cycles	Ciclos: {c}
+battery.discharging	Na bateria
+battery.estimate	~{hours}h{minutes}m {state}
+battery.health	Saúde {health}%
+battery.label	Bateria · {value}
+battery.left	restantes
+battery.toggle	Alternar detalhes da bateria
+battery.until	até 100%
+battery.watts	Potência {power} W
+card.masked_app	App {id}
+card.memory	MEMÓRIA
+card.network	REDE
+card.storage	DISCO /
+chart.diagnosis	Diagnóstico
+chart.empty	Sem dados nesse período\nAtualização automática
+chart.gaps	Lacunas sem dados
+chart.link	Latência
+chart.resources	Recursos
+city.hkg	Hong Kong
+city.hz	Hangzhou
+city.sel	Seul
+city.sin	Singapura
+city.syd	Sydney
+city.tok	Tóquio
+city.tpe	Taipé
+clips.after	Limpar em {value} min
+clips.clear	Limpar
+clips.copied	Copiado
+clips.empty	O texto copiado é apagado ao sair
+clips.error	Falha ao copiar
+clips.expiry	Clique para mudar a duração do histórico temporário
+clips.favorite	Salvar nos favoritos locais
+clips.filter	Filtrar possíveis códigos e chaves
+clips.note	+ Nota
+clips.on_exit	Limpar ao sair
+clips.pause	Pausa 10 min
+clips.paused	Pausado. Novas cópias não serão salvas.
+clips.plain	Texto puro
+clips.removed	Removido dos favoritos
+clips.requested	Cópia solicitada
+clips.resume	Retomar · {value}m
+clips.saved	Salvo nos favoritos
+clips.star	☆ Salvar
+clips.starred	★ Favorito
+clips.task	+ Tarefa
+clips.to_note	Salvo como nota
+clips.to_task	Adicionado às tarefas
+clips.unstar	Remover dos favoritos
+clips.warning	Pode falhar. Pause antes de copiar dados sensíveis.
+common.add	Adicionar
+common.all	Todos
+common.apply	Aplicar
+common.back	Voltar
+common.back_arrow	← Voltar
+common.cancel	Cancelar
+common.collapse	Fechar
+common.copy	Copiar
+common.hide	Ocultar {value}
+common.off	Não
+common.ok	OK
+common.on	Sim
+common.open	Abrir
+common.previous	‹ Voltar
+common.refresh	Atualizar
+common.save	Salvar
+common.stop	Parar
+common.temporary	Temp.
+common.unavailable	Indisponível
+common.unreadable	Falha ao ler
+common.view	Ver {value}
+cpu.core	Núcleo {value}
+diagnosis.address	Endereço do agente inválido
+diagnosis.address_next	Confira endereço e porta em Editar host.
+diagnosis.address_reason	Ainda sem conexão com o destino.
+diagnosis.auth	Autenticação recusada
+diagnosis.auth_next	Confira se os dois tokens coincidem.
+diagnosis.auth_reason	O serviço respondeu sem dados de recursos.
+diagnosis.both_failed	Nenhuma das rotas forneceu dados para identificar a causa.
+diagnosis.check_agent	Confira as redes local e privada, o agente e os eventos.
+diagnosis.check_host	Confira endereço, porta e estado do serviço.
+diagnosis.connect_failed	Falha na conexão
+diagnosis.connect_timeout	Conexão expirou
+diagnosis.cpu	Uso alto da CPU agora
+diagnosis.cpu_next	Confira as tendências e o ranking da CPU para ver se persiste.
+diagnosis.cpu_reason	CPU acima de 90%. Pode ser um pico breve.
+diagnosis.credentials	Faltam credenciais
+diagnosis.credentials_next	Edite o token do host ou confira o arquivo local.
+diagnosis.credentials_reason	Não foi possível ler as credenciais do host.
+diagnosis.disk	Pouco espaço em disco
+diagnosis.disk_free	Menos de 10% livre na partição raiz.
+diagnosis.disk_next	Abra o disco para ver as maiores pastas.
+diagnosis.disk_used	Partição raiz com mais de 90% de uso.
+diagnosis.elevated	Pressão de memória alta
+diagnosis.elevated_next	Compare o histórico com PSI e swap, se disponíveis.
+diagnosis.elevated_reason	A pressão subiu sem atingir o nível crítico.
+diagnosis.healthy	Medições recentes normais
+diagnosis.healthy_agent	Conectado. Resumo de recursos recebido.
+diagnosis.healthy_port	Conectado. Só esta porta é monitorada.
+diagnosis.hot	Temperatura alta da CPU
+diagnosis.hot_next	Confira a carga contínua e a refrigeração.
+diagnosis.hot_reason	O agente registrou mais de 88°C.
+diagnosis.load	Carga contínua de CPU
+diagnosis.load_next	Compare o ranking da CPU com as tendências de recursos.
+diagnosis.load_reason	Após o alerta, a CPU continua acima de 90%.
+diagnosis.local_network	Rede local indisponível
+diagnosis.local_next	Restaure a rede local e confira o host.
+diagnosis.local_reason	Sem interface local. Contagem de interrupção pausada.
+diagnosis.no_connection	A falha de conexão não confirma que o host esteja desligado.
+diagnosis.paused	Monitoramento pausado
+diagnosis.paused_next	Retome o monitoramento e aguarde nova amostra.
+diagnosis.paused_reason	O estado não é avaliado durante a pausa.
+diagnosis.pressure	Pressão de memória crítica
+diagnosis.pressure_next	Compare o uso por processo, o swap e o histórico.
+diagnosis.pressure_reason	O agente detectou alta pressão de memória.
+diagnosis.private	É preciso um endereço privado
+diagnosis.private_next	Use o IP privado do agente. A porta pública só mede latência.
+diagnosis.private_reason	O endereço está fora da rede privada permitida.
+diagnosis.public	Falha na conexão pública
+diagnosis.public_next	Confira a porta pública e a rota da rede.
+diagnosis.public_reason	Dados recebidos. O teste público falhou.
+diagnosis.ram	Uso alto de memória
+diagnosis.ram_next	Confira tendências e processos. O uso não mede a espera.
+diagnosis.ram_reason	Sem medição de pressão. Alerta por uso.
+diagnosis.relay	Conexão via retransmissor
+diagnosis.relay_next	Confira a latência. Um retransmissor por si só não indica falha.
+diagnosis.relay_reason	O retransmissor em uso pode alongar a rota.
+diagnosis.review	Veja variações e falhas no histórico de latência.
+diagnosis.service	Erro no serviço do agente
+diagnosis.service_next	Confira a porta, a versão do agente e os logs.
+diagnosis.service_reason	Porta acessível. Sem resumo válido de recursos.
+diagnosis.silent	Conectado, sem primeiro byte
+diagnosis.silent_next	Escolha um serviço que envie dados primeiro.
+diagnosis.silent_reason	Com proxy ou túnel, o tempo TCP pode ser enganoso.
+diagnosis.slow	Latência alta agora
+diagnosis.slow_next	Veja a tendência de 5 min e as estatísticas de 24 h.
+diagnosis.slow_reason	Conectado. Uma medição só não identifica a causa.
+diagnosis.stale	Dados desatualizados
+diagnosis.stale_next	Confira os relógios e o agente. Aguarde novos dados.
+diagnosis.stale_reason	A amostra é antiga ou os relógios estão dessincronizados.
+diagnosis.timeout	Sem resposta a tempo
+diagnosis.timeout_next	Confira o estado e a carga do agente e a latência.
+diagnosis.timeout_reason	TCP conectado. A resposta não chegou a tempo.
+diagnosis.unreachable	Rede privada inacessível
+diagnosis.unreachable_next	Confira as duas conexões privadas e o agente.
+diagnosis.unreachable_reason	A porta pública respondeu há pouco. O agente não.
+diagnosis.wait	Aguardando dados
+diagnosis.wait_next	Atualização automática após a primeira solicitação.
+diagnosis.wait_public	Sem teste público recente. Volte à visão geral para atualizar.
+diagnosis.wait_reason	Ainda não há medições da rede.
+diagnosis.warm	Iniciando o agente
+diagnosis.warm_next	Aguarde a próxima medição automática.
+diagnosis.warm_reason	Conectado. Aguardando o primeiro resumo completo.
+disk.deltas	Livre · hoje {today}   7d {week}
+event.agent	Acessível. Confira o serviço do agente.
+event.auth	Falha de autenticação
+event.cpu	CPU acima de 90% por 1 minuto
+event.cpu_below	CPU abaixo de 85%
+event.direct	De retransmissor para direto
+event.disk	Uso de disco acima de 90%
+event.disk_normal	Espaço em disco recuperado
+event.down	Monitoramento interrompido
+event.duration	Interrupção de {elapsed}
+event.empty	Nenhum evento nas últimas 24 h
+event.estimate	Previsão {used} / {limit} GB
+event.forecast	Previsão de {used}, pode passar de {limit} GB
+event.high_cpu	Carga alta de CPU
+event.low_cpu	CPU normalizada
+event.low_disk	Pouco espaço em disco
+event.may_exceed	Risco de exceder a franquia
+event.minute	Acima de 90% por 1 minuto
+event.percent	{tier}% da franquia usada
+event.ping	Privada  {before} → {after} ms
+event.quota	{tier}% da franquia · {used} / {limit} GB
+event.recent	Eventos
+event.relay	De direto para retransmissor
+event.root_high	Uso da raiz acima de 90%
+event.root_low	Uso da raiz abaixo de 85%
+event.route	Retransmissor alterado
+event.three	3 falhas de conexão seguidas
+event.token	Acessível. Atualize o token do host.
+event.total	24 h · {value}
+event.up	Monitoramento retomado
+event.used	Uso {used} / {limit} GB
+focus.active	Em foco
+focus.another	Nova sessão
+focus.break_over	Fim da pausa. Que tal voltar ao foco?
+focus.complete	Hoje: {rounds} × · {time} min\nSó sessões concluídas
+focus.confirm	Confirmar reinício
+focus.control	Pause, retome ou pare no Mini.
+focus.day	{value}
+focus.explain	Inicie no Mini e decida no fim se concluiu.
+focus.finished	Tempo esgotado. Conclua ou descanse no Mini.
+focus.length	Duração da sessão
+focus.recent	Foco nos últimos 7 dias
+focus.replace	O timer atual será encerrado. Clique de novo para confirmar.
+focus.return	Voltar ao timer
+focus.rounds.one	{count} sessão
+focus.rounds.other	{count} sessões
+focus.short	{rounds} × · {time}m ›
+focus.start	Iniciar foco
+focus.stats	Foco ›
+focus.time_up	Sessão concluída. Faça uma pausa.
+focus.title	Foco
+focus.today	Hoje {rounds} × · {time}m ›
+focus.totals	Tarefa: {task} min · Hoje: {today} min
+focus.week	Foco · 7 dias
+folder.copy	Copiar
+folder.copy_desc	Copiar caminho da pasta atual
+folder.empty	Nenhuma pasta legível
+folder.invalid	Caminho contém bytes não textuais
+folder.open_desc	Abrir a pasta no gerenciador de arquivos
+folder.open_failed	Não foi possível abrir o gerenciador de arquivos
+folder.root	Raiz
+folder.root_scan	Analisando raiz…
+folder.scanning	Analisando pastas…
+folder.stopped	Parado. Atualize para tentar de novo.
+folder.up	← Subir
+gpu.clock	Frequência
+gpu.device	GPU dedicada · {value}
+gpu.discrete	Dedicada
+gpu.driver_error	Falha ao ler dados do driver NVIDIA
+gpu.idle	Nenhum processo usa esta GPU
+gpu.incomplete	Faltam dados de alguns processos
+gpu.model_only	Só o modelo da GPU está disponível
+gpu.next	Próxima GPU
+gpu.no_processes	Dados de processos indisponíveis
+gpu.not_loaded	Driver NVIDIA ausente ou inacessível
+gpu.nvml	Falha ao carregar NVIDIA NVML
+gpu.offline	Sem dados
+gpu.permission	Sem permissão para ler a GPU NVIDIA
+gpu.processes	Processos da GPU
+gpu.some	Lista parcial
+gpu.version	Versões NVIDIA e NVML incompatíveis
+gpu.vram	VRAM
+host.enter_address	Informe o endereço e, se quiser, a porta
+host.existing_service	Use um serviço público, nunca a porta do agente
+host.exists	Endereço já adicionado
+host.limit	Adicione até 3 hosts
+host.name_length	Nome limitado a 32 caracteres
+host.permissions	Falha ao salvar. Confira as permissões.
+host.port_range	Use uma porta entre 1 e 65535
+host.public_required	Informe o host ou IP público e a porta
+host.retry	Volte à lista e tente novamente
+host.return_usage	Volte aos ajustes de tráfego
+host.select	Selecione um host
+host.select_agent	Selecione um host com agente
+host.token_changed	O endereço mudou. Insira o token novamente.
+host.token_invalid	Confira o token. Espaços não são permitidos.
+host.token_required	Insira um token ou escolha só latência
+host.unmask	Desative a máscara de privacidade primeiro
+link.agent	Agente
+link.coverage	{value} · falhas em branco
+link.diagnose	Estado
+link.invalid	Revisar
+link.latency	Latência
+link.next	Ver próxima mudança de rota
+link.offline	Offline
+link.overview	Resumo
+link.primary	Principal
+link.private	Privada
+link.public	Pública
+link.resources	Uso
+link.short	‹ Voltar a 5 min
+link.silent	Sem resp.
+link.timeout	Expirou
+link.wait	Aguardando dados de latência…
+mask.app	App {value}
+mask.directory	Pasta {value}
+mask.process	Processo {value}
+memo.clips	Cópias
+memo.notes	Notas
+memo.search	Pesquisar em tudo
+memo.tasks	Tarefas
+metric.disk	Disco
+metric.peak	Pico {value}
+metric.ram	RAM
+mini.again	Repetir
+mini.break_end	Pausa feita
+mini.break_time	Pausa de 5 min
+mini.cancel	Cancelar alterações
+mini.done	Feito
+mini.duration	Duração em minutos, 1 a 99
+mini.edit	Ajustar duração
+mini.end	Encerrar sessão
+mini.finish	Concluir tarefa
+mini.focus	Temporizador
+mini.focus_end	Concluído
+mini.minutes	min
+mini.pause	Pausar foco · {value}
+mini.repeat	Outra sessão
+mini.reset	Zerar
+mini.rest	Pausa
+mini.restart	Reiniciar
+mini.resume	Retomar foco · {value}
+mini.start	Iniciar foco · {value}
+mini.stop	Parar temporizador
+monitor.empty	Escolha cartões em Ajustes
+monitor.empty_data	Ainda sem dados
+monitor.next	Aguardando próxima leitura…
+monitor.sampling	Medindo…
+nav.close	Fechar
+nav.dark	Usar modo escuro
+nav.drag	Arraste para mover · Clique duplo para Mini
+nav.light	Usar modo claro
+nav.memo	Notas
+nav.mini	Entrar no modo Mini
+nav.monitor	Monitor
+nav.pin	Manter acima
+nav.restore	Sair do modo Mini
+nav.settings	Ajustes
+nav.unpin	Desafixar do topo
+net.details	Detalhes da rede
+net.interface	Interface
+net.live	Ao vivo
+net.none	Sem rede
+net.offline	{name} (offline)
+net.received	Total recebido
+net.sent	Total enviado
+net.unsaved	{label} · temp.
+net.uptime	Ativo {value}
+notes.body	Conteúdo da nota
+notes.chars.one	{count} caractere
+notes.chars.other	{count} caracteres
+notes.delete	Excluir nota
+notes.edit	Editar
+notes.empty	Anote comandos, ideias ou trechos
+notes.hint	A primeira linha vira o título. Anote ideias, comandos ou trechos…
+notes.markdown	Prévia de Markdown
+notes.new	+ Nova
+notes.no_preview	Nada para exibir
+notes.pin	Fixar nota
+notes.pinned	Fixada
+notes.preview	Prévia
+notes.saved	Salva às {time}
+notes.total.one	{count} nota
+notes.total.other	{count} notas
+notes.truncated	Prévia reduzida. Edite para ver tudo.
+notes.undo	Desfazer
+notes.untitled	Nota sem título
+notes.updated	Alterada às {time}
+opacity.clear	Leve
+opacity.dark	Opac. escura
+opacity.light	Opac. clara
+opacity.mid	Média
+opacity.strong	Alta
+opacity.title	Opacidade da janela
+opacity.unsupported	Sem transparência. Preferência salva.
+policy.button	Alertas
+policy.delay	Avisar após desconexão contínua
+policy.hint	Só registro: afeta queda e recuperação após salvar.
+policy.log	Registro
+policy.quiet	Não perturbe · 22:00–07:00
+policy.quota	Alertas de limite e previsão
+policy.resources	Alertas de CPU e disco
+policy.restore	Avisar na recuperação estável
+policy.title	Alertas
+pressure.critical	Crítica
+pressure.high	Elevada
+privacy.desc	Conteúdo oculto. Histórico pausado.
+privacy.disable	Mostrar
+privacy.hidden	Oculto
+privacy.mask	Modo privado
+privacy.notification	Novo lembrete · conteúdo oculto
+privacy.shortcut	Modo privado · Ctrl ou Command + Shift + P
+privacy.title	Modo privado ativado
+process.changed	O processo terminou ou mudou de identidade
+process.confirm	Fim?
+process.copy	Copiar nome
+process.denied	Sem permissão para encerrar o processo
+process.end	Encerrar processo
+process.exited	Processo já encerrado
+process.failure	Falha ao encerrar processo
+process.no_window	Nenhuma janela para fechar
+process.protected	Processo protegido
+process.sent	Solicitação de encerramento enviada
+process.unknown	Processo desconhecido
+quality.latency	Média {mean} ms\nP95 ≤ {p95} ms
+quality.none	Média —\nP95 —
+quality.stats	Êxito {rate}% · n={count}\n{latency}\nQuedas {drops} · Máx {longest}\nPeríodo {span}
+quota.both	Ambos
+quota.day_range	Insira o dia de renovação de 1 a 31
+quota.direction	Escolha o tráfego a contar
+quota.down	Baixar
+quota.download	Só download
+quota.edit	Editar limite
+quota.estimate	{state} {amount} · {per_day}/dia
+quota.forecast_over	Excesso prev.
+quota.forecast_total	Previsão
+quota.gb	Limite GB
+quota.help	Avisos em 80% e 95%. Meses curtos: reinício no último dia.
+quota.invalid	Insira um inteiro de 0 a 1000000
+quota.left	Restam
+quota.month_start	{state} {amount} · Renova no dia 1
+quota.monthly	{amount} GB/mês
+quota.need_daily	A renovação personalizada exige dados diários
+quota.off	Desativar
+quota.over	Excesso
+quota.partial	Faltam dados · Renova em {days} d
+quota.renews	{state} {amount} · Renova em {days} d
+quota.reset	Dia inicial
+quota.save	Salvar limite
+quota.set	Definir limite
+quota.title	Limite mensal de dados
+quota.total	Total
+quota.up	Envio
+quota.upload	Só envio
+quota.wait	{per_day}/dia · Previsão após 3 dias
+quota.wait_data	Aguardando dados de tráfego
+rank.apps	Top 10 apps
+rank.by_app	Apps
+rank.by_pid	PIDs
+rank.processes	Top 10 PIDs
+rank.root	Raiz / Top 5
+reminder.custom	Outra data
+reminder.date	Data · AAAA-MM-DD
+reminder.due	{count} tarefas no prazo · {first}
+reminder.enter_date	Data do lembrete
+reminder.enter_time	Hora do lembrete
+reminder.future	Escolha um horário futuro
+reminder.gone	Tarefa concluída ou removida
+reminder.invalid	Informe data e hora válidas
+reminder.later10	Adiar 10 min
+reminder.later60	Adiar 1 hora
+reminder.local_time	Hora local. Avisos perdidos ao reabrir.
+reminder.notification	Lembrete · {first}
+reminder.now	Hora da tarefa
+reminder.remove	Remover
+reminder.save	Salvar
+reminder.set	Lembrete definido
+reminder.time	Hora · 24 h
+reminder.title	Lembrete
+reminder.today	Hoje
+reminder.tomorrow	Amanhã
+remote.address	Confira o endereço
+remote.agent	Confira o agente
+remote.auth	Token inválido
+remote.failed	Inacessível
+remote.local_network	Sem rede local
+remote.lost	Desconectado
+remote.need_private	Insira o endereço Tailscale privado do agente
+remote.private	Use IP privado
+remote.refresh	Atualizando
+remote.response	Resposta inválida
+remote.timeout	Tempo esgotado
+remote.token	Confira o token
+remote.unreachable	Sem rede privada
+repeat.daily	Diário
+repeat.once	Uma vez
+repeat.weekdays	Seg–sex
+repeat.weekly	Semanal
+route.direct	Direta
+route.peer	Via par
+route.relay	Retransmissão
+save.failed	Falha ao salvar
+save.retry	Falha ao salvar. Tente novamente.
+save.saving	Salvando…
+search.apps	Buscar apps
+search.clip	Cópia
+search.close	Fechar busca
+search.empty	Nenhum resultado
+search.hint	Buscar tarefas, notas e cópias…
+search.name	Buscar por nome
+search.no_names	Nenhum nome corresponde
+search.note	Nota
+search.processes	Buscar processos
+search.start	Digite e pressione Enter para abrir o primeiro
+search.task	Tarefa
+service.account	Execute na sua própria sessão.
+service.address	Agente
+service.backup	Não foi possível fazer backup do programa atual.
+service.backup_manual	Restaure este backup manualmente
+service.busy	Porta 19190 ocupada. Pare o agente anterior em primeiro plano com Ctrl+C no terminal dele e reinstale.
+service.check	Verificando o Tailscale e o systemd…
+service.compat	Verificando o tráfego diário e a compatibilidade do sistema…
+service.confirm	Verificando a inicialização automática e a escuta na rede privada…
+service.conflict	Já existe uma configuração diferente. Confira o serviço e o endereço do Tailscale.
+service.custom	O serviço tem ajustes personalizados. Atualização cancelada.
+service.denied	Não foi possível ativar o linger. Fale com o administrador.
+service.disabled	Não foi possível confirmar a inicialização automática.
+service.download	Baixando (10 s para conectar, até 3 min)
+service.enable	Configurando inicialização e recuperação automáticas em segundo plano…
+service.existing	O agente instalado será mantido. Veja como atualizar na tela de uso de dados.
+service.exists	O arquivo de destino já existe e foi preservado.
+service.fetch	Falha no download. Confira a conexão da VPS com o GitHub e tente de novo.
+service.hash	Verificando o SHA-256 da versão local…
+service.hash_missing	Soma de verificação local ausente.
+service.incompatible	Esta versão não roda ou não oferece tráfego diário. Serviço preservado. Use uma versão compatível ou aguarde uma atualização.
+service.installed	Instalação concluída. Salve o endereço e o token antes de sair do SSH. O agente continuará em execução.
+service.key	Confira o arquivo do token. O token foi preservado.
+service.key_lost	O token do serviço está ausente. Restaure-o primeiro.
+service.key_mode	Defina primeiro as permissões do arquivo do token como 600.
+service.linger	Ativando o linger para manter o serviço após a desconexão SSH.
+service.listener	Restaure o serviço no endereço privado antes de atualizar.
+service.login	Primeiro, entre no Tailscale.
+service.mismatch	Falha ao verificar o SHA-256. Programa original preservado.
+service.missing	Executável do agente ausente. Atualização cancelada.
+service.need	Instale primeiro
+service.no_ip	Nenhum IPv4 local do Tailscale encontrado. Operação interrompida.
+service.no_service	Serviço do guia não encontrado. Confira a conta de instalação e o estado do serviço.
+service.not_ready	Serviço ainda não confirmado. Verifique com
+service.permissions	Verifique o agente instalado e suas permissões.
+service.port	Não foi possível verificar a porta do agente.
+service.private	Token (não compartilhe)
+service.read_key	Para ver o token em um terminal privado, execute
+service.reload	Há alterações pendentes. Confira o serviço antes de atualizar.
+service.restart	Atualizando e reiniciando o agente…
+service.restored	Programa anterior restaurado. Reiniciando o serviço.
+service.rollback	O novo serviço não iniciou corretamente. Revertendo.
+service.same	O mesmo agente já está instalado. Não é preciso substituir.
+service.same_name	Já existe um serviço com esse nome. Ele foi preservado.
+service.status	Confira o serviço com
+service.system	É necessário usar Ubuntu x86_64.
+service.systemd	Sem acesso ao systemd. Use uma sessão SSH normal.
+service.unknown	Operação desconhecida.
+service.updated	Atualização concluída. Token e configurações preservados. Volte ao PulsePad para ver o tráfego.
+service.updating	Atualização em andamento. Tente de novo mais tarde.
+service.verify	Não foi possível verificar o serviço atual.
+settings.alerts	Alertas de recursos
+settings.alerts_off	Desligados
+settings.alerts_on	Ligados
+settings.appearance	Aparência
+settings.auto_interface	Selecionar interface ativa
+settings.background	VPS em segundo plano · 30 s
+settings.cards	Cartões
+settings.disk	Armazenamento /
+settings.gpu	GPU dedicada
+settings.high_pressure	Alerta após 10 s de pressão crítica. Sem dados, ao passar de 90% de uso por 10 s.
+settings.high_usage	Alerta acima de 90% de uso por 10 segundos.
+settings.history	Cópias
+settings.host_policy	Edite cada VPS para ajustar os avisos.
+settings.interface	Interface de rede
+settings.language	Idioma
+settings.language_menu	Escolher idioma
+settings.login	Ao entrar
+settings.manual	Manual
+settings.mask	Ocultar
+settings.masked_shortcut	Modo privado · Ctrl/Cmd+Shift+P
+settings.metrics	Métricas
+settings.mini	Modo Mini
+settings.mini_help	Use − ou clique duas vezes na barra. Clique na métrica para ver detalhes.
+settings.monitor	Monitoramento
+settings.move	Mover {value} para cima
+settings.network	Rede e alertas
+settings.network_card	Rede
+settings.preset	CPU + RAM
+settings.preset_only	Mostrar só CPU e memória
+settings.presets	Layouts
+settings.pressure	Priorizar pressão de memória
+settings.privacy	Notas e privacidade
+settings.ram	Memória
+settings.refresh	Intervalo
+settings.scale	Escala
+settings.show_all	Mostrar todos os cartões
+settings.snapshots	Capturas
+settings.speed	Rede
+settings.startup	Início e bandeja
+settings.timer	Timer
+settings.updates	Atualizações
+settings.visible	Cartões
+setup.autostart	Em segundo plano · início e reinício automáticos
+setup.copy	Copiar comando de instalação
+setup.fill	Informe endereço e token. IP público opcional.
+setup.guide	Guia
+setup.join	Use a mesma rede Tailscale no PC e no VPS.
+setup.latency	Latência · TCP ou primeiro byte
+setup.paste	Cole no VPS para detectar o IP privado.
+setup.platform	Recursos · Ubuntu x86_64
+setup.secret	Depois feche o SSH. Nunca compartilhe o token.
+setup.service	Use um serviço como SSH. Sem instalar.
+snapshot.cpu	CPU {cpu}% · por 10 s
+snapshot.metrics	CPU {cpu} · RAM {memory} · Disco {disk}
+snapshot.ram	Pressão crítica · 10 s
+snapshot.ranking	Maior uso de {metric}
+snapshot.space	Livre {delta} · último min
+snapshot.summary	Só resumo
+snapshot.swap	Swap +{delta} MiB · último min
+snapshots.help	Carga, pressão de memória ou queda de espaço. Só com a janela visível e sem máscara. Não grava em disco.
+snapshots.last	Capturas de incidentes · 5 últimas
+snapshots.live	Voltar ao ranking ao vivo
+snapshots.view	Registros · {value}
+startup.cpu	Mostrar CPU na bandeja
+startup.error	Falha ao configurar início automático ({value})
+startup.login	Iniciar ao entrar
+startup.no_tray	Sem bandeja, fechar encerra o app.
+startup.tray	Fechar para a bandeja
+stats.cursor	Média {mean}%    Pico {peak}%
+stats.delta	{change} pp
+stats.empty	Sem amostras neste intervalo
+stats.note	Pico {stamp} · {minutes} min medidos
+stats.samples.one	{count} amostra
+stats.samples.other	{count} amostras
+stats.single	1 amostra
+stats.summary	Média {mean}%   Pico {peak}%   {change}
+storage.free	{value} livres
+swap.off	Swap desativado
+swap.unknown	Swap indisponível
+tasks.add	Adicionar tarefa
+tasks.clear	Limpar feitas
+tasks.clock	Lembrete e foco
+tasks.clock_for	Lembrete e foco · {value}
+tasks.delete	Excluir tarefa
+tasks.edit	Editar tarefa
+tasks.empty	Adicione sua primeira tarefa acima
+tasks.left	Faltam: {value}
+tasks.pin	Fixar tarefa
+tasks.placeholder	Digite a tarefa e pressione Enter…
+theme.accent	Cor
+theme.blue	Azul oceano
+theme.choose	Cor de destaque personalizada
+theme.color	Cor
+theme.contrast	Alto contraste
+theme.custom	Escolher
+theme.dark	Escuro
+theme.fade	Atenuar ao afastar o cursor
+theme.hex	Valor RGB hexadecimal
+theme.light	Claro
+theme.orange	Âmbar
+theme.system	Sistema
+theme.teal	Turquesa
+theme.violet	Lavanda
+time.ago	Há {value}
+time.days_hours	{days}d {hours}h
+time.host_week	7 dias · hora do servidor
+time.hours_minutes	{hours}h {minutes}min
+time.last_day	Ontem {time}
+time.min	{value} min
+time.min_sec	{minutes} min {seconds} s
+time.minutes_ago	Há {value} min
+time.month	Mês
+time.now	Agora
+time.seconds	{seconds} s
+time.seconds_ago	Há {value} s
+time.short_date	{day}/{month}
+time.today	Hoje
+time.week	7 dias
+traffic.avg	{value} · média 5 s · Escopo ›
+traffic.by_app	Tráfego por app · {value}
+traffic.coverage	{value}/7 dias
+traffic.down	↓ Baixar
+traffic.downloads	↓ Top 5 downloads
+traffic.no_down	Nenhum download por app
+traffic.no_up	Nenhum envio por app
+traffic.none	Nenhum app ativo identificado
+traffic.partial	Parcial · Ver ›
+traffic.proxy	Proxy pode vir à parte e os totais podem diferir.
+traffic.rates	Top 5 · Velocidade
+traffic.scope	Só conexões conhecidas. Proxy pode vir à parte.
+traffic.scope_action	Ver o que é contabilizado
+traffic.seven	Total 7 dias
+traffic.since	Desde {stamp}
+traffic.tcp	Amostras TCP
+traffic.tcp_udp	Amostras TCP/UDP
+traffic.total	Tráfego total de {value}
+traffic.unavailable	Sem amostras
+traffic.unsupported	Velocidade por app indisponível
+traffic.up	↑ Envio
+traffic.uploads	↑ Top 5 envios
+tray.mini	Modo Mini
+tray.quit	Sair
+tray.toggle	Mostrar / Ocultar
+trend.first_byte	1º byte
+trend.summary	Média {mean} · Var. {jitter} · Falhas {fails}
+update.app_folder	Pasta do aplicativo não encontrada
+update.auto	Verificar ao iniciar
+update.bad_list	Lista de verificação inválida ou muito grande
+update.bundle	Pacote do aplicativo não encontrado
+update.busy	Outra atualização em andamento
+update.changed	A versão mudou. Verifique de novo.
+update.check	Verificar
+update.checking	Verificando…
+update.connection	Falha na conexão. Confira rede, proxy e certificados.
+update.downloading	Baixando {asset}…
+update.duplicate	Arquivo duplicado: {asset}
+update.early	Atualizador encerrou antes do esperado ({status})
+update.failure	Falha ao atualizar. Veja os Ajustes.
+update.fetch	Baixando e verificando…
+update.found	Nova versão
+update.get_list	Obtendo somas de verificação…
+update.hash_duplicate	Soma de verificação inválida ou duplicada
+update.hash_format	Formato de soma de verificação inválido
+update.hash_missing	Falta a soma de {wanted}
+update.hashing	Verificando SHA-256 de {asset}…
+update.incomplete	Download incompleto. Tente novamente.
+update.install	Atualizar e reiniciar
+update.interrupted	Download interrompido. Verifique a rede e tente novamente.
+update.invalid	Informações de versão inválidas
+update.invalid_version	Número de versão inválido
+update.io_error	Falha na operação de arquivo ({error})
+update.large	Arquivo de atualização muito grande
+update.latest	Você está na versão mais recente
+update.launch	Iniciando a nova versão…
+update.list_format	Formato de verificação inválido
+update.list_unique	A versão deve ter apenas um SHA256SUMS.txt
+update.location	Pasta de instalação não encontrada
+update.member	Recurso inválido do app: {member}
+update.mismatch	Falha na verificação SHA-256
+update.missing	Falta o pacote desta plataforma
+update.platform	Sem atualização para esta plataforma
+update.private	GitHub · Oculto
+update.program	atualização
+update.progress	Baixando {asset}{percent} · {size} MiB
+update.read	Falha ao ler as informações da versão
+update.replaced	O programa foi substituído. Reinicie o PulsePad.
+update.replacing	Instalando atualização verificada…
+update.repo	Informe o owner/repo do GitHub
+update.repository	Endereço de repositório inválido
+update.resources	recursos
+update.restored	Falha ao iniciar. Versão anterior restaurada ({error})
+update.rollback	Falha ao restaurar ({error}). Versão anterior em {path}
+update.save_error	Falha ao salvar dados. Atualização cancelada.
+update.signature_id	Falha ao verificar a identidade de assinatura do PulsePad
+update.signature_mismatch	A assinatura difere dos recursos desta versão
+update.start_error	Não foi possível iniciar a atualização ({error})
+update.start_timeout	Tempo de inicialização esgotado
+update.timeout	Tempo de conexão ou leitura esgotado
+update.unchanged	Falha ao iniciar. A versão anterior não foi alterada.
+update.verify	Verificando assinatura do app…
+update.version	Nova versão: {version}
+update.window	Testando a nova janela…
+update.window_error	Falha ao abrir a nova janela ({status})
+vps.actions	Ações do servidor
+vps.add	+ Adicionar
+vps.address	Endereço
+vps.agent	Agente
+vps.commands	Guia e comandos ›
+vps.confirm	Remover?
+vps.connect	Ver recursos e processos com o agente ›
+vps.copy_private	Copiar IP privado
+vps.copy_public	Copiar IP público
+vps.delete	Confirmar
+vps.disk	DISCO
+vps.edit	Editar servidor
+vps.events	Eventos
+vps.events_link	Eventos ›
+vps.extra	Agente: recursos e 10 principais processos
+vps.first	Adicione o primeiro servidor
+vps.hide_traffic	Ocultar
+vps.hostname	Host ou IP:porta
+vps.hosts	Hosts · {value} / 3
+vps.how	Configurar agente ›
+vps.keep	Deixe vazio se o destino for igual
+vps.latency	Só latência
+vps.limit	Meça a latência TCP de até 3 endereços
+vps.local_secret	Rede privada. Token salvo neste dispositivo.
+vps.methods	Resposta: primeiro byte · Conexão: TCP
+vps.name	Nome
+vps.new	Adicionar host
+vps.no_reply	Sem resposta · use um serviço que envie dados primeiro (SSH)
+vps.optional	Opcional · usa o endereço
+vps.paste	Cole o token do agente
+vps.pause	Pausar
+vps.paused	Pausado
+vps.port	Opcional · host:porta em uso
+vps.private	Privada
+vps.private_route	IP Tailscale · porta 19190
+vps.proxy	Proxy
+vps.proxy_byte	Proxy: tempo até o 1º byte. Sem agente.
+vps.proxy_ssh	Com proxy, use host e porta SSH públicos.
+vps.public	TCP públ.
+vps.public_trend	Ver latência da rede pública
+vps.recent	Ver eventos recentes ›
+vps.refresh	Atualizar
+vps.region	Via {value}
+vps.remove	Remover
+vps.remove_secret	Ao mudar para o modo de latência, o token salvo será excluído.
+vps.resources	Recursos
+vps.resume	Retomar
+vps.sampled	Há {value}
+vps.tap	Clique na latência · Diagnóstico no menu
+vps.token	Token
+vps.traffic	Tráfego ›
+vps.trend	Ver histórico de latência
+vps.trends	Dados
+vps.tunnel	Túnel
+vps.updated	Há {value}
+vps.uptime	Ativo {value}
+vps.use_ssh	Porta de serviço (SSH). Padrão: 19190.
+vps.wait	Medindo…
+vps.wait_data	Sem dados
+watch.last	60 s · {value}
+watch.limit	Limite de 3. Desafixe um item primeiro.
+watch.oldest	{identity} · Mais antigo {life}
+watch.persist	Fixe um app para acompanhar após reiniciar
+watch.pin	+ Fixar
+watch.pins	Fixados · {value} / 3
+watch.processes.one	{count} processo
+watch.processes.other	{count} processos
+watch.runtime	{identity} · Ativo {life}
+watch.session	Acompanhado até fechar o PulsePad
+watch.stopped	Parado ou indisponível
+watch.unpin	Desafixar
+window.always_on_top	Sempre em primeiro plano
+window.closed	Janela fechada
+window.hide	Ocultar nas laterais
+window.pass	Cliques através
+window.pass_once	Repassar cliques · nesta sessão
+window.pass_restore	Reabra ou use Ctrl/Cmd+Shift+X
+window.passing	Cliques repassados
+window.restored	Controle do mouse restaurado
+window.snap	Alinhar às bordas
+window.unsupported	Não disponível

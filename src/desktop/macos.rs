@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use objc2::{
     class, declare_class, msg_send, msg_send_id, mutability,
     rc::{autoreleasepool, Allocated, Retained},
@@ -92,7 +93,10 @@ impl Desktop {
             let button: *mut AnyObject = msg_send![&*item, button];
             let _: () = msg_send![button,setTitle:&*NSString::from_str("⌁")];
             let menu: Retained<AnyObject> = msg_send_id![class!(NSMenu), new];
-            for (tag, title) in ["显示 / 隐藏", "迷你模式", "退出"].iter().enumerate() {
+            for (tag, title) in [tr("tray.toggle"), tr("tray.mini"), tr("tray.quit")]
+                .iter()
+                .enumerate()
+            {
                 let entry: Allocated<AnyObject> = msg_send_id![class!(NSMenuItem), alloc];
                 let entry: Retained<AnyObject> = msg_send_id![entry,initWithTitle:&*NSString::from_str(title) action:sel!(perform:) keyEquivalent:&*NSString::from_str("")];
                 let _: () = msg_send![&*entry,setTarget:&*target];
@@ -111,6 +115,18 @@ impl Desktop {
                 }),
             }
         })
+    }
+    pub fn language_changed(&self) {
+        autoreleasepool(|_| unsafe {
+            let menu: Retained<AnyObject> = msg_send_id![&*self.item, menu];
+            for (index, title) in [tr("tray.toggle"), tr("tray.mini"), tr("tray.quit")]
+                .iter()
+                .enumerate()
+            {
+                let entry: Retained<AnyObject> = msg_send_id![&*menu, itemAtIndex:index as isize];
+                let _: () = msg_send![&*entry, setTitle:&*NSString::from_str(title)];
+            }
+        });
     }
     pub fn reading(&self, cpu: Option<u8>) {
         autoreleasepool(|_| unsafe {

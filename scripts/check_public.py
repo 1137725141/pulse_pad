@@ -28,6 +28,8 @@ RULES = {key: re.compile(value) for key, value in RULES.items()}
 EMAIL = re.compile(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b")
 DOMAIN = re.compile(r"(?i)\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|cn|dev|cloud|biz|edu|tech|xyz|top|co|cc|ai|info|site|online|vip|pro|hk|sg|uk|us|de|jp|ru|work)\b")
 PUBLIC_DOMAINS = {"github.com", "api.github.com", "www.apple.com", "www.w3.org",
+                  "gitlab.com", "www.mozilla.org",
+                  "slint.dev", "img.shields.io", "www.gnu.org", "www.apache.org",
                   "www.adobe.com", "crates.io", "openfontlicense.org", "scripts.sil.org", "www.google.com"}
 URL_HOST = re.compile(r"(?i)\b(?:https?|git|ssh|ftp|socks[45]h?)://(?:[^/\s@]+@)?(\[[0-9a-f:.]+\]|[\w.-]+)")
 SSH_REMOTE = re.compile(r"(?i)\bgit@([\w.-]+):")
@@ -125,9 +127,40 @@ GLYPH_COLLISIONS = {
 }
 
 
+# Public author contacts and links are part of verbatim legal notices. Bind
+# exemptions to both the exact path and the reviewed bytes, including in Git
+# history. Append reviewed digests on updates so older notices remain verifiable.
+# Never exempt paths, local identifiers, addresses, keys or secrets.
+LEGAL_NOTICES = {
+    "LICENSE": {"3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"},
+    "LICENSES/supplements.txt": {
+        "d79cfad154eb5b901ecbf2332be202cf190df0d0c63ebc50979157c7af97eda2",
+        "18406b36134ce01cf69ff9cf4e4f10fc457ea07c6434de89312b648c53ae15e6",
+    },
+    "LICENSES/third-party.txt": {
+        "076d9d0ce2c002829b3e7be4659cace3483dd0fb1e2e7b1b9245d73c5b4230b7",
+        "b325d4d87cea9dbc24b1528121a52c6049755d3d2df6647b0fc823503800299f",
+    },
+    "THIRD_PARTY_NOTICES.md": {
+        "b00fca9827bba1a2f45cc1799ea9050cb2e46d098626a2485e2b03e2562087c3",
+        "f662f1962f32e21d7bcf659d41c26d7363a7bee3b373bff1172331297aa76fad",
+    },
+}
+
+
 def blob_hits(data, terms, source=""):
     if b"\0" not in data:
-        return scan(data.decode("utf-8", "replace"), terms, source)
+        hits = scan(data.decode("utf-8", "replace"), terms, source)
+        if source in LEGAL_NOTICES and sha256(data).hexdigest() in LEGAL_NOTICES[source]:
+            if source == "LICENSE":
+                # The FSF URL and the two-word heading in section 2.
+                hits.difference_update({"authorization value", "unreviewed domain",
+                                        "unreviewed network endpoint"})
+            elif source == "THIRD_PARTY_NOTICES.md":
+                hits.difference_update({"unreviewed domain", "unreviewed network endpoint"})
+            else:
+                hits.difference_update({"email", "unreviewed domain", "unreviewed network endpoint"})
+        return hits
     # Inspect printable strings and both common UTF-16 byte orders in assets.
     hits = binary_path_hits(data, terms)
     # A compressed metadata field may contain arbitrary private text, even

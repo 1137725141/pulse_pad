@@ -1,0 +1,57 @@
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme.slint";
+
+// The menu is a sibling of the scroll view, so it cannot be clipped by a row.
+export component LanguagePicker inherits FocusScope {
+    in property <bool> expanded;
+    in property <int> cursor;
+    callback select(int);
+    callback dismiss();
+    callback navigate(int);
+    key-pressed(event) => {
+        if event.text == Key.Escape && root.expanded { root.dismiss(); return accept; }
+        if event.text == Key.Return || event.text == " " {
+            if root.expanded { root.select(root.cursor); } else { root.navigate(I18n.language); }
+            return accept;
+        }
+        if event.text == Key.DownArrow || event.text == Key.UpArrow {
+            root.navigate(mod((root.expanded ? root.cursor : I18n.language) + I18n.names.length
+                + (event.text == Key.DownArrow ? 1 : -1), I18n.names.length));
+            return accept;
+        }
+        if event.text == Key.Home { root.navigate(0); return accept; }
+        if event.text == Key.End { root.navigate(I18n.names.length - 1); return accept; }
+        return reject;
+    }
+    if root.expanded: Rectangle {
+        TouchArea { clicked => { root.dismiss(); } scroll-event(event) => {return accept;} }
+        Rectangle {
+            width: parent.width - 16px; x: 8px; y: 69px;
+            height: I18n.names.length * 33px + 12px;
+            background: Theme.popup; border-color: Theme.frame;
+            border-width: 1px; border-radius: 12px;
+            for name[i] in I18n.names: Rectangle {
+                x: 6px; y: 6px + 33px * i; height: 32px; width: parent.width - 12px;
+                border-radius: 7px;
+                background: row.pressed ? Theme.edge : row.has-hover ? Theme.hover :
+                    root.cursor == i ? Theme.selection : transparent;
+                border-width: root.cursor == i ? 1px : 0px;
+                border-color: Theme.accent;
+                accessible-role: checkbox; accessible-label: name;
+                accessible-checked: I18n.language == i;
+                accessible-action-default => { root.select(i); }
+                Text {
+                    x: 11px; height: parent.height;
+                    text: name; color: I18n.language == i ? Theme.selected-ink : Theme.text;
+                    font-size: 13px; font-family: Theme.label-font(self.text); vertical-alignment: center;
+                }
+                if I18n.language == i: Text {
+                    x: parent.width - 32px; width: 24px; height: parent.height; text: "✓";
+                    color: Theme.selected-ink; font-size: 15px; font-family: Theme.label-font(self.text);
+                    vertical-alignment: center; horizontal-alignment: center;
+                }
+                row := TouchArea { mouse-cursor: pointer; clicked => { root.select(i); } }
+            }
+        }
+    }
+}

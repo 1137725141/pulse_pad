@@ -33,9 +33,8 @@ pub(crate) fn label(at: u64) -> String {
         return String::new();
     };
     format!(
-        "{:02}-{:02} {:02}:{:02}",
-        t.tm_mon + 1,
-        t.tm_mday,
+        "{} {:02}:{:02}",
+        crate::i18n::short_date((t.tm_mon + 1) as u32, t.tm_mday as u32),
         t.tm_hour,
         t.tm_min
     )
@@ -129,13 +128,13 @@ impl Memo {
             .tasks
             .get_mut(index)
             .filter(|t| !t.done)
-            .ok_or("待办已完成或已移除")?;
+            .ok_or("reminder.gone")?;
         if date.is_empty() && time.is_empty() {
             task.remind_at = None;
         } else {
-            let at = parse(date, time).ok_or("请输入有效日期和时间")?;
+            let at = parse(date, time).ok_or("reminder.invalid")?;
             if at <= now {
-                return Err("请选择未来的时间");
+                return Err("reminder.future");
             }
             task.remind_at = Some(at);
         }
@@ -167,8 +166,8 @@ impl Memo {
         }
         match count {
             0 => None,
-            1 => Some(format!("待办提醒 · {first}")),
-            _ => Some(format!("{count} 项待办到期 · {first}")),
+            1 => Some(msg!("reminder.notification", first = first)),
+            _ => Some(msg!("reminder.due", count = count, first = first)),
         }
     }
 }
@@ -239,7 +238,7 @@ mod tests {
         let mut restored = Memo::load(&file).unwrap();
         let at = parse("2030-01-01", "09:00").unwrap();
         assert!(restored.due(at - 1).is_none());
-        assert_eq!(restored.due(at).unwrap(), "待办提醒 · task0");
+        assert_eq!(restored.due(at).unwrap(), "Task reminder · task0");
         restored.save(&file).unwrap();
         assert!(Memo::load(&file).unwrap().due(at + 1).is_none());
     }

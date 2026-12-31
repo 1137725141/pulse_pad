@@ -1,4 +1,5 @@
 //! In-page tools. Unstarred clipboard text and undo data are session-only.
+use crate::i18n::tr;
 use crate::{memo, model, App, ReminderDraft, SearchHit, Session};
 use slint::Model;
 use std::{rc::Rc, time::Duration};
@@ -30,9 +31,7 @@ impl Session {
             || (self.cfg.borrow().filter_sensitive && crate::desktop_state::sensitive(text))
             || ui.get_privacy_minutes() > 0
             || ui.get_vps_setup()
-            || text.trim() == crate::remote::SETUP.trim()
-            || text.trim() == crate::remote::UPGRADE.trim()
-            || text.trim() == crate::remote::LOCAL_UPGRADE
+            || crate::remote::is_guide_command(text)
             || self
                 .cfg
                 .borrow()
@@ -155,9 +154,9 @@ impl Session {
                     self.feedback(
                         ui,
                         if index < saved {
-                            "已取消收藏"
+                            tr("clips.removed")
                         } else {
-                            "已收藏"
+                            tr("clips.saved")
                         },
                     );
                 }
@@ -166,13 +165,13 @@ impl Session {
                 self.memo.borrow_mut().add(&text);
                 self.render_tasks(ui);
                 self.schedule_save(ui);
-                self.feedback(ui, "已转为待办");
+                self.feedback(ui, tr("clips.to_task"));
             }
             "note" => {
                 self.memo.borrow_mut().new_note(text, false, memo::now());
                 self.show_note_list(ui);
                 self.schedule_save(ui);
-                self.feedback(ui, "已转为笔记");
+                self.feedback(ui, tr("clips.to_note"));
             }
             _ => {}
         }
@@ -259,7 +258,7 @@ impl Session {
         self.render_tasks(ui);
         self.dirty.set(true);
         if !self.save_memo(ui) {
-            return Err("保存失败，请重试");
+            return Err("save.retry");
         }
         Ok(())
     }
@@ -274,7 +273,7 @@ impl Session {
             self.dirty.set(true);
             self.save_memo(ui);
             self.remind(ui, &text, true);
-            self.feedback(ui, "待办到期");
+            self.feedback(ui, tr("reminder.now"));
         }
     }
 }
@@ -334,6 +333,9 @@ impl Session {
             self.desktop_action(ui, "mini");
         }
         if ui.get_search_open() {
+            if ui.get_settings() {
+                self.toggle_settings(ui);
+            }
             return;
         }
         if !ui.get_pad() || ui.get_settings() {

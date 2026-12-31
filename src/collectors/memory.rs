@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 pub const GIB: f64 = 1_073_741_824.0;
@@ -26,8 +27,8 @@ impl Pressure {
 
     pub fn badge(self) -> &'static str {
         match self {
-            Self::Critical => "压力紧绷",
-            Self::Elevated => "压力升高",
+            Self::Critical => tr("pressure.critical"),
+            Self::Elevated => tr("pressure.high"),
             _ => "",
         }
     }
@@ -61,8 +62,8 @@ impl Memory {
     }
     pub fn summary(&self) -> String {
         let mut text = match self.swap_total {
-            None => "Swap 不可用".to_owned(),
-            Some(0) => "Swap 未启用".to_owned(),
+            None => tr("swap.unknown").to_owned(),
+            Some(0) => tr("swap.off").to_owned(),
             Some(total) => {
                 let used = match self.swap_used {
                     0 => "0".into(),
@@ -86,8 +87,8 @@ mod tests {
     fn dispatch_pressure_and_swap_are_independent() {
         assert_eq!(Pressure::darwin(None).badge(), "");
         assert_eq!(Pressure::darwin(Some(1)).badge(), "");
-        assert_eq!(Pressure::darwin(Some(2)).badge(), "压力升高");
-        assert_eq!(Pressure::darwin(Some(4)).badge(), "压力紧绷");
+        assert_eq!(Pressure::darwin(Some(2)).badge(), "Elevated");
+        assert_eq!(Pressure::darwin(Some(4)).badge(), "Critical");
         let mut m = Memory {
             total: 100,
             used: 89,
@@ -97,7 +98,7 @@ mod tests {
             pressure: Pressure::Normal,
         };
         assert!(m.pressure.badge().is_empty());
-        assert_eq!(m.summary(), "Swap 未启用");
+        assert_eq!(m.summary(), "Swap disabled");
         m.swap_total = Some(2 << 30);
         assert_eq!(m.summary(), "Swap 0 / 2.00 GiB");
         m.swap_used = 1 << 30;

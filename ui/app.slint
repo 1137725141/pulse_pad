@@ -1,3 +1,5 @@
+import { I18n, ValueCaption } from "i18n.slint";
+export { I18n, ValueCaption }
 import "assets/ui.ttf";
 import { HostReview, ReviewMode, Diagnosis, ResourceChart, ResourceCursor } from "theme.slint";
 export { HostReview, ReviewMode, Diagnosis, ResourceChart, ResourceCursor }
@@ -17,20 +19,29 @@ export { GraphicsAdapter, GraphicsReading, GpuProcess }
 import { MemoSearch } from "pages/memo_search.slint";
 import { MemoPage } from "pages/memo_page.slint";
 
+import { Legal, LegalEntry, LegalPage, Destination } from "components/about.slint";
+export { Legal, LegalEntry, LegalPage, Destination }
 import { SettingsPage } from "pages/settings_page.slint";
 
 export { ProcessPanel, Inspection, CurveReading, Theme, ThemeMode, Accent, SearchHit, HitType, ReminderDraft, MiniLayout, LinkChart, HealthRow, LinkState, LinkTiming, LinkReading, ServerRow, CardSlot, CardData, CardValues, DetailRow, InterfaceRow, TaskRow, NoteRow, PreviewLine, FocusDay }
 
+// Keep incident metadata separate from process names and translate on display.
+export struct SnapshotInfo {
+    stamp: string, reason: string, value: string,
+    cpu: string, memory: string, disk: string,
+    sample-time: string, by-cpu: bool, rows: string,
+}
+
 export component App inherits Window {
     // The software backend embeds glyphs encountered in Slint literals.
-    // Include the vocabulary composed by the Rust formatters as well.
+    // Include dynamic punctuation and the original small tab strikes.
     out property <string> runtime-glyphs:
-        "TCP/UDP 采样起临时平均失败波动天小时分次直连中继节点→—等待线路采样请输入有效日期和时间请选择未来的时间待办已完成或已移除保存失败请重试已保存本地时间未启用不可用收藏取消转为笔记到期刷新中已复制剪贴板压力升高紧绷保存于秒字已转为提醒到期无可见接口累计上传下载不可用";
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz~!@#$%^&*()+=-/.,:;?[]_{}<>|`'\"\\°×✓↑↓←→·…–—−›‹★☆○●办备待忘控监笔置记设";
 
     in property <[ServerRow]> hosts;
     in property <bool> vps;
     out property <bool> vps-setup;
-    property <bool> vps-overview: root.vps && !root.mini && !root.settings && root.active-host == 0;
+    property <bool> vps-overview: root.vps && root.active-host == 0;
     in property <LinkChart> link-chart;
     in property <int> trend-host;
     in property <string> quality; in property <string> public-quality; in property <bool> trend-public;
@@ -78,6 +89,7 @@ export component App inherits Window {
     pure callback focus-ring(float, float) -> image;
     callback focus-action(string);
     in property <bool> mini;
+    changed mini => { if root.mini { keys.focus(); } }
     in property <bool> passthrough;
     in property <bool> pointer-away: true;
     callback change-theme(ThemeMode);
@@ -125,8 +137,7 @@ export component App inherits Window {
         triggered => { root.alert-step = clamp(root.alert-step + (root.alert-pulse ? 1 : -1), 0, 8); }
     }
     in property <string> feedback;
-    property <bool> save-error: root.config-error || root.status == "保存失败";
-    property <bool> short-feedback: root.feedback != "" && root.feedback.character-count <= 4;
+    property <bool> save-error: root.config-error || root.memo-error;
     in property <bool> close-to-tray;
     in property <bool> alerts-enabled;
     in property <bool> clipboard-tab;
@@ -147,7 +158,7 @@ export component App inherits Window {
     callback terminate(int); callback desktop-action(string);
     in property <[bool]> preferences;
     callback preference(int);
-    callback snapshot-ready(string); callback toggle-tray(); callback toggle-alerts();
+    callback snapshot-ready(SnapshotInfo); callback toggle-tray(); callback toggle-alerts();
     callback select-clipboard(); callback clipboard-action(int,string);
     in-out property <bool> pad;
     in-out property <bool> pinned;
@@ -185,8 +196,8 @@ export component App inherits Window {
     in property <string> drawer-key;
     in property <bool> loading;
     in property <string> detail-status;
-    in property <string> status;
     in property <bool> config-error;
+    in property <bool> memo-error;
     in property <[NoteRow]> notes;
     in property <bool> notes-tab;
     in property <bool> editing-note;
@@ -324,6 +335,7 @@ export component App inherits Window {
         pill := MiniPill {
             clock: root.task-clock; masked: root.masked;
             visible: root.mini; x: 0px; y: 0px; width: parent.width;
+            restore => { if root.mini { root.desktop-action("mini"); } }
             options: root.mini-layout; up: root.mini-up; down: root.mini-down;
             cpu: root.mini-cpu; memory: root.mini-memory;
             minutes: root.focus-minutes; time: root.focus-label; running: root.focusing; paused: root.focus-paused;
@@ -337,16 +349,17 @@ export component App inherits Window {
         }
         toolbar := TopBar { visible: !root.mini; vps: root.vps; open-vps => { root.open-vps(); }
             x: 0px; y: 0px; width: parent.width; pad: root.pad; settings: root.settings; update-available: root.update-available; pinned: root.pinned;
-            status: root.save-error ? "保存失败" : root.short-feedback ? root.feedback :
-                root.passthrough ? "穿透中" : root.masked ? "已遮罩" : "";
-            status-color: root.save-error ? Theme.red : root.short-feedback ? Theme.amber : root.passthrough ? Theme.accent : Theme.memory;
+            status: root.save-error ? I18n.t("save.failed") :
+                root.passthrough ? I18n.t("window.pass") : root.masked ? I18n.t("privacy.hidden") : "";
+            status-color: root.save-error ? Theme.red : root.passthrough ? Theme.accent : Theme.memory;
+            enter-mini => { if !root.mini { root.desktop-action("mini"); } }
             toggle-theme => { root.change-theme(Theme.light ? ThemeMode.dark : ThemeMode.light); }
             page(p) => { root.page(p); } pin => { root.pin(); }
             close => { root.close-app(); }
             open-settings => { root.open-settings(); }
         }
         if root.vps-overview: VpsPage {
-            masked: root.masked; visible: !root.masked || !root.vps-setup;
+            masked: root.masked; visible: !root.mini && !root.settings && (!root.masked || !root.vps-setup);
             event-host: root.event-host; events: root.host-events; history-saved: root.history-saved;
             expanded(b) => { root.vps-setup = b; }
             x: 10px; y: 42px; width: 300px; height: root.content-height;
@@ -359,7 +372,8 @@ export component App inherits Window {
             policy-resources <=> root.policy-resources; policy-traffic <=> root.policy-traffic;
             configure-host(i,n,u,m,k,p,d) => { return root.configure-host(i,n,u,m,k,p,d); }
         }
-        if root.vps && !root.mini && !root.settings && root.active-host > 0: ServerHeader {
+        if root.vps && root.active-host > 0: ServerHeader {
+            visible: !root.mini && !root.settings;
             masked: root.masked; copy-status: root.copy-status; version: root.version;
             show-events: root.event-host == root.active-host; events: root.host-events; history-saved: root.history-saved;
             traffic-mode: root.traffic-mode; week: root.host-week;
@@ -394,15 +408,16 @@ export component App inherits Window {
             activate(k) => { root.activate(k); }
             refresh => { root.refresh(); }
         }
-        if !root.mini && !root.masked && root.pad && !root.settings && root.search-open: MemoSearch {
+        if !root.masked && root.pad && root.search-open: MemoSearch {
+            visible: !root.settings && !root.mini;
             x: 10px; y: 42px; width: parent.width - 20px; height: 339px;
             query <=> root.search-query; results: root.search-results;
             search(text) => { root.search(text); }
             dismiss => { root.dismiss-search(); }
             select-result(i) => { root.select-result(i); }
         }
-        if !root.mini && root.pad && !root.settings && !root.search-open: MemoPage {
-            visible: !root.masked;
+        if root.pad && !root.search-open: MemoPage {
+            visible: !root.masked && !root.mini && !root.settings;
             clock: root.task-clock; timer-busy: root.focusing || root.focus-paused || root.task-clock.task > 0;
             remaining: root.focus-label;
             link-task(i,m,r) => { root.link-task(i,m,r); }
@@ -430,16 +445,17 @@ export component App inherits Window {
             Rectangle { x: 140px; y: 86px; width: 20px; height: 24px; border-width: 2px; border-radius: 10px; border-color: Theme.memory; }
             Rectangle { x: 134px; y: 98px; width: 32px; height: 23px; border-radius: 6px; background: Theme.memory;
                 Rectangle { x: 14px; y: 8px; width: 4px; height: 7px; border-radius: 2px; background: Theme.glass-top; } }
-            for line[i] in ["隐私遮罩已开启","内容已隐藏，剪贴板记录已暂停"]: Text {
+            for line[i] in [I18n.t("privacy.title"),I18n.t("privacy.desc")]: Text {
                 y: 136px + 27px*i; width: parent.width; height: 24px; horizontal-alignment: center; vertical-alignment: center;
                 text: line; font-family: Theme.label-font(line); font-size: i == 0 ? 15px : 12px;
                 color: i == 0 ? Theme.text : Theme.label;
             }
             Action { x: 91px; y: 206px; height: 31px; width: 118px;
-                label: "关闭遮罩"; family: Theme.label-font(self.label); ink: Theme.accent;
+                label: I18n.t("privacy.disable"); family: Theme.label-font(self.label); ink: Theme.accent;
                 background: self.hovered ? Theme.hover : Theme.accent.with-alpha(0.11); triggered => { root.toggle-mask(); } }
         }
-        if !root.mini && root.settings: SettingsPage {
+        if root.settings: SettingsPage {
+            visible: !root.mini;
             masked: root.masked; toggle-mask => { root.toggle-mask(); }
             change-theme(mode) => { root.change-theme(mode); }
             change-accent(tint) => { root.change-accent(tint); }
@@ -468,19 +484,31 @@ export component App inherits Window {
             toggle(key) => { root.toggle(key); } move-card-to-top(key) => { root.move-card-to-top(key); }
             interface-toggle(name) => { root.interface-toggle(name); } select-interface(name) => { root.select-interface(name); }
         }
-        if !root.mini && !root.save-error && !root.short-feedback && root.feedback != "": Rectangle {
-            x: (parent.width - self.width) / 2; y: parent.height - 43px;
-            width: min(284px, message.preferred-width + 24px); height: 28px;
+        if !root.mini && (root.save-error || root.feedback != ""): Rectangle {
+            x: (parent.width - self.width) / 2; y: parent.height - self.height - 12px;
+            width: min(288px, message.preferred-width + 24px); height: max(28px, message.preferred-height + 10px);
             border-radius: 14px; background: Theme.popup; border-color: Theme.edge; border-width: 1px;
             message := Text {
-                text: root.feedback; font-family: Theme.label-font(self.text); color: Theme.text;
-                font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                x: 12px; width: parent.width - 24px; height: parent.height;
+                text: root.save-error ? I18n.t("save.failed") : root.feedback;
+                font-family: Theme.label-font(self.text); color: root.save-error ? Theme.red : Theme.text;
+                font-size: 12px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+            }
+        }
+        if !root.mini && toolbar.hint != "": Rectangle {
+            x: parent.width - self.width - 10px; y: 35px;
+            width: min(300px, tip.preferred-width + 18px); height: 24px;
+            border-radius: 7px; background: Theme.popup; border-color: Theme.edge; border-width: 1px;
+            tip := Text {
+                text: toolbar.hint; font-family: Theme.label-font(self.text); color: Theme.text;
+                font-size: 11px; horizontal-alignment: center; vertical-alignment: center;
             }
         }
         if root.installing: Rectangle {
             border-radius: 14px; background: Theme.popup.with-alpha(0.94);
             TouchArea {}
-            Text { width: parent.width; height: parent.height; text: root.update-status;
+            Text { x: 12px; width: parent.width - 24px; height: parent.height; text: root.update-status;
+                wrap: word-wrap;
                 font-family: Theme.label-font(self.text); color: Theme.text; font-size: 13px;
                 vertical-alignment: center; horizontal-alignment: center; }
         }

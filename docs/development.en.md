@@ -8,6 +8,12 @@ PulsePad uses Slint with Winit and software rendering. Native collectors read op
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [Tests](#offline-tests) · [Performance](#reading-the-benchmarks) · [Endurance](#optional-eight-hour-test)
 
+## Changes in v1.12.0
+
+- New and legacy profiles default to English when no valid language is set. Switch between eight languages at the top of Settings. See the [localization guide](i18n.md) for catalogs, font subsets and screenshot checks.
+- Click **−** between Settings and Close to enter Mini from any page. Double-clicking the empty title bar still toggles Mini. Click a measurement in Mini for details.
+- **About PulsePad** in Settings includes the offline GPL text and searchable third-party notices. PulsePad uses GPL-3.0-only. Check [license reviews and corresponding source](licensing.md) before distribution.
+
 ## Private builds and public history
 
 Use Python 3.10+ and [the release builder](../scripts/build_release.py) for any binary you share. It preserves compiler flags, remaps project, dependency, home and toolchain paths, then checks the executable. Plain Cargo builds can retain local paths. The macOS and Windows packaging scripts check the final files too. Never upload a binary rejected by the scanner.
@@ -47,7 +53,7 @@ By default, a local build shares the data directory and instance lock with your 
 )
 ```
 
-**Desktop launcher.** When ready, run [`./install.sh`](../install.sh) yourself. It rebuilds, stops your existing installed or in-tree instance, replaces `~/.local/bin/pulse_pad` and installs the desktop entry and icon. Search for PulsePad in the application menu. Enable login startup under **启动与托盘**. The [uninstaller](../uninstall.sh) removes the executable, icon, launcher and autostart entry and leaves your data in place.
+**Desktop launcher.** When ready, run [`./install.sh`](../install.sh) yourself. It rebuilds, stops your existing installed or in-tree instance, replaces `~/.local/bin/pulse_pad` and installs the desktop entry and icon. Search for PulsePad in the application menu. Enable login startup under **Startup & tray**. The [uninstaller](../uninstall.sh) removes the executable, icon, launcher and autostart entry and leaves your data in place.
 
 ## Apple Silicon
 
@@ -84,7 +90,7 @@ The suite exercises Slint controls in a software window, including settings, ran
 The VPS installer tests use simulated services and temporary data. The window tests use independent virtual displays. Portal checks run on a private test bus.
 
 ```sh
-sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi dbus-daemon jwm xcompmgr fonts-dejavu-core
+sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi python3-fonttools python3-pil dbus-daemon jwm xcompmgr fonts-dejavu-core
 python3 .github/check_vps_setup.py
 (
   set -eu
@@ -100,7 +106,7 @@ python3 .github/check_vps_setup.py
 ```
 
 - **Rendering.** Compare partial and full repaints at both UI sizes on 1× and 2× displays. Check heap growth after 32,768 frames and release of the shared canvas.
-- **Interaction.** Exercise the desktop window class, single-instance toggle, pinning, edge hiding, click-through recovery, screen lock, clipboard pause, card details and saving notes. Switch between **CPU + 内存** and **全部** to check window height, discrete GPU card visibility and saved card order. Pixel checks cover opacity and light-theme contrast.
+- **Interaction.** Exercise the desktop window class, single-instance toggle, pinning, edge hiding, click-through recovery, screen lock, clipboard pause, card details and saving notes. Switch between **CPU + RAM** and **All** to check window height, discrete GPU card visibility and saved card order. Pixel checks cover opacity and light-theme contrast.
 - **Resource use.** Exercise both CPU and Memory rankings by app and process, plus monthly and live network rankings. The six open views run for 60 seconds each with one-second updates. Separate processes cover dark and light dashboards, Mini and the hidden window.
 
 ### Native Mac checks
@@ -119,7 +125,7 @@ AppKit tests check glass rendering, both scale presets and the immediate cost of
 
 ## Reading the benchmarks
 
-These results come from [Desktop CI for the v1.9.0 release commit](https://github.com/1137725141/pulse_pad/actions/runs/50861140894). Each resident mode ran in its own process, with a ten-second warm-up and at least 61 seconds of measurement. Memory is the process peak since launch in decimal MB. CPU is the interval average relative to one logical core.
+These historical results were recorded by Desktop CI for v1.9.0. The original run log is no longer publicly available. See the [workflow definition for that version](https://github.com/1137725141/pulse_pad/blob/v1.9.0/.github/workflows/ci.yml) for the test procedure. Each resident mode ran in its own process, with a ten-second warm-up and at least 61 seconds of measurement. Memory is the process peak since launch in decimal MB. CPU is the interval average relative to one logical core.
 
 Each cell shows **CPU / peak memory**. Ubuntu reports VmHWM and macOS reports physical footprint.
 
@@ -150,6 +156,6 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 [Desktop CI](../.github/workflows/ci.yml) runs on pushes to main and pull requests. The Mac job also checks signing and exercises a packaged app upgrade and rollback. The endurance check runs independently.
 
-[The release workflow](../.github/workflows/release.yml) checks the package version and creates one SHA-256 list for all three platforms. The `pulse_pad` download is identical to `pulse_pad-linux-x86_64` for older Linux clients. The Mac bundle and update executable come from a single signing pass. See [AGENTS.md](../AGENTS.md) for repository checks and release rules.
+[The release workflow](../.github/workflows/release.yml) checks the tag, build commit, compiler version and license reviews. It rebuilds the source archive with an empty Cargo cache. One SHA-256 list covers all five desktop downloads and the versioned source and license archives. The `pulse_pad` download is identical to `pulse_pad-linux-x86_64` for older Linux clients. The Mac bundle and update executable come from a single signing pass. See [AGENTS.md](../AGENTS.md) for repository checks and release rules.
 
 [Back to PulsePad](README.en.md) · [Desktop guide](guide.en.md) · [VPS guide](vps.en.md)

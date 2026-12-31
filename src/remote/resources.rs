@@ -1,5 +1,6 @@
 //! Resource history is independent of network quality. An authenticated but
 //! stale response proves connectivity, not resource use at the time of receipt.
+use crate::i18n::tr;
 use crate::{
     collectors::summary::Summary,
     renderer::sparkline::{link_image, LinkPoint},
@@ -164,19 +165,24 @@ impl Resources {
             (f64::from(window.last) - f64::from(window.first.unwrap_or(window.last))) / 10.;
         let stamp = crate::memo::timestamp(window.peak_at.saturating_mul(1000), false);
         let change = if window.samples > 1 {
-            format!("变化 {change:+.1} 点")
+            msg!("stats.delta", change = format_args!("{change:+.1}"))
         } else {
-            "仅 1 次采样".to_owned()
+            tr("stats.single").to_owned()
         };
-        let stats = format!("均值 {mean:.1}%    峰值 {peak:.1}%    {change}");
-        let day = if crate::collectors::traffic::date(window.peak_at)
+        let stats = msg!(
+            "stats.summary",
+            mean = format_args!("{mean:.1}"),
+            peak = format_args!("{peak:.1}"),
+            change = change
+        );
+        let stamp = if crate::collectors::traffic::date(window.peak_at)
             != crate::collectors::traffic::date(now)
         {
-            "昨 "
+            msg!("time.last_day", time = stamp)
         } else {
-            ""
+            stamp
         };
-        let note = format!("峰值 {day}{stamp}  ·  已采 {} 分钟", window.points.len());
+        let note = msg!("stats.note", stamp = stamp, minutes = window.points.len());
         // A single fixed axis (0..100%) for all windows and all resources.
         // link_image only uses secondary colours for network event marks.
         let plot = link_image(
@@ -220,7 +226,7 @@ impl Resources {
         let mut note = if crate::collectors::traffic::date(from * 60)
             != crate::collectors::traffic::date(key.minute * 60)
         {
-            format!("昨 {}", time(from))
+            msg!("time.last_day", time = time(from))
         } else {
             time(from)
         };
@@ -228,13 +234,14 @@ impl Resources {
             note.push_str(&format!(" – {}", time(to)));
         }
         let stats = if count == 0 {
-            "此时段暂无有效样本".to_string()
+            tr("stats.empty").to_string()
         } else {
-            note.push_str(&format!("   ·   {count} 次采样"));
-            format!(
-                "均值 {:.1}%    峰值 {:.1}%",
-                sum as f64 / count as f64 / 10.,
-                peak as f64 / 10.
+            note.push_str("   ·   ");
+            note.push_str(&crate::i18n::plural("stats.samples", count as usize));
+            msg!(
+                "stats.cursor",
+                mean = format_args!("{:.1}", sum as f64 / count as f64 / 10.),
+                peak = format_args!("{:.1}", peak as f64 / 10.)
             )
         };
         ResourceCursor {
@@ -295,14 +302,14 @@ mod tests {
             color: slint::Color::default(),
         };
         assert!(r.inspect(&key, 235.).stats.contains("90.0%"));
-        assert!(r.inspect(&key, 231.).stats.contains("暂无"));
+        assert!(r.inspect(&key, 231.).stats.contains("No samples"));
         key.hours = 24;
         let column = r.inspect(&key, 235.);
-        assert!(column.note.contains("3 次采样"));
+        assert!(column.note.contains("3 samples"));
         assert!(column.stats.contains("45.0%") && column.stats.contains("90.0%"));
         key.scale = 2;
-        assert!(r.inspect(&key, 235.).note.contains("1 次采样"));
-        assert!(r.inspect(&key, 3.).stats.contains("暂无"));
+        assert!(r.inspect(&key, 235.).note.contains("1 sample"));
+        assert!(r.inspect(&key, 3.).stats.contains("No samples"));
     }
 
     #[test]

@@ -40,7 +40,9 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 - **窗口**共用一套 320 逻辑单位的布局。标准档 100%，紧凑档 85%，设置项 `ui_scale_percent` 实时生效并持久化。只在窗口边界将显示倍率与界面缩放相乘一次。四卡折叠的标准尺寸为 320 × 310，紧凑档约为 272 × 264。窗口默认无边框半透明暗色玻璃。`frameless = true` 驱动 Slint 的 `no-frame`，默认 `always_on_top = true`、`window_opacity = 0.90`。macOS 使用非不透明 NSWindow、透明原生背景、根内容层裁切与预乘 BGRA 画布。原生整窗 Alpha 保持 1，玻璃透明度由背景和卡片分层控制，不能同时淡化文字。X11 按合成器能力选择像素 Alpha 或相应主题的实色底板。两平台使用随仓库分发的字体及中文字形。X11 的 `WM_CLASS` 和 Wayland 的 `app_id` 均为 `pulse_pad`，与桌面入口一致。
 - **信息层级**　日间与深色共用一套玻璃布局，保留三个主页面。常用读数直接显示，搜索、趋势、流量和管理操作按需展开。VPS 详情中的趋势、事件、流量统计与卡片抽屉互斥。
-- **顶栏**左侧为「监控｜备忘｜VPS」，依次对应 `Ctrl+1`、`Ctrl+2`、`Ctrl+3`。在设置页点击任一分段直接关闭设置并进入对应页。所有完整页面的顶栏右侧固定为日夜切换、置顶、设置、关闭四键，顶栏不显示编辑按钮。卡片显隐、排序和网卡过滤在设置页管理。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **顶栏**左侧为「监控｜备忘｜VPS」，依次对应 `Ctrl+1`、`Ctrl+2`、`Ctrl+3`。在设置页点击任一分段直接关闭设置并进入对应页。所有完整页面的顶栏右侧固定为主题、置顶、设置、Mini（−）、关闭五键，保留设置更新红点。Mini 按钮和双击顶栏空白均发送同一 `mini` 事件。双击胶囊空白恢复先前页面。导航、五键和拖动热区按同一套布局做命中测试。卡片显隐、排序和网卡过滤在设置页管理。只在顶栏空白区启动原生拖动，拖拽 `TouchArea` 严禁覆盖按钮、开关或卡片。
+- **语言与字体**　新配置、旧配置缺项和未知代码统一用英语。设置顶部提供八种语言的自称，用同一语言状态即时刷新窗口、托盘和通知。所有显示文案集中在 `locales/*.tsv`，语义键、具名参数和复数约定见[国际化维护指南](docs/i18n.md)。禁止依据译文作业务判断，用户文本、进程与主机名称、路径和技术标识保持原值。语言切换保持页面、编辑、计时、历史和采样状态。字体索引进程级只创建一次，每个渲染线程注册一次。新增字形先逐段核对现有字体、缺失尺寸、授权证据和内存开销。
+- **关于与许可**　最后一个设置分组提供本地版本、离线 GPL 正文及第三方声明。正文按页建立，外链只用固定项目、反馈及 Slint 地址。Star 仅打开项目页。项目选择 GPL-3.0-only，第三方文件各自保留上游条件。新增依赖、字体或图标必须补齐[来源和审核记录](docs/licensing.md)。
 - **外观**　顶栏点太阳或月亮即切换到明确的手动模式。设置中保留日间、深色和跟随系统，配置 `theme` 默认为 `dark`。深色沿用 `window_opacity`，日间的 `light_window_opacity` 默认 0.96。「通透」「均衡」「清晰」预设与滑块写入同一份当前主题偏好。无透明合成时说明限制，保留用户选择。系统主题由已有桌面总线或 Winit 事件驱动，禁止轮询。切换时复用历史重绘可见图表，禁止重新采样、重建窗口或打断当前编辑。四种预设和自选 RGB 强调色只影响交互控件，图表与警告使用独立语义色。自选色只保存通过校验的原始六位色值，日夜亮度补偿不可回写。增强对比度和离开淡化默认关闭。淡化延迟 500 毫秒，鼠标进入、备忘、设置、编辑与告警时恢复，禁止将临时值写入配置。新组件须覆盖两种外观和 Mini，校验两档缩放、1x / 2x 的按钮、文字与图表。
 - **监控**使用互斥手风琴，最多展开一张卡片。CPU / Memory 展示 **Top 10**，不足十项时按实际数量显示，默认按应用合并，可切换单进程视图。CPU 累加组内占用，内存读取 `statm`，按页计算 `Σ max(resident − shared, 0) + max(shared)` 后换算字节。macOS 按最外层 `.app` 分组并累加 physical footprint，APFS 扫描须避开 firmlink 的重复入口。默认仅在对应抽屉展开时遍历 `/proc/[pid]`，收起即取消。监控卡片折线与环形图按窗口缩放系数生成，位图最大为 160 × 84 像素。抽屉显示过去 60 秒峰值，本机按名称搜索在排序截断前筛选，输入不能增加进程扫描次数。备忘和设置页暂停图表生成。
 - **局部重绘**　CPU 和网速同帧变化时按卡片内的图表和读数区域合并重绘，不应额外请求新帧。两档缩放和两种外观均须核对局部重绘与整窗重绘逐像素一致，静止时重绘面积为零。
@@ -51,7 +53,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 - **Network** 为每个接口独立保留最近 60 秒的收发历史。自动模式下，候选接口吞吐连续 4 秒高出当前接口 20% 才切换。当前接口消失时立即重选。
 - **自动更新**通过 GitHub Releases 检查版本。默认仓库预填 `1137725141/pulse_pad`，保留 `github_repo` 覆盖。更新执行 fail-closed 校验。在可执行文件同目录暂存下载，按同版 `SHA256SUMS.txt` 严格校验 SHA-256，清单缺失、校验失败或下载失败均中止。校验成功后强制保存配置与备忘，原子替换程序，下载进度限频并兼容未知长度。窗口预检、替换和重启在后台串行执行，交接期间禁止二次更新或改写配置。新进程必须通过原生窗口预检，交接单例锁，启动失败时回滚旧文件。Linux 保留 v1.1.0 的 `pulse_pad` 资产及同名校验行。Mac 安装包和独立二进制必须来自同一次 ad-hoc 签名，更新时连同受签名保护的元数据一起替换和回滚。
 
-- **桌面常驻**使用用户私有 Unix Socket 与文件锁，同一数据目录的再次启动只切换可见性。更新重启等待旧实例释放锁。保存物理窗口坐标并按当前屏幕钳制。双击顶栏空白切换标准 320 × 36 的 Mini Pill，缩放沿用单一布局边界。专注和网速预设共用 `mini_metrics`，CPU、已用内存、网速、计时至少保留一项。托盘只能使用原生 NSStatusBar 或纯 Rust D-Bus，缺少宿主时关闭按钮正常退出。
+- **桌面常驻**使用用户私有 Unix Socket 与文件锁，同一数据目录的再次启动只切换可见性。更新重启等待旧实例释放锁。保存物理窗口坐标并按当前屏幕钳制。点击顶栏减号或双击空白切换标准 320 × 36 的 Mini Pill，缩放沿用单一布局边界。专注和网速预设共用 `mini_metrics`，CPU、已用内存、网速、计时至少保留一项。托盘只能使用原生 NSStatusBar 或纯 Rust D-Bus，缺少宿主时关闭按钮正常退出。
 - **结束进程**仅在单进程 Top 10 视图提供，3 秒内二次确认后发送 SIGTERM。PID ≤ 1、自身及启动标识已改变的进程必须拒绝。切换视图和收起抽屉重置确认。
 - **备忘**　从任一页面搜索待办、笔记与剪贴板，不落盘搜索词。一次性提醒保存本地日期对应的 Unix 毫秒，完成或删除取消提醒，启动补发到期项。笔记删除后 5 秒内可原样撤销。
 - **待办专注**　提醒和专注共用待办时钟入口。时钟、勾选圈与网络流量按钮须在 1x 和 2x 的两档缩放下保持清晰可见，像素测试检查未悬停状态。关联跟随原任务，不能以标题或排序后的位置识别。复用唯一计时器，替换运行中或已暂停的计时前须确认。只有完成工作轮次才计入本项累计和当日总分钟。仅用户明确选择「完成」才勾选，休息不计入。任务完成或移除时停止计时，恢复原 Mini 偏好。
@@ -93,7 +95,7 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 ## 5. 每次代码修改后的自动验证门禁
 
-完成优化或功能改动后，按顺序自动执行以下四步。编译与测试串行安排，默认沿用 CI 的两个 Cargo 构建作业，编译、链接和单测总内存控制在 10 GB 以内。
+完成优化或功能改动后，按顺序自动执行以下五步。编译与测试串行安排，默认沿用 CI 的两个 Cargo 构建作业，编译、链接和单测总内存控制在 10 GB 以内。
 
 1. **全量离线测试。** 在仓库根目录、依赖已缓存的环境执行 `cargo test -- --test-threads=1` 的锁定离线形式。所有测试均须通过，绝不读写真实的 `~/.config/pulse_pad/`。
 
@@ -108,7 +110,8 @@ macOS 正式版位于 `/Applications/PulsePad.app`，用户数据位于 `~/Libra
 
 2. **更新本地可执行文件。** 测试通过后自动执行 `cargo build --release`，通过 `python3 -B scripts/build_release.py --offline --target-dir target` 执行锁定离线构建并检查产物。用 Python 3.10 或更高版本。要求零错误、零编译警告，并检查 `test -x target/release/pulse_pad`。
 3. **安装回归与性能抽检。** 修改 VPS 接入流程后在 Ubuntu 运行 `python3 .github/check_vps_setup.py`。改动涉及采集、渲染循环或 UI 布局时，安装测试依赖（含 python3-tk）后运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py`。涉及自动跟随系统时，安装 python3-dbus、python3-gi 和 dbus-daemon，在独立 Xvfb 下运行 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" /usr/bin/python3 -B .github/check_portal.py`，仅连接测试专用总线，验证主题跟随、锁屏释放进程句柄与解锁恢复。桌面回归不得继承宿主会话总线。涉及画布时在独立 Xvfb 下另跑 `xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" cargo test --locked --offline -j 2 --bin pulse_pad x11_frames:: -- --ignored --nocapture --test-threads=1`，覆盖 1x / 2x 两档缩放、局部重绘与连续 32,768 帧的堆增长及画布释放。`check_desktop.py` 实测单核占用与进程内存。分别展开 CPU、Memory 的按应用和按进程视图，以及本机 Network 的应用流量双榜和实时网速榜，在 1 秒刷新下连续采样 60 秒，另从独立进程测量深色监控、日间监控、Mini 与隐藏后台，每组预热 10 秒后测量至少 61 秒。用 `/proc/<pid>/stat` 的用户态、内核态时钟增量换算单核占用，用 `/proc/<pid>/status` 读取 `VmRSS`。记录环境与结果并核对第 3 章红线。
-4. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
+4. **国际化和许可回归。** 运行 `python3 -B scripts/check_i18n.py`、`python3 -B scripts/check_fonts.py`、`python3 -B scripts/check_licenses.py` 和 `python3 -B scripts/test_licenses.py`。语言、字体、关于或顶栏变更在独立 Xvfb 中按[维护指南](docs/i18n.md)执行多语言矩阵和内存压力测试。打包变更按[归档说明](docs/licensing.md)离线演练源码与许可包，使用空 Cargo 缓存重建。
+5. **清理现场。** 结束测试启动的进程，临时脚本放在系统临时目录。仓库根目录不得残留临时脚本或机器专用的 `.cargo/` 工具链配置，`target/` 继续由 Git 忽略。
 
 推送至 main 或 PR 后，`.github/workflows/ci.yml` 在 `ubuntu-latest`、`macos-latest`（校验 arm64）和 `windows-latest`（MSVC x64）上分别执行锁定依赖的全量测试与 Release 构建。Mac 作业还要验证原生采样、用 `scripts/package_macos_app.sh` 生成并验证签名、演练已打包应用的更新与回滚。Ubuntu 本地通过的纯算法测试和依赖树检查须与原生 Mac 验证结果分别汇报。macOS CI 在隔离配置中运行 `cargo bench --locked --offline --bench macos_resources`，用独立 Release 配置进程驱动 2x AppKit 窗口。先检查缩放、透明度及紧接着展开抽屉时的 footprint，再从新进程测 CPU 和 Memory 的四种视图，以及本机 Network 的应用流量双榜和实时网速榜。外观测试核对 85% / 100% 两档的 AppKit 点数与实际像素、圆角裁切、阴影、原生整窗 Alpha 和实际像素中背景与文字的不透明度。抽屉测试核对展开窗口和图表的物理像素宽度。每种展开视图先预热 10 秒，再以 1 秒周期测量至少 61 秒。另用四个独立进程分别测深色监控、日间监控、Mini 和后台降频状态，执行相同的内存、净增长及单核 CPU 门禁。用同一份 libproc V4 快照分别记录 physical footprint 和原始 RSS 的起值、末值、峰值与有符号增量。预热和测量期的 footprint 采样峰值均须低于 50,000,000 字节，稳定期 footprint 净增长须 ≤ 512 KiB，单核 CPU 须 < 3%。六种展开状态与四种常驻状态均须输出并通过。
 
@@ -138,10 +141,10 @@ Windows 作业串行执行离线单测、静态链接 CRT 的 Release 构建和 
 
 **按当次指令发版。** 日常任务只推送 main。仅当用户在当前对话明确授权发布新版本时，在 main 的三端 Desktop CI 全绿后自动执行以下步骤：
 
-1. 确认目标版本、标签可用且远端 main 对应已验证的提交。升级 `Cargo.toml` 中的包版本，运行 `cargo update --offline -p pulse_pad` 并核对锁文件差异。
+1. 确认目标版本、标签可用且远端 main 对应已验证的提交。发版前运行 `python3 -B scripts/check_licenses.py --release`，逐项解决 REVIEW 和 BLOCKED。NOTICE 仅适用于文档已说明、精确指纹匹配且已落实分发措施的绑定与署名，素材必须全部 PASS。升级 `Cargo.toml` 中的包版本，运行 `cargo update --offline -p pulse_pad` 并核对锁文件差异。
 2. 执行本地测试、Release 构建、身份校验与第 8 节的暂存文件及提交信息扫描。提交 `chore: release vX.Y.Z`，推送 main。按发布提交的 SHA 核验三端 CI。
 3. 在通过验证的发布提交上执行 `git tag vX.Y.Z` 和 `git push origin vX.Y.Z`。按标签和 SHA 找到 release.yml 的 **Publish desktop release**，用 `gh run watch <id> -R 1137725141/pulse_pad --exit-status` 等待完成。
-4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产、Windows x64 便携程序和 `SHA256SUMS.txt`。报告 Release 链接与校验结果。
+4. 用 `gh release view vX.Y.Z -R 1137725141/pulse_pad` 核对发布状态、Mac 安装包、Mac 更新二进制、Linux 新旧资产、Windows x64 便携程序、同提交的版本化源码包、许可包和 `SHA256SUMS.txt`。逐项核对七份附件的校验值。报告 Release 链接与校验结果。
 
 禁止强推、移动已发布的标签、合并含清理前历史的旧克隆、绕过 `scripts/check_public.py`、`.githooks/commit-msg` 或 `.githooks/pre-push`，禁止运行 `./install.sh` 覆盖宿主机的正式版。
 

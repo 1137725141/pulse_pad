@@ -1,6 +1,7 @@
 //! Five minutes of raw connection measurements, independent of the median
 //! shown on the card. All plotting is lazy and confined to the open drawer.
 use super::{history::Event, routes::Route};
+use crate::i18n::tr;
 use crate::{
     model,
     probes::Sample,
@@ -33,10 +34,10 @@ pub(super) struct Trend {
 
 fn route_name(route: &Route) -> String {
     match route {
-        Route::Direct => "直连".into(),
-        Route::PeerRelay => "节点中继".into(),
-        Route::Relay(code) if code == "relay" => "中继".into(),
-        Route::Relay(code) => format!("{code} 中继"),
+        Route::Direct => tr("route.direct").into(),
+        Route::PeerRelay => tr("route.peer").into(),
+        Route::Relay(code) if code == "relay" => tr("route.relay").into(),
+        Route::Relay(code) => msg!("vps.region", value = code),
     }
 }
 
@@ -137,11 +138,11 @@ impl Trend {
             }
         };
         let failed = self.points.len() - n as usize;
-        let stats = format!(
-            "平均 {}   波动 {}   失败 {} 次",
-            mean(sum, n, true),
-            mean(diffs, pairs, false),
-            failed
+        let stats = msg!(
+            "trend.summary",
+            mean = mean(sum, n, true),
+            jitter = mean(diffs, pairs, false),
+            fails = failed
         );
         let step = if high > 400 {
             100
@@ -194,7 +195,7 @@ impl Trend {
             .filter_map(|p| p.change.as_deref().map(Into::into))
             .collect();
         let caption = match self.mode {
-            Some(LinkTiming::Proxy | LinkTiming::Tunnel) => "首字节",
+            Some(LinkTiming::Proxy | LinkTiming::Tunnel) => tr("trend.first_byte"),
             _ => "TCP",
         };
         ui.set_link_chart(LinkChart {
@@ -276,19 +277,19 @@ mod tests {
             assert!(private.points.len() <= 301 && public.points.len() <= 301);
             if sec == 300 {
                 assert!(private.points.iter().any(|p| p.change.is_some()));
-                assert!(private.stats().0.ends_with("失败 1 次"));
+                assert!(private.stats().0.ends_with("Failed 1"));
             }
         }
         assert_eq!(private.points.len(), 301);
         assert!(private.points.iter().all(|p| p.change.is_none()));
-        assert_eq!(private.stats().0, "平均 320 ms   波动 0 ms   失败 0 次");
+        assert_eq!(private.stats().0, "Avg 320 ms · Jitter 0 ms · Failed 0");
         // A public proxy can change the timing method without invalidating
         // the private route's samples.
         let mut response = Sample::tcp(170, None);
         response.timing = LinkTiming::Proxy;
         public.push(start + Duration::from_secs(621), tick, Some(response), None);
         assert_eq!(public.points.len(), 1);
-        assert_eq!(public.stats().0, "平均 170 ms   波动 —   失败 0 次");
+        assert_eq!(public.stats().0, "Avg 170 ms · Jitter — · Failed 0");
         assert_eq!(private.points.len(), 301);
         private.prune(start + Duration::from_secs(921));
         assert!(private.points.is_empty());
@@ -315,12 +316,12 @@ mod tests {
         push(20, Some(400), Some(&direct));
         assert_eq!(h.span(start + Duration::from_secs(20)), 30);
         assert_eq!(h.span(start + Duration::from_secs(300)), 300);
-        assert_eq!(h.stats().0, "平均 200 ms   波动 20 ms   失败 1 次");
+        assert_eq!(h.stats().0, "Avg 200 ms · Jitter 20 ms · Failed 1");
         assert!(h.points[2]
             .change
             .as_ref()
             .unwrap()
-            .contains("直连 → SIN 中继"));
+            .contains("Direct → SIN relay"));
         assert!(h.points[4].gap && h.points[4].change.is_none());
         h.prune(start + Duration::from_secs(300));
         assert_eq!(h.points.len(), 5);

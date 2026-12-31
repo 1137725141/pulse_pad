@@ -123,7 +123,7 @@ def exercise(app, agent, env, binary, seconds, segment, appearance, inspect):
             if appearance and size > 36:
                 # An odd number of changes per cycle exercises both palettes.
                 # Read the actual glass, not just the persisted preference.
-                click(213, 19)
+                click(198, 19)
                 light = not light
                 wait_for(lambda: ((capture(win)(176, 8) & 255) > 128) == light, "theme change")
                 height(size)

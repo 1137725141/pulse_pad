@@ -1,4 +1,5 @@
 //! Bounded, platform-independent desktop interaction state.
+use crate::i18n::tr;
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -218,21 +219,16 @@ impl Alerts {
                     m.pressure == Pressure::Critical,
                     m.pressure == Pressure::Normal,
                     10,
-                    "内存压力持续紧绷",
+                    tr("alert.memory"),
                 )
             } else {
-                (
-                    m.percent() > 90.,
-                    m.percent() < 85.,
-                    10,
-                    "内存使用持续超过 90%",
-                )
+                (m.percent() > 90., m.percent() < 85., 10, tr("alert.usage"))
             }
         });
         let conditions = [
-            temp.map(|v| (v > 88., v < 82., 10, "CPU 温度持续过高")),
+            temp.map(|v| (v > 88., v < 82., 10, tr("alert.temperature"))),
             memory,
-            free.map(|v| (v < 10., v > 15., 0, "根分区可用空间不足 10%")),
+            free.map(|v| (v < 10., v > 15., 0, tr("alert.disk"))),
         ];
         self.alarms
             .iter_mut()
@@ -350,7 +346,10 @@ mod tests {
         }
         assert_eq!(sample(10, 90., 95, 80.).len(), 2);
         assert!(sample(11, 70., 70, 80.).is_empty());
-        assert_eq!(sample(12, 90., 95, 9.), vec!["根分区可用空间不足 10%"]);
+        assert_eq!(
+            sample(12, 90., 95, 9.),
+            vec!["Less than 10% free on the system drive"]
+        );
         for second in [17, 22, 609, 614] {
             assert!(sample(second, 90., 95, 9.).is_empty());
         }
@@ -376,7 +375,7 @@ mod tests {
         for second in [32, 42, 47] {
             assert!(tick(second, critical).is_empty());
         }
-        assert_eq!(tick(52, critical), vec!["内存压力持续紧绷"]);
+        assert_eq!(tick(52, critical), vec!["Memory pressure remains critical"]);
         assert!(tick(53, critical).is_empty());
     }
 
@@ -396,7 +395,7 @@ mod tests {
             };
             assert!(tick(0).is_empty());
             assert!(tick(5).is_empty());
-            assert_eq!(tick(10), vec!["内存使用持续超过 90%"]);
+            assert_eq!(tick(10), vec!["Memory usage remains above 90%"]);
         }
     }
 }

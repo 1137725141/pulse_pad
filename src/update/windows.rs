@@ -1,5 +1,6 @@
 //! A running PE image cannot be overwritten. Move it aside without replacing
 //! any existing file, install the verified sibling, then perform window preflight.
+use super::Status;
 use super::{local_error, Result};
 use crate::platform::{file_id, wide};
 use std::{
@@ -10,7 +11,7 @@ use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUG
 pub type Image = u64;
 pub fn identity(path: &Path) -> io::Result<Image> {
     if !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::Error::other("expected regular executable"));
+        return Err(io::Error::other(super::tr("update.replaced")));
     }
     file_id(&fs::File::open(path)?)
 }
@@ -37,7 +38,7 @@ pub(super) fn replace(
     launch: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<()> {
     if identity(exe).map_err(local_error)? != *running {
-        return Err("程序已被更换，请重新启动".into());
+        return Err("update.replaced".into());
     }
     let old = previous(exe, *running);
     let candidate = staged.into_temp_path();
@@ -45,7 +46,7 @@ pub(super) fn replace(
     let mut installed = false;
     let install = || -> io::Result<()> {
         if identity(&old)? != *running {
-            return Err(io::Error::other("program changed"));
+            return Err(io::Error::other(super::tr("update.replaced")));
         }
         move_new(&candidate, exe)?;
         installed = true;
@@ -59,9 +60,9 @@ pub(super) fn replace(
             move_new(exe, &candidate)
         };
         if let Err(e) = undo.and_then(|_| move_new(&old, exe)) {
-            return Err(format!("恢复失败 ({e})，旧版本保留在 {}", old.display()));
+            return Err(Status::Rollback(e.to_string(), old.display().to_string()));
         }
-        return Err(format!("启动更新失败，已恢复旧版本 ({error})"));
+        return Err(Status::Field("update.restored", "error", error.to_string()));
     }
     // In production the old executable is still mapped until the old
     // process exits. The new instance retries removal after lock handoff.

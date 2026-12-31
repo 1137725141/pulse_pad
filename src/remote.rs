@@ -1,5 +1,6 @@
 //! Read-only hosts. The GUI thread owns all models. Each request is bounded,
 //! carries its drawer generation, and returns only plain Rust data.
+use crate::i18n::tr;
 mod alerts;
 mod configure;
 mod diagnosis;
@@ -23,8 +24,8 @@ use crate::{
     probes, update_row, AgentTraffic, App, LinkReading, LinkState, ServerRow, Session, TrafficView,
 };
 use configure::endpoint;
+pub(crate) use configure::{guide_command, is_guide_command, LOCAL_UPGRADE};
 pub(super) use configure::{HostForm, LIMIT};
-pub(crate) use configure::{LOCAL_UPGRADE, SETUP, UPGRADE};
 pub(crate) use history::Journal;
 use quota::Quota;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -34,6 +35,16 @@ use std::{
     sync::{mpsc, Arc, OnceLock},
     time::{Duration, Instant},
 };
+
+// Preserve extension fields in config.toml without copying them into the
+// event journal, where only the typed, non-identifying quota belongs.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+pub struct HostSection<T> {
+    #[serde(flatten)]
+    value: T,
+    #[serde(flatten)]
+    extensions: toml::Table,
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct HostConfig {
@@ -49,15 +60,21 @@ pub struct HostConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quota: Option<Quota>,
+    pub quota: Option<HostSection<Quota>>,
     #[serde(default)]
-    pub policy: alerts::Policy,
+    policy: HostSection<alerts::Policy>,
+    #[serde(flatten)]
+    extensions: toml::Table,
 }
 fn default_interval() -> u64 {
     5
 }
 
 impl HostConfig {
+    fn quota(&self) -> Option<Quota> {
+        self.quota.as_ref().map(|section| section.value)
+    }
+
     fn period(&self, active: bool, background: bool) -> Option<Duration> {
         if self.paused || (!active && !(background && self.metrics())) {
             return None;
@@ -69,13 +86,13 @@ impl HostConfig {
     }
 }
 
-const CHECK_ADDRESS: &str = "请检查采集地址";
-const CHECK_TOKEN: &str = "请检查令牌";
-const PRIVATE_ONLY: &str = "请用私网采集";
-const TIMEOUT: &str = "请求超时";
-const LOCAL_DOWN: &str = "本机无网络";
-const WARMING: &str = "等待采样";
-const AUTH_FAILED: &str = "令牌无效";
+const CHECK_ADDRESS: &str = "remote.address";
+const CHECK_TOKEN: &str = "remote.token";
+const PRIVATE_ONLY: &str = "remote.private";
+const TIMEOUT: &str = "remote.timeout";
+const LOCAL_DOWN: &str = "remote.local_network";
+const WARMING: &str = "diagnosis.wait";
+const AUTH_FAILED: &str = "remote.auth";
 
 fn usable_address(name: &str, addr: std::net::IpAddr) -> bool {
     // Tunnel addresses can survive a Wi-Fi disconnect. Only infer a local
@@ -184,7 +201,7 @@ impl Client {
                 ureq::Error::StatusCode(401 | 403) => AUTH_FAILED,
                 ureq::Error::Timeout(_) => TIMEOUT,
                 ureq::Error::Other(e) if e.is::<transport::PublicTarget>() => PRIVATE_ONLY,
-                _ => "请检查采集端",
+                _ => "remote.agent",
             })?;
         match response.status().as_u16() {
             202 => Ok(None),
@@ -194,12 +211,12 @@ impl Client {
                     .with_config()
                     .limit(128 * 1024)
                     .read_to_vec()
-                    .map_err(|_| "响应异常")?;
+                    .map_err(|_| "remote.response")?;
                 serde_json::from_slice(&bytes)
                     .map(Some)
-                    .map_err(|_| "响应异常")
+                    .map_err(|_| "remote.response")
             }
-            _ => Err("响应异常"),
+            _ => Err("remote.response"),
         }
     }
     fn top(
@@ -219,7 +236,7 @@ impl Client {
             v.len() > if kind == Detail::Storage { 5 } else { 10 }
                 || v.iter().any(|(name, _)| name.len() > 512)
         }) {
-            return Err("响应异常");
+            return Err("remote.response");
         }
         Ok(rows)
     }
@@ -275,11 +292,11 @@ impl Reply {
         refresh: bool,
     ) -> Result<(), &'static str> {
         if !cfg.metrics() {
-            let (_, address) = endpoint(&cfg.url)?;
+            let (_, address) = endpoint(&cfg.url).map_err(|_| CHECK_ADDRESS)?;
             self.ping = Some(
                 probes::service(&address, transport::private).map_err(|err| match err.kind() {
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TIMEOUT,
-                    _ => "无法连接",
+                    _ => "remote.failed",
                 })?,
             );
             return Ok(());
@@ -294,7 +311,7 @@ impl Reply {
                 .iter()
                 .any(|r| r.name.len() > 128 || r.up < 0. || r.down < 0.)
         {
-            return Err("响应异常");
+            return Err("remote.response");
         }
         self.summary = Some(s);
         self.detail = kind.map(|k| (k, client.top(k, grouped, refresh)));
@@ -374,7 +391,7 @@ impl Host {
         self.ping = ping.map(|sample| self.latency.push(sample, t, interval));
     }
     fn budget(&self, cfg: &HostConfig) -> Option<(Quota, quota::Usage)> {
-        let q = cfg.quota?;
+        let q = cfg.quota()?;
         Some((q, q.usage(self.traffic, &self.daily, self.sampled)?))
     }
     fn stale(&self, t: Instant) -> bool {
@@ -408,7 +425,7 @@ impl Host {
     }
     fn row(&self, cfg: &HostConfig, t: Instant) -> ServerRow {
         let budget = cfg
-            .quota
+            .quota()
             .map(|q| {
                 q.card(
                     self.budget(cfg).map(|(_, v)| v),
@@ -488,25 +505,25 @@ impl Host {
             if self.comparison_fresh(t, cfg)
                 && matches!(public_ping.status, LinkState::Connected | LinkState::Slow)
             {
-                "内网未连通"
+                "remote.unreachable"
             } else if self.problem == TIMEOUT {
-                "建连超时"
+                "diagnosis.connect_timeout"
             } else {
-                "连接失败"
+                "diagnosis.connect_failed"
             }
         } else if stale && self.problem.is_empty() {
-            "数据已过期"
+            "diagnosis.stale"
         } else if self.problem == TIMEOUT && self.ping.is_some() {
-            "服务响应超时"
+            "diagnosis.timeout"
         } else {
             self.problem
         };
         ServerRow {
-            delay: cfg.policy.delay() as i32,
-            recovery: cfg.policy.recovery,
-            quiet: cfg.policy.quiet,
-            resources: cfg.policy.resources,
-            traffic_alerts: cfg.policy.traffic,
+            delay: cfg.policy.value.delay() as i32,
+            recovery: cfg.policy.value.recovery,
+            quiet: cfg.policy.value.quiet,
+            resources: cfg.policy.value.resources,
+            traffic_alerts: cfg.policy.value.traffic,
             budget,
             traffic: self.traffic_state(cfg, stale),
             name: cfg.name.as_str().into(),
@@ -536,7 +553,7 @@ impl Host {
             route: self.route.as_ref().map_or("", routes::Route::code).into(),
             public_address,
             public_ping,
-            problem: problem.into(),
+            problem: tr(problem).into(),
             age: age.into(),
             level,
         }
@@ -640,7 +657,7 @@ impl Host {
             });
         if result.is_err() {
             self.pending = None;
-            self.problem = "连接中断";
+            self.problem = "remote.lost";
             self.ping = None;
             self.record(t, None);
         }
@@ -943,12 +960,11 @@ impl Session {
                 "copy-upgrade" | "copy-local-upgrade" => {
                     if ui.get_traffic_mode() == TrafficView::Upgrade && self.can_show_upgrade(ui, i)
                     {
-                        let command = if action == "copy-upgrade" {
-                            UPGRADE
+                        if action == "copy-upgrade" {
+                            self.copy_note(ui, &guide_command(true));
                         } else {
-                            LOCAL_UPGRADE
-                        };
-                        self.copy_note(ui, command);
+                            self.copy_note(ui, LOCAL_UPGRADE);
+                        }
                     }
                     return;
                 }
@@ -999,7 +1015,7 @@ impl Session {
                     }
                 }
                 self.poll_hosts(ui, false, false);
-                self.feedback(ui, "刷新中");
+                self.feedback(ui, tr("remote.refresh"));
             }
             _ => {}
         }
@@ -1059,11 +1075,12 @@ impl Session {
         );
         let hour = crate::memo::local_date(crate::memo::now()).map_or(12, |t| t.tm_hour);
         let enabled = self.cfg.borrow().alerts_enabled;
-        let connection = host.watch.connection_notice(t, enabled, conf.policy, hour);
-        if enabled && conf.policy.enabled(hour) {
+        let policy = conf.policy.value;
+        let connection = host.watch.connection_notice(t, enabled, policy, hour);
+        if enabled && policy.enabled(hour) {
             for text in events
                 .into_iter()
-                .filter(|event| conf.policy.allows(event))
+                .filter(|event| policy.allows(event))
                 .filter_map(history::Event::notice)
                 .chain(connection)
             {
@@ -1190,7 +1207,7 @@ impl Session {
                     generation: self.workers.current(),
                     ping: None,
                     route: None,
-                    problem: "连接中断",
+                    problem: "remote.lost",
                     summary: None,
                     detail: None,
                 },
@@ -1248,7 +1265,7 @@ impl Session {
                     }
                 }
             } else if monitor::detail(ui.get_drawer_key().as_str()).is_some() {
-                ui.set_detail_status(reply.problem.into());
+                ui.set_detail_status(tr(reply.problem).into());
             }
             if let Some((kind, result)) = reply.detail {
                 let status = match result {
@@ -1256,12 +1273,12 @@ impl Session {
                         self.update_rows(monitor::format_rows(kind, rows));
                         ""
                     }
-                    Ok(Some(_)) => "暂无可读数据",
+                    Ok(Some(_)) => tr("monitor.empty_data"),
                     Ok(None) => {
                         ui.set_loading(true);
-                        "正在统计根目录…"
+                        tr("folder.root_scan")
                     }
-                    Err(_) => "无法读取",
+                    Err(_) => tr("common.unreadable"),
                 };
                 ui.set_detail_status(status.into());
             }
@@ -1397,6 +1414,7 @@ mod tests {
             public_address: None,
             token_file: None,
             inline_key: Some(format!("{key}-other")),
+            extensions: toml::Table::new(),
             paused: false,
             quota: None,
             policy: Default::default(),
@@ -1443,6 +1461,7 @@ mod tests {
             inline_key: None,
             paused: false,
             quota: None,
+            extensions: toml::Table::new(),
             policy: Default::default(),
             poll_interval_secs: 5,
         };
@@ -1465,7 +1484,7 @@ mod tests {
         cfg.inline_key = Some(format!("test-{}", endpoint.port()));
         let wrong = Reply::read(&cfg, None, 2, false, false, &routes::Batch::default());
         assert!(wrong.ping.is_some() && wrong.summary.is_none());
-        assert_eq!(wrong.problem, "令牌无效");
+        assert_eq!(wrong.problem, AUTH_FAILED);
         worker.join().unwrap();
     }
 
@@ -1478,6 +1497,7 @@ mod tests {
             token_file: None,
             inline_key: Some(std::process::id().to_string()),
             paused: false,
+            extensions: toml::Table::new(),
             quota: None,
             policy: Default::default(),
             poll_interval_secs: 5,
@@ -1515,6 +1535,7 @@ mod tests {
             public_address: None,
             inline_key: Some(std::process::id().to_string()),
             token_file: None,
+            extensions: toml::Table::new(),
             paused: false,
             quota: None,
             policy: Default::default(),

@@ -8,34 +8,36 @@ Start by hovering over a bump in the CPU graph. You can check what memory and ne
 
 ## Window and shortcuts
 
-The current UI uses Simplified Chinese. The labels below match what you see on screen. Shortcuts apply while PulsePad has keyboard focus. Use Control for the number keys on both platforms.
+PulsePad starts in English. Click the gear and choose **Language** at the top of Settings. The list always shows the native names English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français and Português (Brasil). Use the arrow keys to highlight a language, Enter to apply or Esc to cancel. The change takes effect immediately. PulsePad saves it under `language` in `config.toml`. Older configurations without a language and unknown codes use English.
+
+Shortcuts apply while PulsePad has keyboard focus. Use Control for the number keys on all three platforms.
 
 | Action | Ubuntu / Windows | macOS |
 | --- | --- | --- |
-| Monitor 监控 / Pad 备忘 / VPS | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | `⌃1` / `⌃2` / `⌃3` |
+| Monitor / Memo / VPS | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | `⌃1` / `⌃2` / `⌃3` |
 | Add task / new note | `Ctrl+T` / `Ctrl+N` | `⌘T` / `⌘N` |
 | Search tasks, notes and clipboard | `Ctrl+F` | `⌘F` |
 | Privacy mask | `Ctrl+Shift+P` | `⌘⇧P` |
 | Click through the window | `Ctrl+Shift+X` | `⌘⇧X` |
 | Save and close or hide to tray | `Ctrl+W` | `⌃W` |
 
-Drag the blank area in the title bar to move the window. Use the pin to keep it on top. The gear opens settings. Click a tab to leave settings and jump straight to that page. Open **监控与采样** to reorder cards, hide them or set the refresh rate.
+Drag the blank area in the title bar to move the window. Use the pin to keep it on top. The gear opens settings. Click a tab to leave settings and jump straight to that page. Open **Monitoring** to reorder cards, hide them or set the refresh rate.
 
-**Reorder cards** on the local **监控** page by dragging a chart, title or reading up or down. Release at the insertion line to save the order in settings. Press `Esc` or drag back to the original position to cancel. Open details move with their card, and hidden cards keep their positions.
+**Reorder cards** on the local **Monitor** page by dragging a chart, title or reading up or down. Release at the insertion line to save the order in settings. Press `Esc` or drag back to the original position to cancel. Open details move with their card, and hidden cards keep their positions.
 
-Choose **CPU + 内存** to keep only CPU and memory or **全部** to display all available cards. Each switch controls its own card. Click **↑** at the far right to move that card to the top. All switches and the relative order of the other cards stay the same. The local panel resizes when you return to **监控**. PulsePad saves your choices and keeps Mini and VPS layouts separate.
+Choose **CPU + RAM** to keep only CPU and memory or **All** to display all available cards. Each switch controls its own card. Click **↑** at the far right to move that card to the top. All switches and the relative order of the other cards stay the same. The local panel resizes when you return to **Monitor**. PulsePad saves your choices and keeps Mini and VPS layouts separate.
 
 Apple Silicon Macs skip discrete GPU detection. On Ubuntu and Windows, PulsePad checks once at startup. Without a confirmed discrete adapter, both the dashboard and settings offer only CPU, memory, storage and network. GPU sampling stays off and your previous GPU preference is preserved. Restart PulsePad after changing graphics hardware.
 
-**GPU 独显** is off by default. Turn it on under **设置 → 监控与采样**. The ring shows GPU utilization. The card also shows temperature, power and used / total video memory. Click the card for the model, graphics clock and processes using that GPU. Each PID appears once, sorted by video memory usage. Scroll past five rows to see more, up to 128 entries. With multiple cards, use **1/2 →** to switch devices.
+**Discrete GPU** is off by default. Turn it on under **Settings → Monitoring**. The ring shows GPU utilization. The card also shows temperature, power and used / total video memory. Click the card for the model, graphics clock and processes using that GPU. Each PID appears once, sorted by video memory usage. Scroll past five rows to see more, up to 128 entries. With multiple cards, use **1/2 →** to switch devices.
 
 On Ubuntu and Windows, NVIDIA telemetry comes from the driver's NVML interface. PulsePad prefers instantaneous power and falls back to the driver's reading, which may be a one-second average. A missing value appears as `--`, including per-process video memory under Windows WDDM.
 
-If you see **实时数据不可用**, expand the card for details. PulsePad retries after about 10 seconds while the card remains visible if the NVIDIA driver is unavailable, incompatible or inaccessible. Other vendors currently support model identification only.
+If you see **No live data**, expand the card for details. PulsePad retries after about 10 seconds while the card remains visible if the NVIDIA driver is unavailable, incompatible or inaccessible. Other vendors currently support model identification only.
 
 Sampling follows the configured refresh interval while the local card is visible. Only the open drawer requests processes. Leaving the page, switching to Mini, hiding the window, locking the desktop or enabling the privacy mask stops GPU sampling. The mask also hides the model. GPU readings and process details stay in memory on the local desktop.
 
-Only one instance runs per data directory. Launch it again to toggle the window. This also restores mouse input if click-through mode left the panel out of reach. The tray menu offers show/hide, Mini and quit. Enable close-to-tray or the tray CPU reading in **启动与托盘**. If the desktop has no tray host, closing exits normally.
+Only one instance runs per data directory. Launch it again to toggle the window. This also restores mouse input if click-through mode left the panel out of reach. The tray menu offers show/hide, Mini and quit. Enable close-to-tray or the tray CPU reading in **Startup & tray**. If the desktop has no tray host, closing exits normally.
 
 To assign a global shortcut on Ubuntu, open **Settings → Keyboard → Custom Shortcuts** and add the full executable path. After [installing the launcher](development.en.md#ubuntu), copy the output of this command into the shortcut's command field. Choose an unused key combination or free the window menu binding before assigning `Alt+Space`.
 
@@ -45,8 +47,8 @@ printf '%s\n' "$HOME/.local/bin/pulse_pad"
 
 ### Mini Pill
 
-- Double-click the blank part of the title bar to switch between the panel and a 320 × 36 strip at 100% scale. The default strip shows CPU, used memory in GiB and a timer. In **Mini 胶囊**, choose the focus or network preset, or toggle CPU, memory, transfer rates and the timer individually. Leave at least one enabled.
-- Click a reading to jump to that card if it is enabled. Double-click the blank area to return to the full panel. In **外观与窗口**, adjust edge snapping, side hiding or click-through. Move the pointer back to the side edge to reveal a tucked-away panel. Window placement depends on the desktop. PulsePad remembers positions by display layout.
+- Click **−** between Settings and Close to enter Mini from any page. You can also double-click the blank part of the title bar. At 100% scale the strip measures 320 × 36. The default strip shows CPU, used memory in GiB and a timer. In **Mini mode**, choose the focus or network preset, or toggle CPU, memory, transfer rates and the timer individually. Leave at least one enabled.
+- Click a reading to jump to that card if it is enabled. Double-click the blank area to return to the full panel. In **Appearance**, adjust edge snapping, side hiding or click-through. Move the pointer back to the side edge to reveal a tucked-away panel. Window placement depends on the desktop. PulsePad remembers positions by display layout.
 
 ## Local monitor
 
@@ -58,13 +60,13 @@ Hover over CPU, Memory or Network to line up the three readings. A dash means th
 
 <p align="center"><img src="images/history.png" width="300" alt="Sample CPU, memory and network readings with a cursor at the same time"></p>
 
-PulsePad retains 60 seconds of history per host and network interface. Local sampling continues every 1, 2 or 3 seconds in Pad, Settings, VPS and Mini. A hidden or minimized panel samples every five seconds. The full charts are drawn only when visible. Gaps caused by sleep or missing data remain visible.
+PulsePad retains 60 seconds of history per host and network interface. Local sampling continues every 1, 2 or 3 seconds in Memo, Settings, VPS and Mini. A hidden or minimized panel samples every five seconds. The full charts are drawn only when visible. Gaps caused by sleep or missing data remain visible.
 
 ### Find a busy app
 
-1. Click CPU or Memory to see the top ten. **按应用** groups processes by application. **进程** shows individual processes. Both cards share the selection.
+1. Click CPU or Memory to see the top ten. **Apps** groups processes by application. **PIDs** shows individual processes. Both cards share the selection.
 2. The magnifier filters all readable entries by name before ranking them. Allow one sampling interval. Press Esc to clear the filter. **60s ↑** is the system peak over the last minute.
-3. Click a name to see CPU, memory, running time and recent peaks. Choose **+ 关注** to keep up to three entries visible even if they drop out of the top ten. Select an entry and click **取消关注** to unpin it. Press Esc to return.
+3. Click a name to see CPU, memory, running time and recent peaks. Choose **+ Pin** to keep up to three entries visible even if they drop out of the top ten. Select an entry and click **Unpin** to unpin it. Press Esc to return.
 4. App names persist in `watched_apps`. A process is tied to its PID and start time for this session only. Pinned entries update while a local CPU or Memory drawer is visible. The first CPU delta needs a second sample.
 
 <p align="center"><img src="images/inspect.png" width="300" alt="An example app with CPU and memory charts and one-minute peaks"></p>
@@ -84,9 +86,9 @@ Expand Memory for actual swap use and, on Linux, the available PSI figure. Linux
 | Memory fallback | Above 90% used for 10 s | Below 85% used |
 | Root filesystem | Less than 10% free | More than 15% free |
 
-Each alert has a ten-minute cooldown. The fallback applies when measured pressure is unavailable or `pressure_alerts` is off. Use **网络与预警** to adjust alerts. The panel highlights its border. Mini and hidden mode can send desktop notifications if permitted.
+Each alert has a ten-minute cooldown. The fallback applies when measured pressure is unavailable or `pressure_alerts` is off. Use **Network & alerts** to adjust alerts. The panel highlights its border. Mini and hidden mode can send desktop notifications if permitted.
 
-**Optional snapshots.** Enable **监控与采样 → 异常快照** to keep the last five incidents in memory. While visible and unmasked, CPU above 90% or critical memory pressure for ten seconds can trigger an app snapshot. CPU samples the following second. A swap increase of at least 256 MiB or a free-space drop of at least 1 GiB within a minute records a summary. Review incidents at the bottom of CPU. Disabling snapshots or quitting discards them.
+**Optional snapshots.** Enable **Monitoring → Incident snapshots** to keep the last five incidents in memory. While visible and unmasked, CPU above 90% or critical memory pressure for ten seconds can trigger an app snapshot. CPU samples the following second. A swap increase of at least 256 MiB or a free-space drop of at least 1 GiB within a minute records a summary. Review incidents at the bottom of CPU. Disabling snapshots or quitting discards them.
 
 ### Follow disk usage
 
@@ -98,18 +100,18 @@ A directory change compares matching top-level folders from two requested scans.
 
 Windows shows interface rates and traffic totals for common Ethernet, Wi-Fi and cellular adapter names. The seven-day view is available. App-level traffic rankings below are specific to Ubuntu and macOS.
 
-Choose an interface under **网络与预警** or leave it on automatic. A competing interface must carry 20% more traffic for four continuous seconds before PulsePad switches. If the active interface disappears, it switches immediately.
+Choose an interface under **Network & alerts** or leave it on automatic. A competing interface must carry 20% more traffic for four continuous seconds before PulsePad switches. If the active interface disappears, it switches immediately.
 
 | In Network | What you see |
 | --- | --- |
-| 实时网速 | Five busiest local apps by download or upload rate, averaged over five seconds. Click an app for its daily and monthly totals. |
-| 今日 / 本月 | Today's or this month's top five uploaders and downloaders. Click the selected row again to return. |
-| 近 7 天 | Upload, download and combined traffic by local calendar day. Missing days show a dash. |
+| Live | Five busiest local apps by download or upload rate, averaged over five seconds. Click an app for its daily and monthly totals. |
+| Today / Month | Today's or this month's top five uploaders and downloaders. Click the selected row again to return. |
+| 7 days | Upload, download and combined traffic by local calendar day. Missing days show a dash. |
 | LAN / Tailscale | Detected IPv4 addresses when available. Other VPNs may match the interface or address heuristics. |
 
 **App totals are estimates.** Linux samples identifiable TCP connections and macOS also includes connected UDP. Sampling slows down when the rankings are closed. Short-lived connections may be missed and traffic can be attributed to a proxy. Only aggregate app names and counts are saved locally. App rankings are unavailable on VPS hosts.
 
-**Whole-machine totals** use common physical interface counters and exclude tunnels, bridges and container interfaces to limit double counting. Stats follow each host's calendar, regardless of the interface chosen for the graph. Totals use decimal units and can differ from provider billing. PulsePad saves the ledger roughly once per minute. Gaps, restarts and counter resets can affect estimates. If **临时** appears, check the data directory and file permissions.
+**Whole-machine totals** use common physical interface counters and exclude tunnels, bridges and container interfaces to limit double counting. Stats follow each host's calendar, regardless of the interface chosen for the graph. Totals use decimal units and can differ from provider billing. PulsePad saves the ledger roughly once per minute. Gaps, restarts and counter resets can affect estimates. If **Unsaved** appears, check the data directory and file permissions.
 
 ### Optional TCP checks
 
@@ -124,33 +126,33 @@ interval_secs = 20
 
 ## Tasks and focus
 
-- In **备忘 → 待办**, press Enter or click **+** to add a task. Click unfinished text to edit it. Enter saves and Esc cancels. Starred tasks come first. Drag within a group to reorder. Completed tasks move to the bottom.
+- In **Memo → Tasks**, press Enter or click **+** to add a task. Click unfinished text to edit it. Enter saves and Esc cancels. Starred tasks come first. Drag within a group to reorder. Completed tasks move to the bottom.
 - Click the clock to set a local date and time. Reminders can be one-off, daily, weekdays or weekly. Snooze for ten minutes or one hour without moving the next scheduled time. Missed reminders are delivered once at startup. Completing or deleting a task cancels its reminder.
-- Choose **专注** on the task clock for a 15-, 25- or 45-minute session. Mini shows the task name and remaining time. Click the time to pause or resume and the square to stop. At the end, complete the task, repeat the session, take a five-minute break or dismiss the prompt.
+- Choose **Focus** on the task clock for a 15-, 25- or 45-minute session. Mini shows the task name and remaining time. Click the time to pause or resume and the square to stop. At the end, complete the task, repeat the session, take a five-minute break or dismiss the prompt.
 - In Mini, use the arrows next to the independent timer to select a preset or enter 1–99 minutes. Settings also accept `focus_minutes = 45` at the top of the file. Only finished work sessions count towards the daily total. Click the total below the tasks to see seven days of statistics.
 
 ## Notes and recovery
 
-In **备忘 → 笔记**, click **+ 新建**. The first nonempty line becomes the title and the next line supplies the preview. Pin frequent notes to keep them above other recent edits. **预览** shows headings, lists, quotes and fenced code as text. It loads no external content. An untouched blank draft disappears when you go back.
+In **Memo → Notes**, click **+ New**. The first nonempty line becomes the title and the next line supplies the preview. Pin frequent notes to keep them above other recent edits. **Preview** shows headings, lists, quotes and fenced code as text. It loads no external content. An untouched blank draft disappears when you go back.
 
 <p align="center"><img src="images/notes.png" width="300" alt="Three sample notes, with a pinned release checklist first"></p>
 
-Edits save after a 400 ms pause and flush on return, navigation or close. After deleting a note, click **撤销删除** within five seconds to undo.
+Edits save after a 400 ms pause and flush on return, navigation or close. After deleting a note, click **Undo** within five seconds to undo.
 
-For older changes, open **备忘与隐私** in settings. Pick a local backup by time and confirm. Stop any linked focus timer first. Restoring replaces all tasks and notes, including reminders and ordering. It saves the current contents first and keeps your clipboard favorites and seven-day focus totals. Up to five unencrypted backups are kept in the data directory. Files over 4 MiB skip automatic backup. **清空副本** removes the backups after confirmation and leaves current content alone.
+For older changes, open **Memos & privacy** in settings. Pick a local backup by time and confirm. Stop any linked focus timer first. Restoring replaces all tasks and notes, including reminders and ordering. It saves the current contents first and keeps your clipboard favorites and seven-day focus totals. Up to five unencrypted backups are kept in the data directory. Files over 4 MiB skip automatic backup. **Clear copies** removes the backups after confirmation and leaves current content alone.
 
 ## Clipboard and privacy
 
-**备忘 → 剪贴板** keeps up to 25 distinct plain-text entries of at most 8 KiB each. Click one to copy, or use the arrow keys and Enter. Use **转待办** or **转笔记** to save it as a task or note. Search from any page with `Ctrl+F` or `⌘F`. Press Enter for the first match and Esc to leave search.
+**Memo → Clipboard** keeps up to 25 distinct plain-text entries of at most 8 KiB each. Click one to copy, or use the arrow keys and Enter. Use **+ Task** or **+ Note** to save it as a task or note. Search from any page with `Ctrl+F` or `⌘F`. Press Enter for the first match and Esc to leave search.
 
-- Star an entry to keep it in `memos.json`. Favorites survive **清历史**, restarts and automatic expiration. Temporary entries expire on exit or after 10 or 60 minutes, selectable at the top of the tab.
-- The default filter skips some credentials and short verification codes. It can miss sensitive text. Click **暂停记录 10m** before copying it. PulsePad skips changes during the pause even when you resume early. The system clipboard and other apps are unaffected.
-- Use **遮罩** or the privacy shortcut before sharing your screen. The mask hides notes, host and interface details, rankings and task titles. It also pauses recording and restricts actions such as copying an address or terminating a process. It leaves saved files and past notifications intact.
+- Star an entry to keep it in `memos.json`. Favorites survive **Clear**, restarts and automatic expiration. Temporary entries expire on exit or after 10 or 60 minutes, selectable at the top of the tab.
+- The default filter skips some credentials and short verification codes. It can miss sensitive text. Click **Pause 10 min** before copying it. PulsePad skips changes during the pause even when you resume early. The system clipboard and other apps are unaffected.
+- Use **Mask** or the privacy shortcut before sharing your screen. The mask hides notes, host and interface details, rankings and task titles. It also pauses recording and restricts actions such as copying an address or terminating a process. It leaves saved files and past notifications intact.
 - macOS uses the system pasteboard. X11 uses XFixes and Wayland relies on the desktop's XWayland clipboard bridge. GNOME screen lock and supported Mac session sleep events also suspend recording. If your desktop does not report those events, pause manually.
 
 ## Appearance
 
-In **外观与窗口**, choose light, dark or **跟随系统** to follow your OS. Clicking the sun or moon switches back to manual selection. Choose an accent or enter a six-digit RGB value. High contrast and fading on pointer exit are optional. The top of Settings offers 85% and 100% scale.
+In **Appearance**, choose light, dark or **System** to follow your OS. Clicking the sun or moon switches back to manual selection. Choose an accent or enter a six-digit RGB value. High contrast and fading on pointer exit are optional. The top of Settings offers 85% and 100% scale.
 
 Opacity ranges from 50% to 100%. The dark and light defaults are 90% and 96%. On Windows, macOS and composited X11 the backgrounds vary while text stays opaque. Wayland and X11 without compositing currently use a solid background. Optional fading takes effect after half a second outside the panel and leaves the saved settings unchanged.
 
@@ -166,14 +168,19 @@ An absolute `PULSE_PAD_CONFIG_DIR` overrides the platform default. Quit before c
 
 ```toml
 theme = "system"
+language = "en"
 ui_scale_percent = 85
 refresh_seconds = 2
 auto_check_updates = false
 ```
 
+## About PulsePad
+
+Open **Settings → About PulsePad** below **Version & updates** to see the installed version. Read the GPL-3.0-only text offline or search **Third-party notices** by package name. The arrows turn pages and **Copy all** copies the complete document. **Star on GitHub** opens the public repository in your browser. See [licensing and corresponding source](licensing.md).
+
 ## Updates and removal
 
-Open **版本与更新 → 检查更新**. The default source is `1137725141/pulse_pad`. **更新并重启** downloads the matching file and SHA-256 list, saves your work and replaces the executable. A failed startup check triggers rollback. The install location must be writable. Check the update panel for errors. Desktop updates leave your [VPS agent](vps.en.md#updating-an-agent) untouched.
+Open **Version & updates → Check now**. The default source is `1137725141/pulse_pad`. **Update & restart** downloads the matching file and SHA-256 list, saves your work and replaces the executable. A failed startup check triggers rollback. The install location must be writable. Check the update panel for errors. Desktop updates leave your [VPS agent](vps.en.md#updating-an-agent) untouched.
 
 Windows updates use `pulse_pad-windows-x86_64.exe`. The updater renames the old image in place, validates the new window and rolls back if startup fails. Launch at login uses a shortcut in your own Startup folder. To uninstall, disable it, quit and delete the executable.
 

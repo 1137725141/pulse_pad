@@ -4,25 +4,33 @@
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
+[![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
+
 **在桌面一角查看系統負載、記下待辦、掌握 VPS 狀態。**
 
 [安裝步驟](#下載與啟動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
-![PulsePad 的系統監控、單行 Mini、淺色待辦清單和三台 VPS 的狀態](images/overview.png)
+![PulsePad 淺色監控、待辦清單、語言選單與深色 Mini](images/overview.png)
 
-<sub>同一視窗的四種畫面，使用範例資料。應用程式介面以簡體中文為主。</sub>
+<sub>同一視窗的四種畫面，使用範例資料。</sub>
+
+⭐ 如果 PulsePad 對你有幫助，歡迎在 [GitHub 給顆星](https://github.com/1137725141/pulse_pad)，讓更多人認識它。
+
+首次啟動時預設為英文。前往 **Settings → Language**（設定 → 語言），即可在 8 種語言之間即時切換。系統會記住你的選擇。
+
+<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## 先試試這幾個功能
 
-- **[找出卡頓原因](guide.md#回看最近一分钟)**　在 **监控** 將滑鼠移到曲線上，對照過去 **60 秒** 同一時間的 CPU、記憶體與網路用量。展開 CPU 或 Memory 查看前 10 名，點選名稱再選「+ 关注」，最多可固定追蹤 3 個項目。
+- **[找出卡頓原因](guide.md#回看最近一分钟)**　在 **監控** 將滑鼠移到曲線上，對照過去 **60 秒** 同一時間的 CPU、記憶體與網路用量。展開 CPU 或記憶體查看前 10 名，點選名稱再選「+ 關注」，最多可固定追蹤 3 個項目。
 
-- **[查看磁碟和流量](guide.md#磁盘空间去了哪里)**　點 **Storage** 逐層查看最大的 5 個子資料夾。[Network](guide.md#网络与流量) 列出即時網速前 5 名的應用程式，也能分別查看今日與本月的上傳、下載排行。
+- **[查看磁碟和流量](guide.md#磁盘空间去了哪里)**　點 **儲存空間** 逐層查看最大的 5 個子資料夾。[網路](guide.md#网络与流量) 列出即時網速前 5 名的應用程式，也能分別查看今日與本月的上傳、下載排行。
 
-- **[將剪貼簿內容轉成待辦](guide.md#剪贴板与隐私)**　在 **备忘 → 剪贴板** 找到這段文字，點選「转待办」（待辦事項）或「转笔记」（筆記）。點待辦事項旁的時鐘設定重複提醒，或開始專注計時。
+- **[將剪貼簿內容轉成待辦](guide.md#剪贴板与隐私)**　在 **備忘 → 剪貼簿** 找到這段文字，點選「轉待辦」或「轉筆記」。點待辦事項旁的時鐘設定重複提醒，或開始專注計時。
 
-- **[只留一行資訊](guide.md#mini-胶囊)**　按兩下標題列空白處進入 **Mini**。點 CPU、記憶體或網速即可展開對應卡片，再按兩下空白處恢復完整面板。
+- **[只留一行資訊](guide.md#mini-胶囊)**　按一下齒輪右側的 **−**，或按兩下標題列空白處，即可切換至 **Mini**。點 CPU、記憶體或網速即可展開對應卡片，再按兩下空白處恢復完整面板。
 
 - **[查看 VPS 狀態](vps.md)**　在 **VPS** 同時監測最多 3 台主機。點延遲數值回顧近 5 分鐘的連線狀況，安裝唯讀代理程式後還能查看 24 小時資源趨勢、程序排行與流量額度。
 
@@ -65,7 +73,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 看到 `OK` 後解壓縮，將 **PulsePad.app** 拖入「應用程式」並開啟。程式採用臨時簽章，未經 Apple 公證。若 macOS 阻擋首次啟動，確認來源可信後，在「系統設定 → 隱私權與安全性」選擇「強制打開」。
 
-三個平台都可以點齒輪 → **版本与更新** 檢查更新。再次啟動 PulsePad 會顯示或隱藏現有視窗。
+三個平台都可以點齒輪 → **版本與更新** 檢查更新。再次啟動 PulsePad 會顯示或隱藏現有視窗。
 
 ## 常用快速鍵
 
@@ -76,12 +84,12 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 ## 資料與隱私
 
-- **本機資料**　設定、待辦事項、筆記及收藏都以未加密的檔案儲存在本機。剪貼簿最多保留 25 筆純文字，暫存項目會在結束程式時清除。複製敏感內容前可點「暂停记录 10m」。
+- **本機資料**　設定、待辦事項、筆記及收藏都以未加密的檔案儲存在本機。剪貼簿最多保留 25 筆純文字，暫存項目會在結束程式時清除。複製敏感內容前可點「暫停記錄 10m」。
 - **網路連線**　預設啟動時會向 GitHub 檢查更新，可在設定中關閉。VPS 與網路探測功能可自行選用。只看延遲時，填入自有主機的現有服務連接埠即可。收集資源用量請透過 Tailscale 等加密私有網路連線，切勿公開代理程式的連接埠或存取權杖。
 
 ## 常駐資源用量
 
-PulsePad 採用 Rust 和 Slint 軟體繪圖，直接讀取系統指標。下表取自 [v1.9.0 的 Desktop CI](https://github.com/1137725141/pulse_pad/actions/runs/50861140894)，每格為**單核心平均 CPU 使用率 / 程序記憶體峰值**。
+PulsePad 採用 Rust 和 Slint 軟體繪圖，直接讀取系統指標。下表取自 [v1.9.0 的 Desktop CI](development.en.md#reading-the-benchmarks)，每格為**單核心平均 CPU 使用率 / 程序記憶體峰值**。
 
 | 情境 | Ubuntu · Xvfb | macOS · Retina 2× |
 | --- | ---: | ---: |
@@ -96,3 +104,9 @@ PulsePad 採用 Rust 和 Slint 軟體繪圖，直接讀取系統指標。下表�
 [桌面操作與設定](guide.md) · [VPS 設定與疑難排解](vps.md) · [建置與效能測試](development.md)（簡體中文） · [回報問題](https://github.com/1137725141/pulse_pad/issues)
 
 回報時請附上版本、作業系統及重現步驟。請遮蔽截圖中的個人資訊，勿上傳設定檔或備忘內容。
+
+## 授權條款
+
+PulsePad 採用 GNU 通用公共授權條款第 3 版（僅此版本，GPL-3.0-only）。第三方元件和素材仍適用各自的授權條款。
+
+[授權條款全文](../LICENSE) · [第三方授權聲明](../THIRD_PARTY_NOTICES.md) · [授權與對應原始碼](licensing.md)

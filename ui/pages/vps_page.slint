@@ -1,3 +1,5 @@
+import { I18n } from "../i18n.slint";
+import { ScrollView } from "std-widgets.slint";
 import { HostReview, ReviewMode } from "../theme.slint";
 import { ReviewPanel } from "../components/host_review.slint";
 import { History, HostTraffic } from "../components/host_insights.slint";
@@ -5,7 +7,7 @@ import { LinkHistory } from "../components/link_history.slint";
 import { Theme, LinkChart, ServerRow, HostEvent, WeekUsage, LinkState, LinkTiming, LinkReading, Action, Dot, AgentTraffic, TrafficView } from "../theme.slint";
 
 component Caption inherits Text {
-    font-family: Theme.captions;
+    font-family: Theme.label-font(self.text);
     font-size: 13px; color: Theme.label;
     vertical-alignment: center; overflow: elide;
 }
@@ -27,7 +29,7 @@ component Gauge inherits Rectangle {
     in property <float> usage;
     width: 83px; height: 27px;
     Text { x: 0px; height: 18px; text: root.title; color: Theme.label;
-        font-family: Theme.ui-font; font-size: 11px; vertical-alignment: center; }
+        font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center; }
     Text { height: 18px; width: parent.width; text: root.usage < 0 ? "--" : round(root.usage) + "%";
         font-family: Theme.numbers; font-size: 12px; color: Theme.text;
         horizontal-alignment: right; vertical-alignment: center; }
@@ -42,37 +44,41 @@ component Latency inherits Rectangle {
     in property <LinkReading> reading;
     private property <LinkState> status: root.reading.status;
     private property <bool> online: root.status == LinkState.connected || root.status == LinkState.slow;
-    private property <string> label: root.private-link ? "内网采集" :
-        root.reading.timing == LinkTiming.proxy ? "代理响应" :
-        root.reading.timing == LinkTiming.tunnel ? "隧道响应" : root.public-link ? "公网建连" : "";
+    private property <string> label: root.private-link ? I18n.t("vps.private") :
+        root.reading.timing == LinkTiming.proxy ? I18n.t("vps.proxy") :
+        root.reading.timing == LinkTiming.tunnel ? I18n.t("vps.tunnel") : root.public-link ? I18n.t("vps.public") : "";
     private property <string> value: root.online ? (root.reading.ms == 0 ? "<1 ms" : root.reading.ms + " ms") :
-        root.status == LinkState.waiting ? "…" : root.status == LinkState.timeout ? "超时" :
-        root.status == LinkState.no-response ? "未响应" :
-        root.status == LinkState.invalid ? "检查配置" : "离线";
+        root.status == LinkState.waiting ? "…" : root.status == LinkState.timeout ? I18n.t("link.timeout") :
+        root.status == LinkState.no-response ? I18n.t("link.silent") :
+        root.status == LinkState.invalid ? I18n.t("link.invalid") : I18n.t("link.offline");
     private property <color> accent: root.status == LinkState.waiting ? Theme.muted :
         root.status == LinkState.connected ? Theme.storage :
         root.status == LinkState.slow || root.status == LinkState.no-response ? Theme.amber : Theme.red;
-    width: 114px; height: 20px;
-    Caption { x: 0px; width: 50px; height: parent.height; font-size: 11px; color: Theme.muted; text: root.label; }
-    Caption { x: root.label == "" ? 45px : 50px; width: 104px - self.x; height: parent.height; horizontal-alignment: right;
-        text: root.value; font-family: root.online ? Theme.numbers : Theme.captions;
+    // Pin the dot and the time to the right. Longer localized statuses can
+    // borrow space from the name, without moving the number between samples.
+    width: root.label == "" ? 80px : max(114px, title.width + reading-text.preferred-width + 16px);
+    height: 20px;
+    title := Caption { x: 0px; width: self.preferred-width + 1px; height: parent.height; font-size: 11px; color: Theme.muted; text: root.label; }
+    reading-text := Caption { x: root.label == "" ? 0px : title.width + 4px; width: parent.width - 10px - self.x; height: parent.height; horizontal-alignment: right;
+        text: root.value; font-family: root.online ? Theme.numbers : Theme.label-font(self.text);
         font-size: root.label == "" ? 13px : 12px; color: root.online ? Theme.text : root.accent; }
-    Rectangle { x: 109px; y: 8px; width: 5px; height: 5px; border-radius: 2.5px; background: root.accent; }
+    Rectangle { x: parent.width - 5px; y: 8px; width: 5px; height: 5px; border-radius: 2.5px; background: root.accent; }
 }
 component RouteCaption inherits Caption {
     in property <string> route;
-    private property <string> region: route == "SIN" ? "新加坡" : route == "HZ" ? "杭州" :
-        route == "HKG" ? "香港" : route == "TOK" ? "东京" : route == "SEL" ? "首尔" :
-        route == "TPE" ? "台北" : route == "SYD" ? "悉尼" : route == "relay" ? "" : route;
-    text: route == "direct" ? "直连" : route == "peer" ? "节点中继" : region + "中继";
+    private property <string> region: route == "SIN" ? I18n.t("city.sin") : route == "HZ" ? I18n.t("city.hz") :
+        route == "HKG" ? I18n.t("city.hkg") : route == "TOK" ? I18n.t("city.tok") : route == "SEL" ? I18n.t("city.sel") :
+        route == "TPE" ? I18n.t("city.tpe") : route == "SYD" ? I18n.t("city.syd") : route == "relay" ? "" : route;
+    text: route == "direct" ? I18n.t("route.direct") : route == "peer" ? I18n.t("route.peer") : region == "" ? I18n.t("route.relay") : I18n.f("vps.region", region);
     color: Theme.muted;
 }
 component ServerCard inherits Rectangle {
     in property <bool> masked;
     in property <ServerRow> server;
     private property <bool> dual: root.server.metrics && root.server.public-address != "";
-    private property <bool> labelled: root.dual || root.server.ping.timing != LinkTiming.tcp;
-    private property <bool> api-error: root.server.problem != "";
+    private property <length> name-width: root.server.paused ? 128px : (root.dual ? min(external.x, primary.x) : primary.x) - 30px;
+    private property <bool> api-error: !root.server.paused && root.server.problem != "";
+    private property <bool> two-line-error: root.api-error && root.dual;
     callback open(); callback more(); callback action(string);
     in property <bool> expanded;
     in property <bool> show-events;
@@ -84,37 +90,44 @@ component ServerCard inherits Rectangle {
     background: body.pressed ? Theme.open : body.has-hover ? Theme.hover : Theme.card;
     border-width: 1px; border-color: body.has-hover ? Theme.edge : Theme.divider;
     Dot { x: 13px; y: 15px; level: root.server.level; }
-    Caption { x: 26px; y: 6px; width: root.labelled ? 101px : 146px; height: 23px; color: Theme.text;
+    Caption { x: 26px; y: root.two-line-error ? 2px : 6px; width: root.name-width; height: 23px; color: Theme.text;
         text: root.server.name; font-family: Theme.label-font(root.server.name); font-size: 14px; }
-    if root.dual && !root.server.paused: Latency { x: 131px; y: 7px; public-link: true; reading: root.server.public-ping; }
-    if !root.server.paused: Latency { x: 131px; y: root.dual ? 26px : 7px; private-link: root.dual; reading: root.server.ping; }
-    if root.server.route != "": RouteCaption {
-        x: 26px; y: 24px; width: root.dual ? 101px : 220px; height: 24px; font-size: 11px;
+    external := Latency { visible: root.dual && !root.server.paused; x: 245px - self.width; y: 7px; public-link: true; reading: root.server.public-ping; }
+    primary := Latency { visible: !root.server.paused; x: 245px - self.width; y: root.dual ? 26px : 7px; private-link: root.dual; reading: root.server.ping; }
+    if root.server.route != "" && !root.api-error: RouteCaption {
+        x: 26px; y: 24px; width: root.dual ? root.name-width : 220px; height: 24px; font-size: 11px;
         route: root.server.route;
     }
-    if root.server.route == "": Caption { x: 26px; y: 24px; width: root.dual ? 101px : 220px; height: 24px; font-size: 11px;
-        color: root.api-error ? Theme.amber : Theme.muted;
-        font-family: root.api-error ? Theme.label-font(self.text) : Theme.captions;
-        text: root.server.paused ? "已暂停" : root.api-error ? root.server.problem : root.server.level < 0 && root.server.age != "" ? "离线" :
-            root.server.metrics ? "资源监控" : "仅延迟"; }
+    if root.api-error: Text {
+        x: root.two-line-error ? 10px : 26px; y: root.two-line-error ? 21px : 24px;
+        width: root.two-line-error ? primary.x - 14px : 220px; height: root.two-line-error ? 33px : 24px;
+        text: root.server.problem; font-size: 11px; font-family: Theme.label-font(self.text);
+        color: Theme.amber; vertical-alignment: center; wrap: word-wrap;
+    }
+    if root.server.route == "" && !root.api-error: Caption { x: 26px; y: 24px; width: root.dual ? root.name-width : 220px; height: 24px; font-size: 11px;
+        color: Theme.muted;
+        font-family: Theme.label-font(self.text);
+        text: root.server.paused ? I18n.t("vps.paused") : root.server.level < 0 && root.server.age != "" ? I18n.t("link.offline") :
+            root.server.metrics ? I18n.t("vps.resources") : I18n.t("vps.latency"); }
     if root.server.paused && !root.masked: Button { x: 158px; y: 6px; width: 85px; height: 22px;
-        label: "恢复监控"; type-size: 11px; ink: Theme.accent; triggered => { root.action("pause"); } }
+        label: I18n.t("vps.resume"); type-size: 11px; ink: Theme.accent; triggered => { root.action("pause"); } }
     if root.server.age != "": Caption {
         x: 249px; y: 26px; width: 44px; height: 20px; horizontal-alignment: center;
-        font-size: 10px; color: Theme.muted; text: root.server.age + "前";
+        font-size: 10px; color: Theme.muted; accessible-label: I18n.f("time.ago", root.server.age);
+        text: root.server.age.character-count > 3 ? root.server.age : self.accessible-label;
     }
     if root.server.metrics: Rectangle {
-        y: 49px; height: 28px; width: parent.width;
+        y: root.two-line-error ? 53px : 49px; height: 28px; width: parent.width;
         Gauge { x: 13px; title: "CPU"; accent: Theme.cpu; usage: root.server.cpu; }
         Gauge { x: 108px; title: "MEM"; accent: Theme.memory; usage: root.server.memory; }
-        Gauge { x: 203px; title: "DISK"; accent: Theme.storage; usage: root.server.disk; }
+        Gauge { x: 203px; title: I18n.t("vps.disk"); accent: Theme.storage; usage: root.server.disk; }
     }
     if !root.server.metrics: Caption { x: 13px; y: 49px; width: 272px; height: 26px;
-        text: root.masked ? "查看最近事件  ›" : "接入采集端，查看资源与进程  ›"; color: Theme.accent; }
+        text: root.masked ? I18n.t("vps.recent") : I18n.t("vps.connect"); color: Theme.accent; }
     body := TouchArea { x: 0px; y: 0px; width: 247px; height: 84px; enabled: !root.server.paused;
         mouse-cursor: pointer; clicked => { root.open(); }
         accessible-role: button; accessible-label: root.server.name; accessible-action-default => { root.open(); } }
-    Button { x: 249px; y: 4px; width: 44px; height: 22px; description: "主机操作";
+    Button { x: 249px; y: 4px; width: 44px; height: 22px; description: I18n.t("vps.actions");
         for i in [0,1,2]: Rectangle {
             x: 14px + i * 7px; y: 10px; width: 3px; height: 3px;
             border-radius: 1.5px; background: parent.hovered ? Theme.text : Theme.label;
@@ -124,13 +137,13 @@ component ServerCard inherits Rectangle {
     TouchArea { x: 247px; y: 26px; width: 53px; height: 58px; enabled: !root.server.paused;
         mouse-cursor: pointer; clicked => { root.open(); } }
     if !root.server.paused: TouchArea {
-        x: root.labelled ? 131px : 177px; y: root.dual ? 27px : 5px; width: 247px - self.x; height: root.dual ? 20px : 23px;
-        mouse-cursor: pointer; accessible-role: button; accessible-label: "查看延迟趋势";
+        x: primary.x; y: root.dual ? 27px : 5px; width: 247px - self.x; height: root.dual ? 20px : 23px;
+        mouse-cursor: pointer; accessible-role: button; accessible-label: I18n.t("vps.trend");
         clicked => { root.action("trend"); }
     }
     if root.dual && !root.server.paused: TouchArea {
-        x: 131px; y: 5px; width: 116px; height: 22px; mouse-cursor: pointer;
-        accessible-role: button; accessible-label: "查看公网趋势";
+        x: external.x; y: 5px; width: 247px - self.x; height: 22px; mouse-cursor: pointer;
+        accessible-role: button; accessible-label: I18n.t("vps.public_trend");
         clicked => { root.action("comparison"); }
     }
     if root.show-events: History {
@@ -162,29 +175,30 @@ export component ServerHeader inherits Rectangle {
     callback save-budget(string,string,int) -> string;
     in property <bool> public-link;
     in property <string> quality; in property <string> public-quality; in property <LinkChart> chart;
-    Button { x: 0px; y: 1px; width: 50px; label: "‹ 返回"; ink: Theme.accent; triggered => { root.back(); } }
+    Button { x: 0px; y: 1px; width: 56px; label: I18n.t("common.previous"); ink: Theme.accent; triggered => { root.back(); } }
     Dot { x: 60px; y: root.server.route == "" ? 11px : 6px; level: root.server.level; }
-    Caption { x: 74px; y: root.server.route == "" ? 3px : -2px; width: 102px; height: 22px;
+    Caption { x: 74px; y: root.server.route == "" ? 3px : -2px; width: latency.x - 78px; height: 22px;
         text: root.server.name; color: Theme.text;
         font-family: Theme.label-font(root.server.name); }
-    if root.server.route != "": RouteCaption { x: 74px; y: 13px; width: 102px; height: 20px;
+    if root.server.route != "": RouteCaption { x: 74px; y: 13px; width: latency.x - 78px; height: 20px;
         route: root.server.route; font-size: 11px; }
-    if root.server.problem == "": Latency { x: 181px; y: 4px; reading: root.server.ping;
+    latency := Latency { visible: root.server.problem == ""; x: root.server.problem == "" ? 295px - self.width : problem.x; y: 4px; reading: root.server.ping;
         private-link: root.server.public-address != ""; }
-    if root.server.problem != "": Caption { x: 194px; y: 1px; width: 101px; height: 26px; horizontal-alignment: right;
+    problem := Caption { visible: root.server.problem != ""; x: 295px - self.width; y: 1px;
+        width: min(174px, self.preferred-width + 2px); height: 26px; font-size: 11px; horizontal-alignment: right;
         font-family: Theme.label-font(self.text); color: Theme.amber;
         text: root.server.problem; }
-    TouchArea { x: 181px; y: 1px; width: 115px; height: 27px; mouse-cursor: pointer; clicked => { root.action("trend"); } }
+    TouchArea { x: min(181px, latency.x); y: 1px; width: 296px - self.x; height: 27px; mouse-cursor: pointer; clicked => { root.action("trend"); } }
     Caption { x: 6px; y: 32px; height: 21px; width: 94px; font-size: 11px; color: Theme.muted;
         font-family: Theme.label-font(self.text);
-        text: root.server.traffic == AgentTraffic.unavailable ? (root.server.age != "" ? "更新于 " + root.server.age + " 前" : "等待有效数据") :
-            root.server.traffic == AgentTraffic.waiting ? "等待采样…" :
-            root.server.uptime != "" ? "运行 " + root.server.uptime : "采样于 " + root.server.age + "前"; }
-    Button { x: 101px; y: 31px; width: 53px; height: 23px; label: "趋势"; selected: root.expanded && HostReview.mode == ReviewMode.resources;
-        description: "资源趋势"; ink: Theme.accent; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("resources"); } }
-    Button { x: 155px; y: 31px; width: 50px; height: 23px; label: root.show-events ? "事件" : "事件  ›"; selected: root.show-events;
+        text: root.server.traffic == AgentTraffic.unavailable ? (root.server.age != "" ? I18n.f("vps.updated", root.server.age) : I18n.t("vps.wait_data")) :
+            root.server.traffic == AgentTraffic.waiting ? I18n.t("vps.wait") :
+            root.server.uptime != "" ? I18n.f("vps.uptime", root.server.uptime) : I18n.f("vps.sampled", root.server.age); }
+    Button { x: 101px; y: 31px; width: 53px; height: 23px; label: I18n.t("vps.trends"); selected: root.expanded && HostReview.mode == ReviewMode.resources;
+        description: I18n.t("chart.resources"); ink: Theme.accent; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("resources"); } }
+    Button { x: 155px; y: 31px; width: 58px; height: 23px; label: root.show-events ? I18n.t("vps.events") : I18n.t("vps.events_link"); selected: root.show-events;
         ink: Theme.accent; type-size: 11px; family: Theme.label-font(self.label); triggered => { root.action("events"); } }
-    Button { x: 209px; y: 31px; width: 87px; height: 23px; label: root.traffic ? "收起流量" : "流量统计  ›";
+    Button { x: 215px; y: 31px; width: 81px; height: 23px; label: root.traffic ? I18n.t("vps.hide_traffic") : I18n.t("vps.traffic");
         ink: Theme.accent; type-size: 11px; triggered => { root.action("traffic"); } }
     if root.traffic: HostTraffic {
         x: 0px; y: 57px; width: parent.width; height: root.height - 66px;
@@ -213,9 +227,10 @@ component Field inherits Rectangle {
     callback submit();
     height: 37px; width: 300px; border-radius: 9px; background: Theme.card;
     border-width: 1px; border-color: entry.has-focus ? Theme.accent.with-alpha(0.7) : Theme.divider;
-    Caption { x: 12px; width: 44px; height: parent.height; text: root.title; }
-    if root.value == "": Caption { x: 61px; width: 227px; height: parent.height; text: root.hint; color: Theme.muted; }
-    Rectangle { x: 60px; y: 0px; width: 228px; height: parent.height; clip: true;
+    Caption { x: 12px; width: 66px; height: parent.height; text: root.title; }
+    if root.value == "": Caption { x: 82px; width: 208px; height: parent.height; text: root.hint;
+        color: Theme.muted; font-size: 12px; wrap: word-wrap; overflow: clip; }
+    Rectangle { x: 82px; y: 0px; width: 208px; height: parent.height; clip: true;
         entry := TextInput {
             single-line: true; width: parent.width; height: parent.height; color: Theme.text;
             input-type: !root.masked ? InputType.text : InputType.password;
@@ -225,29 +240,56 @@ component Field inherits Rectangle {
     }
     forward-focus: entry;
 }
+component Instruction inherits Caption {
+    font-size: 12px;
+    wrap: word-wrap; overflow: clip;
+    height: self.preferred-height;
+}
+component Step inherits Rectangle {
+    in property <int> number;
+    in property <string> label;
+    height: max(24px, copy.height);
+    Rectangle { x: 0px; width: 20px; height: 20px; border-radius: 10px; background: Theme.selection;
+        Text { text: root.number; font-family: Theme.numbers; font-size: 11px; color: Theme.selected-ink;
+            horizontal-alignment: center; vertical-alignment: center; }
+    }
+    copy := Instruction { x: 27px; width: parent.width - 27px; text: root.label; }
+}
 component Guide inherits Rectangle {
     in property <string> copied;
     callback back(); callback copy();
-    Button { x: 0px; y: 0px; width: 52px; label: "‹ 返回"; ink: Theme.accent; triggered => { root.back(); } }
-    Caption { x: 65px; y: 0px; width: 170px; height: 26px; text: "接入指南"; color: Theme.text; horizontal-alignment: center; }
-    Rectangle { y: 35px; width: parent.width; height: 66px; background: Theme.card; border-radius: 11px;
-        Caption { x: 12px; y: 8px; height: 20px; color: Theme.upload; text: "仅延迟  ·  TCP 建连或首字节响应"; }
-        Caption { x: 12px; y: 32px; height: 22px; text: "使用已有服务，如 SSH，无需安装。"; }
-    }
-    Rectangle { y: 109px; width: parent.width; height: 235px; background: Theme.card; border-radius: 11px;
-        Caption { x: 12px; y: 9px; height: 22px; text: "查看资源  ·  Ubuntu x86_64"; color: Theme.accent; }
-        for item[i] in ["电脑与 VPS 接入同一 Tailscale 私网", "在 VPS 终端粘贴命令，自动读取私网 IP", "填回采集地址和令牌，公网地址选填"]: Rectangle {
-            x: 12px; y: 40px + i * 31px; width: 276px; height: 24px;
-            Rectangle { x: 0px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: Theme.selection;
-                Text { text: i + 1; font-family: Theme.numbers; font-size: 11px; color: Theme.accent;
-                    horizontal-alignment: center; vertical-alignment: center; } }
-            Caption { x: 28px; height: parent.height; width: 249px; text: item; }
+    Button { x: 0px; y: 0px; width: 70px; label: I18n.t("common.previous"); ink: Theme.accent; triggered => { root.back(); } }
+    Caption { x: 72px; y: 0px; width: 156px; height: 26px; text: I18n.t("setup.guide"); color: Theme.text; horizontal-alignment: center; }
+    // Size each instruction from the actual face. Keep the credential warning
+    // and copy action together even when the installation steps need scrolling.
+    steps := ScrollView {
+        y: 32px; width: parent.width; height: footer.y - self.y - 6px;
+        viewport-width: self.visible-width; viewport-height: agent.y + agent.height;
+        check := Rectangle {
+            y: 0px; width: steps.visible-width; height: service.y + service.height + 8px;
+            background: Theme.card; border-radius: 11px;
+            Caption { x: 12px; y: 6px; width: parent.width - 24px; height: 20px; color: Theme.upload; text: I18n.t("setup.latency"); }
+            service := Instruction { x: 12px; y: 28px; width: parent.width - 24px; text: I18n.t("setup.service"); }
         }
-        Rectangle { x: 12px; y: 136px; width: 276px; height: 1px; background: Theme.divider; }
-        Caption { x: 12px; y: 144px; height: 20px; color: Theme.text; text: "后台常驻  ·  开机自启  ·  异常自动恢复"; }
-        Caption { x: 12px; y: 165px; height: 20px; text: "安装成功后可关闭 SSH，切勿分享令牌。"; }
-        Primary { x: 12px; y: 196px; width: 276px; height: 29px; label: root.copied == "" ? "复制常驻安装命令" : root.copied;
-            clicked => { root.copy(); } }
+        agent := Rectangle {
+            y: check.height + 7px; width: steps.visible-width; height: start.y + start.height + 8px;
+            background: Theme.card; border-radius: 11px;
+            Caption { x: 12px; y: 6px; width: parent.width - 24px; height: 20px; text: I18n.t("setup.platform"); color: Theme.accent; }
+            join := Step { x: 12px; y: 31px; width: parent.width - 24px; number: 1; label: I18n.t("setup.join"); }
+            paste := Step { x: 12px; y: join.y + join.height + 5px; width: join.width; number: 2; label: I18n.t("setup.paste"); }
+            fill := Step { x: 12px; y: paste.y + paste.height + 5px; width: join.width; number: 3; label: I18n.t("setup.fill"); }
+            Rectangle { x: 12px; y: fill.y + fill.height + 8px; width: join.width; height: 1px; background: Theme.divider; }
+            start := Instruction { x: 12px; y: fill.y + fill.height + 15px; width: join.width; color: Theme.text; text: I18n.t("setup.autostart"); }
+        }
+    }
+    footer := Instruction {
+        x: 8px; width: parent.width - 16px; y: 303px - self.height;
+        horizontal-alignment: center; text: I18n.t("setup.secret");
+    }
+    Primary {
+        x: 8px; y: 311px; width: parent.width - 16px; height: 30px;
+        label: root.copied == "" ? I18n.t("setup.copy") : root.copied;
+        clicked => { root.copy(); }
     }
 }
 component HostMenu inherits Rectangle {
@@ -259,12 +301,12 @@ component HostMenu inherits Rectangle {
     background: Theme.popup; border-width: 1px; border-color: Theme.edge;
     TouchArea {}
     Rectangle { x: 12px; y: 118px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
-    Button { x: 96px; y: 5px; width: 50px; height: 27px; label: "诊断";
+    Button { x: 96px; y: 5px; width: 50px; height: 27px; label: I18n.t("link.diagnose");
         ink: Theme.accent; family: Theme.label-font(self.label); type-size: 12px; triggered => { root.action("diagnosis"); } }
-    Button { x: 96px; y: 89px; width: 50px; height: 27px; label: "事件";
+    Button { x: 96px; y: 89px; width: 50px; height: 27px; label: I18n.t("vps.events");
         ink: Theme.accent; family: Theme.label-font(self.label); type-size: 12px; triggered => { root.action("events"); } }
-    for title[i] in ["立即刷新", "复制公网地址", "复制内网地址", "线路趋势", "编辑主机",
-                     root.server.paused ? "恢复监控" : "暂停监控", root.confirming ? "确认移除？" : "移除主机"]: Rectangle {
+    for title[i] in [I18n.t("vps.refresh"), I18n.t("vps.copy_public"), I18n.t("vps.copy_private"), I18n.t("chart.link"), I18n.t("vps.edit"),
+                     root.server.paused ? I18n.t("vps.resume") : I18n.t("vps.pause"), root.confirming ? I18n.t("vps.confirm") : I18n.t("vps.remove")]: Rectangle {
         x: 5px; y: 5px + 28px*i + (i>=4 ? 6px : 0px); width: i == 3 || i == 0 ? 88px : parent.width - 10px; height: 27px; border-radius: 7px;
         property <bool> available: root.masked && i != 0 && i != 3 ? false : i == 0 ? !root.server.paused :
             i == 1 ? (!root.server.metrics || root.server.public-address != "") : i != 2 || root.server.metrics;
@@ -361,11 +403,11 @@ export component VpsPage inherits Rectangle {
         copied: root.copy-status; back => { root.help = false; } copy => { root.copy-setup(); }
     }
     if !root.help && root.editing < 0: Rectangle {
-        Caption { x: 6px; y: 0px; height: 26px; text: "主机  " + root.hosts.length + " / 3"; color: Theme.text; }
-        if !root.masked: Button { x: root.hosts.length == 3 ? 220px : 140px; y: 0px; width: 77px; label: "接入指南";
-            family: Theme.light ? Theme.captions : Theme.label-font(self.label);
+        Caption { x: 6px; y: 0px; height: 26px; text: I18n.f("vps.hosts", root.hosts.length); color: Theme.text; }
+        if !root.masked: Button { x: root.hosts.length == 3 ? 220px : 140px; y: 0px; width: 77px; label: I18n.t("setup.guide");
+            family: Theme.label-font(self.label);
             triggered => { root.confirming = false; root.help = true; } }
-        if !root.masked && root.hosts.length < 3: Primary { x: 226px; y: 0px; width: 73px; label: "+ 添加"; clicked => { root.edit(0); } }
+        if !root.masked && root.hosts.length < 3: Primary { x: 226px; y: 0px; width: 73px; label: I18n.t("vps.add"); clicked => { root.edit(0); } }
         if root.hosts.length == 0: Rectangle {
             y: 36px; height: 306px; width: parent.width; border-radius: 12px;
             background: Theme.card; border-color: Theme.divider; border-width: 1px;
@@ -376,11 +418,11 @@ export component VpsPage inherits Rectangle {
                     Dot { x: 24px; y: 5px; level: 0; }
                 }
             }
-            Caption { y: 125px; height: 24px; width: parent.width; horizontal-alignment: center; color: Theme.text; font-size: 16px; text: "添加第一台主机"; }
-            Caption { y: 160px; height: 22px; width: parent.width; horizontal-alignment: center; text: "最多 3 台，填地址即可测 TCP 延迟"; }
-            Caption { y: 183px; height: 22px; width: parent.width; horizontal-alignment: center; text: "接入采集端可看资源和 Top 10 进程"; }
-            if !root.masked: Button { x: 65px; y: 233px; width: 170px; label: "如何接入采集端  ›"; ink: Theme.selected-ink;
-                family: Theme.light ? Theme.captions : Theme.label-font(self.label);
+            Caption { y: 125px; height: 24px; width: parent.width; horizontal-alignment: center; color: Theme.text; font-size: 16px; text: I18n.t("vps.first"); }
+            Caption { y: 160px; height: 22px; width: parent.width; horizontal-alignment: center; text: I18n.t("vps.limit"); }
+            Caption { y: 183px; height: 22px; width: parent.width; horizontal-alignment: center; text: I18n.t("vps.extra"); }
+            if !root.masked: Button { x: 65px; y: 233px; width: 170px; label: I18n.t("vps.how"); ink: Theme.selected-ink;
+                family: Theme.label-font(self.label);
                 triggered => { root.confirming = false; root.help = true; } }
         }
         for host[i] in root.hosts: ServerCard {
@@ -390,15 +432,17 @@ export component VpsPage inherits Rectangle {
             expanded: root.trend-host == i + 1; public-link: root.public-link; quality: root.quality; public-quality: root.public-quality; chart: root.chart;
             action(kind) => { root.host-action(i+1,kind); }
             open => { if host.metrics { root.select-host(i + 1); } else if root.masked { root.host-action(i+1,"events"); } else { root.edit(i + 1); root.metrics = true; } }
-            more => { root.menu = i + 1; }
+            more => { root.clear-feedback(); root.menu = i + 1; }
         }
         if root.hosts.length > 0: Caption {
-            x: 5px; y: 40px + 91px * root.hosts.length + root.extra; height: 27px; width: 290px;
+            x: 5px; y: 33px + 91px * root.hosts.length + root.extra; height: 40px; width: 290px;
+            wrap: word-wrap; overflow: clip;
             property <int> mode: max(root.hint(0), root.hint(1), root.hint(2));
-            text: self.mode == 2 ? "未响应  ·  需服务主动发送首字节，如 SSH" :
-                self.mode == 1 ? "响应计至首字节  ·  建连仅计 TCP 握手" :
-                "点延迟看趋势   ·   更多操作中可诊断";
-            font-size: 12px; color: Theme.muted;
+            text: root.error-message != "" ? I18n.t(root.error-message) :
+                self.mode == 2 ? I18n.t("vps.no_reply") :
+                self.mode == 1 ? I18n.t("vps.methods") :
+                I18n.t("vps.tap");
+            font-size: 12px; color: root.error-message == "" ? Theme.muted : Theme.amber;
         }
     }
     if root.menu > 0 && root.menu <= root.hosts.length: Rectangle {
@@ -420,19 +464,19 @@ export component VpsPage inherits Rectangle {
         }
     }
     if !root.help && root.editing >= 0 && root.advanced: Rectangle {
-        Button { x: 0px; y: 0px; width: 68px; label: "‹ 返回"; triggered => { root.advanced = false; } }
-        Caption { x: 98px; y: 1px; height: 26px; text: "主机提醒"; font-family: Theme.label-font(self.text); color: Theme.text; }
-        Caption { x: 8px; y: 49px; height: 22px; text: "连续断连多久后提醒"; font-family: Theme.label-font(self.text); }
+        Button { x: 0px; y: 0px; width: 68px; label: I18n.t("common.previous"); triggered => { root.advanced = false; } }
+        Caption { x: 98px; y: 1px; height: 26px; text: I18n.t("policy.title"); font-family: Theme.label-font(self.text); color: Theme.text; }
+        Caption { x: 8px; y: 49px; height: 22px; text: I18n.t("policy.delay"); font-family: Theme.label-font(self.text); }
         for delay[i] in [5,15,30,60,0]: Action {
             x: 5px + i * 55px; y: 78px; height: 30px; width: i == 4 ? 70px : 52px;
-            label: delay == 0 ? "仅记录" : delay + "m"; family: Theme.label-font(self.label);
+            label: delay == 0 ? I18n.t("policy.log") : delay + "m"; family: Theme.label-font(self.label);
             selected: root.policy-delay == delay; ink: Theme.label; triggered => { root.policy-delay = delay; }
         }
-        for name[i] in ["稳定恢复后提醒","夜间免打扰   22:00 – 07:00","CPU 与磁盘提醒","流量额度与预测提醒"]: Action {
+        for name[i] in [I18n.t("policy.restore"),I18n.t("policy.quiet"),I18n.t("policy.resources"),I18n.t("policy.quota")]: Action {
             x: 5px; y: 121px + i * 40px; width: 290px; height: 34px;
             visible: i < 2 || root.metrics;
             selected: i == 0 ? root.policy-recovery : i == 1 ? root.policy-quiet : i == 2 ? root.policy-resources : root.policy-traffic;
-            family: Theme.label-font(self.label); label: name + (self.selected ? "   ·   开" : "   ·   关"); ink: Theme.label;
+            family: Theme.label-font(self.label); label: name + "   ·   " + (self.selected ? I18n.t("common.on") : I18n.t("common.off")); ink: Theme.label;
             available: i != 0 || root.policy-delay > 0;
             triggered => {
                 if i == 0 {root.policy-recovery = !root.policy-recovery;}
@@ -441,38 +485,47 @@ export component VpsPage inherits Rectangle {
                 else {root.policy-traffic = !root.policy-traffic;}
             }
         }
-        Caption { x: 8px; y: 292px; height: 24px; text: "仅记录只影响断连与恢复，保存主机后生效"; font-family: Theme.label-font(self.text); font-size: 11px; }
+        Instruction { x: 8px; y: 285px; width: parent.width - 16px; text: I18n.t("policy.hint"); }
     }
     if !root.help && root.editing >= 0 && !root.advanced: Rectangle {
-        Button { x: 132px; y: 307px; width: 61px; label: "告警"; ink: Theme.accent; triggered => {root.advanced = true;} }
-        Button { x: 0px; y: 0px; width: 44px; label: "取消"; triggered => { root.credential = ""; root.editing = -1; } }
-        Caption { x: 65px; y: 0px; width: 170px; height: 26px; horizontal-alignment: center;
-            text: root.editing == 0 ? "添加主机" : "编辑主机"; color: Theme.text; }
-        Primary { x: 242px; y: 0px; width: 57px; label: "保存"; clicked => { root.finish(false); } }
+        Button { x: 132px; y: 307px; width: 61px; label: I18n.t("policy.button"); ink: Theme.accent; triggered => {root.advanced = true;} }
+        Button { x: 0px; y: 0px; width: 72px; label: I18n.t("common.cancel"); triggered => {
+            root.credential = ""; root.clear-feedback(); root.policy-delay = -1; root.editing = -1;
+        } }
+        Caption { x: 74px; y: 0px; width: 152px; height: 26px; horizontal-alignment: center;
+            text: root.editing == 0 ? I18n.t("vps.new") : I18n.t("vps.edit"); color: Theme.text; }
+        Primary { x: 228px; y: 0px; width: 71px; label: I18n.t("common.save"); clicked => { root.finish(false); } }
         Rectangle { y: 38px; height: 31px; width: parent.width; border-radius: 10px; background: Theme.field;
-            for title[i] in ["仅延迟", "资源监控"]: Button {
+            for title[i] in [I18n.t("vps.latency"), I18n.t("vps.resources")]: Button {
                 x: 3px + 147px * i; y: 3px; width: 147px; height: 25px; label: title; selected: root.metrics == (i == 1);
                 triggered => { root.metrics = i == 1; root.clear-feedback(); }
             }
         }
-        Field { y: 80px; title: "名称"; hint: "选填，默认使用地址"; value <=> root.name;
+        Field { y: 80px; title: I18n.t("vps.name"); hint: I18n.t("vps.optional"); value <=> root.name;
             submit => { if root.metrics { endpoint.focus(); } else { service.focus(); } } }
-        service := Field { visible: !root.metrics; y: 123px; title: "地址"; hint: "主机名或 IP:端口"; value <=> root.tcp-address;
+        service := Field { visible: !root.metrics; y: 123px; title: I18n.t("vps.address"); hint: I18n.t("vps.hostname"); value <=> root.tcp-address;
             submit => { root.finish(false); } }
-        endpoint := Field { visible: root.metrics; y: 123px; title: "采集"; hint: "Tailscale 私网 IP，默认 19190"; value <=> root.address;
+        endpoint := Field { visible: root.metrics; y: 123px; title: I18n.t("vps.agent"); hint: I18n.t("vps.private_route"); value <=> root.address;
             submit => { key.focus(); } }
-        key := Field { visible: root.metrics; y: 166px; title: "令牌"; masked: true; value <=> root.credential;
-            hint: root.existing ? "地址不变时可留空保留" : "粘贴采集端输出的令牌"; submit => { root.finish(false); } }
-        Field { visible: root.metrics; y: 209px; title: "公网"; hint: "选填，已有服务的 IP 或域名:端口"; value <=> root.public-address;
+        key := Field { visible: root.metrics; y: 166px; title: I18n.t("vps.token"); masked: true; value <=> root.credential;
+            hint: root.existing ? I18n.t("vps.keep") : I18n.t("vps.paste"); submit => { root.finish(false); } }
+        Field { visible: root.metrics; y: 209px; title: I18n.t("link.public"); hint: I18n.t("vps.port"); value <=> root.public-address;
             submit => { root.finish(false); } }
-        if root.error-message == "": Caption { x: 6px; y: root.metrics ? 250px : 171px; height: 21px; width: 290px; font-size: 12px;
-            text: root.metrics ? "经代理时，公网可填已有的 SSH 地址和端口。" : "经代理时测首字节响应，无需采集端。"; }
-        if root.error-message == "": Caption { x: 6px; y: root.metrics ? 270px : 193px; height: 21px; width: 290px; font-size: 12px;
-            text: root.metrics ? "采集走私网，令牌保存在本机配置中。" : root.existing ? "切换为仅延迟会移除已保存的令牌。" : "填写已有服务端口，如 SSH。默认 19190。"; }
-        if root.error-message != "": Caption { x: 6px; y: 259px; height: 23px; width: 290px; color: Theme.amber; font-family: Theme.label-font(self.text); text: root.error-message; }
+        help-text := ScrollView {
+            x: 5px; y: root.metrics ? 249px : 169px; width: 290px; height: 293px - self.y;
+            viewport-width: self.visible-width; viewport-height: advice.height;
+            advice := Instruction {
+                y: 0px; width: help-text.visible-width;
+                color: root.error-message != "" ? Theme.amber : Theme.label;
+                text: root.error-message != "" ? I18n.t(root.error-message) :
+                    root.metrics ? I18n.t("vps.proxy_ssh") + "\n" + I18n.t("vps.local_secret") :
+                    I18n.t("vps.proxy_byte") + "\n" + (root.existing ? I18n.t("vps.remove_secret") : I18n.t("vps.use_ssh"));
+                changed text => { help-text.viewport-y = 0px; }
+            }
+        }
         Rectangle { y: 295px; width: parent.width; height: 1px; background: Theme.divider; }
-        Button { x: 0px; y: 307px; width: 129px; label: "接入指南与命令  ›"; ink: Theme.accent; triggered => { root.confirming = false; root.help = true; } }
-        if root.editing > 0: Button { x: 194px; y: 307px; width: 106px; ink: Theme.red; label: root.confirming ? "确认移除" : "移除主机";
+        Button { x: 0px; y: 307px; width: 129px; label: I18n.t("vps.commands"); ink: Theme.accent; triggered => { root.confirming = false; root.help = true; } }
+        if root.editing > 0: Button { x: 194px; y: 307px; width: 106px; ink: Theme.red; label: root.confirming ? I18n.t("vps.delete") : I18n.t("vps.remove");
             triggered => { if root.confirming { root.finish(true); } else { root.confirming = true; } } }
     }
 }

@@ -1,5 +1,6 @@
 //! Detail and pinned rows for the local CPU/Memory drawers.
 //! Only explicit app pins survive a restart. Samples and process IDs never do.
+use crate::i18n::tr;
 use crate::{
     collectors::{
         memory::GIB,
@@ -71,10 +72,10 @@ impl Follow {
     }
     fn values(&self) -> (String, String) {
         let Some(usage) = &self.usage else {
-            return ("—".into(), "等待采样".into());
+            return ("—".into(), tr("diagnosis.wait").into());
         };
         if usage.count == 0 {
-            return ("—".into(), "未运行或不可读".into());
+            return ("—".into(), tr("watch.stopped").into());
         }
         (
             usage.cpu.map_or_else(|| "—".into(), |v| format!("{v:.1}%")),
@@ -90,15 +91,15 @@ impl Follow {
         let identity = if let Some(id) = self.target.process {
             format!("PID {}", id.pid)
         } else {
-            format!("{count} 个进程")
+            crate::i18n::plural("watch.processes", count)
         };
         let life = usage.and_then(|u| u.age).map_or_else(
             || "—".into(),
             |v| {
                 if v < 60 {
-                    format!("{v} 秒")
+                    msg!("time.seconds", seconds = v)
                 } else if v < 3600 {
-                    format!("{} 分 {} 秒", v / 60, v % 60)
+                    msg!("time.min_sec", minutes = v / 60, seconds = v % 60)
                 } else {
                     crate::collectors::traffic::uptime_label(v)
                 }
@@ -111,9 +112,9 @@ impl Follow {
                 memory.clone()
             }
         } else if self.target.process.is_none() && count > 1 {
-            format!("{identity}  ·  最早运行 {life}")
+            msg!("watch.oldest", identity = identity, life = life)
         } else {
-            format!("{identity}  ·  已运行 {life}")
+            msg!("watch.runtime", identity = identity, life = life)
         };
         let peak_cpu = self.history[0]
             .peak()
@@ -144,9 +145,9 @@ impl Follow {
             peak_cpu: peak_cpu.into(),
             peak_memory: peak_mem.into(),
             hint: if self.target.process.is_some() {
-                "进程关注仅本次运行有效"
+                tr("watch.session")
             } else {
-                "固定应用后可跨重启关注"
+                tr("watch.persist")
             }
             .into(),
         }
@@ -396,7 +397,7 @@ impl Session {
             }
             "pin" => {
                 if !watches.toggle() {
-                    self.feedback(ui, "最多关注 3 项，请先取消一项");
+                    self.feedback(ui, tr("watch.limit"));
                     return;
                 }
                 let apps: Vec<_> = watches

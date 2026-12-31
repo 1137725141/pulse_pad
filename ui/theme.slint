@@ -1,3 +1,4 @@
+import { I18n } from "i18n.slint";
 import { Palette } from "std-widgets.slint";
 
 export enum ThemeMode { dark, light, system }
@@ -70,7 +71,7 @@ export global Theme {
     out property <color> text: light ? (high-contrast ? #020a18 : #132139) : high-contrast ? #ffffff : #f7f8fb;
     out property <color> label: high-contrast ? text : light ? #223650 : #b5bdcb;
     out property <color> muted: light ? (high-contrast ? #192e48 : #2c415b) : high-contrast ? #d4dfef : #929cae;
-    out property <color> tool: high-contrast ? text : light ? #2d425e : #ffffff78;
+    out property <color> tool: high-contrast ? text : light ? #2d425e : #b5bdcb;
     out property <color> bright: light ? #0a1830 : #ffffffef;
     // Metric and warning colours keep their meaning across all tints.
     out property <color> cpu: light ? (high-contrast ? #004695 : #105ebb) : high-contrast ? #98caff : #66adff;
@@ -100,6 +101,11 @@ export global Theme {
     out property <string> captions: "PulsePad Captions";
     out property <string> numbers: "PulsePad Medium";
     pure callback label-font(string) -> string;
+    // Use tabular figures when possible. Missing readings can also include
+    // a localized explanation or an em dash outside the medium face.
+    public pure function value-font(value: string) -> string {
+        return label-font(value) == ui-font ? numbers : label-font(value);
+    }
     out property <string> notes-font: "PulsePad Notes";
     out property <length> card-height: 60px;
     out property <length> process-row-pitch: 19px;
@@ -154,7 +160,7 @@ export component Dot inherits Rectangle {
 export struct MiniLayout { cpu: bool, memory: bool, network: bool, timer: bool }
 export struct CardSlot { key: string, index: int, shown: bool }
 export struct CardData {
-    title: string, badge: string,
+    title: string, badge: string, critical: bool,
     accent: color, gauge-label: string,
 }
 export struct CardValues { level: int, primary: string, secondary: string }
@@ -165,7 +171,7 @@ export struct SpeedRow {
 export struct DayRow { label: string, up: string, down: string, fraction: float }
 export struct WeekUsage { days: [DayRow], coverage: int, up: string, down: string }
 export struct AppTraffic {
-    period: TrafficPeriod, totals-only: bool, saved: bool, today-up: string, today-down: string,
+    period: TrafficPeriod, unavailable: bool, totals-only: bool, saved: bool, today-up: string, today-down: string,
     month-up: string, month-down: string, caption: string,
     uploads: [DetailRow], downloads: [DetailRow],
     speeds: [SpeedRow], week: WeekUsage,
@@ -195,7 +201,7 @@ export component Action inherits Rectangle {
     in property <bool> selected;
     in property <bool> available: true;
     in property <color> ink: root.selected ? Theme.accent : Theme.tool;
-    in property <string> family: Theme.ui-font;
+    in property <string> family: Theme.label-font(self.label);
     in property <length> type-size: 13px;
     out property <bool> hovered: hit.has-hover;
     out property <bool> pressed: hit.pressed;
@@ -258,7 +264,7 @@ export component Motion inherits Rectangle {
 }
 
 export component Toggle inherits Rectangle {
-    in property <string> family: Theme.ui-font;
+    in property <string> family: Theme.label-font(self.label);
     in property <bool> checked;
     in property <string> label;
     callback triggered();
@@ -279,7 +285,7 @@ export component Toggle inherits Rectangle {
 }
 
 export component SearchButton inherits Action {
-    width: 27px; height: 23px; description: "搜索名称";
+    width: 27px; height: 23px; description: I18n.t("search.name");
     Rectangle {
         x: 7px; y: (parent.height - 13px)/2; width: 10px; height: 10px; border-radius: 5px; border-width: 1.5px; border-color: Theme.label;
         for i in [0,1,2]: Rectangle { x: 8px + i*1px; y: 8px + i*1px; width: 2px; height: 2px; background: Theme.label; }

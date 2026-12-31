@@ -186,3 +186,28 @@ fn folder_uri_escapes_fragment_query_and_spaces() {
         "file:///a%20b/%23%3F%25"
     );
 }
+
+// Only an explicit About link can reach this desktop action. The launcher's
+// argument is a compile-time URL and is never passed through a shell.
+pub fn open_website(link: &'static str, ui: slint::Weak<crate::App>) {
+    let result = ui.clone();
+    if std::thread::Builder::new()
+        .name("pulse-browser".into())
+        .spawn(move || {
+            use std::process::{Command, Stdio};
+            let ok = Command::new("/usr/bin/xdg-open")
+                .arg(link)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            let _ = result.upgrade_in_event_loop(move |ui| crate::about::opened(&ui, link, ok));
+        })
+        .is_err()
+    {
+        if let Some(ui) = ui.upgrade() {
+            crate::about::opened(&ui, link, false);
+        }
+    }
+}

@@ -44,7 +44,7 @@ pub(super) fn validate_target(base: &str, dual: bool) -> Result<(), &'static str
             .and_then(|h| h.trim_matches(['[', ']']).parse().ok())
         {
             if !private(ip) {
-                return Err("请填写采集端的 Tailscale 私网地址");
+                return Err("remote.need_private");
             }
         }
     }

@@ -1,3 +1,4 @@
+import { I18n } from "../i18n.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Action, PreviewLine } from "../theme.slint";
 
@@ -6,31 +7,37 @@ export component NoteEditor inherits Rectangle {
     in property <string> status;
     in property <[PreviewLine]> preview;
     private property <bool> reading: root.preview.length > 0;
-    changed reading => { if self.reading {reader.focus();} else {field.focus();} }
+    function resume() {
+        if root.visible {
+            if root.reading { reader.focus(); } else { field.focus(); }
+        }
+    }
+    changed reading => { root.resume(); }
+    changed visible => { root.resume(); }
     in property <bool> pinned;
     callback back(); callback action(string); callback changed-text(string);
 
-    Action { x: 0px; y: 0px; width: 64px; height: 26px; label: "← 返回"; family: Theme.captions; ink: Theme.label;
+    Action { x: 0px; y: 0px; width: 64px; height: 26px; label: I18n.t("common.back_arrow"); family: Theme.label-font(self.label); ink: Theme.label;
         triggered => { root.back(); } }
-    Action { x: 80px; y: 0px; width: 80px; height: 26px; label: root.reading ? "继续编辑" : "预览";
-        description: "Markdown 预览"; family: Theme.label-font(self.label); type-size: 12px;
+    Action { x: 80px; y: 0px; width: 80px; height: 26px; label: root.reading ? I18n.t("notes.edit") : I18n.t("notes.preview");
+        description: I18n.t("notes.markdown"); family: Theme.label-font(self.label); type-size: 12px;
         available: root.body != ""; selected: root.reading; ink: Theme.accent;
         background: self.hovered ? Theme.hover : Theme.accent.with-alpha(0.10);
         triggered => { root.action("preview"); } }
-    Action { x: parent.width - 108px; y: 0px; width: 30px; height: 26px; selected: root.pinned;
-        use-icon: true; icon: @image-url("../assets/pin.png"); description: "置顶笔记";
+    Action { x: parent.width - 116px; y: 0px; width: 30px; height: 26px; selected: root.pinned;
+        use-icon: true; icon: @image-url("../assets/pin.png"); description: I18n.t("notes.pin");
         triggered => { root.action("pin"); } }
-    Action { x: parent.width - 74px; y: 0px; width: 40px; height: 26px; label: "复制"; family: Theme.captions;
+    Action { x: parent.width - 82px; y: 0px; width: 48px; height: 26px; label: I18n.t("common.copy"); family: Theme.label-font(self.label);
         available: root.body != ""; triggered => { root.action("copy"); } }
-    Action { x: parent.width - 30px; y: 0px; width: 30px; height: 26px; label: "×"; description: "删除笔记";
+    Action { x: parent.width - 30px; y: 0px; width: 30px; height: 26px; label: "×"; description: I18n.t("notes.delete");
         triggered => { root.action("delete"); } }
     Rectangle {
         y: 32px; width: parent.width; height: parent.height - self.y; border-radius: 12px;
         background: Theme.card; border-width: 1px; border-color: Theme.frame;
         if root.body == "": Text {
             x: 12px; y: 12px; width: parent.width - 28px; wrap: word-wrap; font-size: 13px;
-            font-family: Theme.captions; color: Theme.muted;
-            text: "第一行自动作为标题，随手记录想法、命令或片段…";
+            font-family: Theme.label-font(self.text); color: Theme.muted;
+            text: I18n.t("notes.hint");
         }
         reader := FocusScope {
             visible: root.reading;
@@ -63,7 +70,7 @@ export component NoteEditor inherits Rectangle {
                 width: view.visible-width; height: max(view.visible-height, self.preferred-height);
                 page-height: view.visible-height; single-line: false; wrap: word-wrap; vertical-alignment: top;
                 text <=> root.body; font-family: Theme.label-font(self.text); color: Theme.text; font-size: 13px;
-                accessible-label: "笔记正文"; edited => { root.changed-text(self.text); }
+                accessible-label: I18n.t("notes.body"); edited => { root.changed-text(self.text); }
                 cursor-position-changed(pos) => {
                     if pos.y < -view.viewport-y { view.viewport-y = -pos.y; }
                     if pos.y + 19px > -view.viewport-y + view.visible-height {
@@ -73,11 +80,13 @@ export component NoteEditor inherits Rectangle {
             }
         }
         Rectangle { x: 12px; y: parent.height - 31px; width: parent.width - 24px; height: 1px; background: Theme.divider; }
-        Text { x: 12px; y: parent.height - 29px; height: 27px; text: root.body.character-count + " 字";
-            font-family: Theme.captions; font-size: 12px; vertical-alignment: center; color: Theme.muted; }
-        Text { x: 100px; y: parent.height - 29px; width: parent.width - 112px; height: 27px;
+        Text { x: 12px; y: parent.height - 29px; height: 27px; text: I18n.count("notes.chars", root.body.character-count);
+            width: status-line.x - self.x - 6px; overflow: elide;
+            font-family: Theme.label-font(self.text); font-size: 12px; vertical-alignment: center; color: Theme.muted; }
+        status-line := Text { x: parent.width - self.width - 12px; y: parent.height - 29px;
+            width: min(self.preferred-width, parent.width - 30px); height: 27px;
             text: root.status; font-family: Theme.label-font(self.text); font-size: 12px;
             vertical-alignment: center; horizontal-alignment: right; color: Theme.muted; }
     }
-    init => { field.focus(); }
+    init => { root.resume(); }
 }

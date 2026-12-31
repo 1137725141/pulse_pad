@@ -1,0 +1,861 @@
+about.built	Rust と Slint で開発
+about.contents	目次
+about.copy_document	全文をコピー
+about.copyright	© PulsePad の貢献者
+about.failed	ブラウザーを開けません。下のリンクをコピーしてください。
+about.issue	問題を報告
+about.license	オープンソースライセンス
+about.next	次のページ
+about.no_warranty	再配布可・無保証
+about.original	ライセンス原文
+about.previous	前のページ
+about.repo	GitHub リポジトリ
+about.star	GitHub でスターを付ける
+about.summary	軽量なシステムモニターと作業支援ツール
+about.third	第三者のライセンス情報
+about.title	PulsePad について
+agent.copy_local	ローカル用コマンドをコピー
+agent.copy_vps	VPS 更新コマンドをコピー
+agent.github	GitHub から取得。設定とトークンは保持。
+agent.how	更新方法
+agent.local_build	ローカル版
+agent.no_adapter	対象インターフェイスなし
+agent.no_daily	日別通信量の報告がありません。
+agent.no_totals	稼働時間と通信量の報告がありません。
+agent.no_usage	通信量なし
+agent.old	v1.5.0 は非対応。新版かローカル版を使用。
+agent.paste_local	Ubuntu のソースフォルダーで貼り付け
+agent.paste_vps	導入時のユーザーで VPS に貼り付け
+agent.platform	ガイドで導入した Ubuntu x86_64 用
+agent.reconnect	再接続後に自動更新
+agent.release	リリース版
+agent.requires	Linux x86_64 版が必要。トークンは保持。
+agent.totals_only	本日と今月のみ
+agent.update	エージェント更新
+agent.upload	元のユーザーと SSH アドレスを入力
+agent.wait	初回の測定待ち…
+alert.disk	システムディスクの空き容量が 10% 未満です
+alert.memory	メモリ圧迫が続いています
+alert.recovered	{elapsed} の切断後に監視が復旧しました
+alert.temperature	CPU の高温が続いています
+alert.unreachable	監視の切断が {minutes} 分以上続いています
+alert.usage	メモリ使用率が 90% を超えています
+backups.clear	全削除
+backups.clear_error	消去に失敗しました。再確認してください。
+backups.clear_hint	控えだけを削除。現在の内容は残ります。
+backups.cleared	控えを消去しました
+backups.confirm_clear	消去を確定
+backups.empty	編集後に最大 5 件の控えを端末に保存
+backups.failed	控えを保存できません
+backups.focus	先に連携中のタイマーを止めてください
+backups.read_error	控えを読み取れません
+backups.replace	置き換える
+backups.replace_hint	控えを作成後、全タスクとノートを置き換えます。
+backups.restore	復元
+backups.restore_error	復元失敗。控えを確認してください。
+backups.restore_hint	保存したコピーと週間集中記録は保持します
+backups.restored	タスクとノートを復元しました
+backups.title	タスクとノートの控え
+battery.ac	電源接続
+battery.charging	充電中
+battery.cycles	サイクル {c} 回
+battery.discharging	バッテリー
+battery.estimate	{state}約 {hours}時間{minutes}分
+battery.health	状態 {health}%
+battery.label	電池 · {value}
+battery.left	残り
+battery.toggle	バッテリー詳細を切り替え
+battery.until	満充電まで
+battery.watts	電力 {power} W
+card.masked_app	アプリ {id}
+card.memory	メモリ
+card.network	ネットワーク
+card.storage	ストレージ /
+chart.diagnosis	診断
+chart.empty	この期間のデータはありません\n測定後に自動更新します
+chart.gaps	欠測は空白
+chart.link	遅延推移
+chart.resources	リソース
+city.hkg	香港
+city.hz	杭州
+city.sel	ソウル
+city.sin	シンガポール
+city.syd	シドニー
+city.tok	東京
+city.tpe	台北
+clips.after	{value} 分で消去
+clips.clear	消去
+clips.copied	コピー済み
+clips.empty	コピーした文字を終了まで表示します
+clips.error	コピー不可
+clips.expiry	クリックして一時履歴の保存期間を変更
+clips.favorite	この端末のお気に入りに保存
+clips.filter	認証コードや鍵らしき文字を除外
+clips.note	ノート
+clips.on_exit	終了時に消去
+clips.pause	10 分停止
+clips.paused	一時停止中。新しい内容は記録しません
+clips.plain	書式なし
+clips.removed	お気に入りから削除
+clips.requested	コピーを要求
+clips.resume	再開 · {value}分
+clips.saved	お気に入りに追加
+clips.star	☆ 保存
+clips.starred	★ 保存済
+clips.task	タスク
+clips.to_note	ノートに保存
+clips.to_task	タスクに追加
+clips.unstar	お気に入りから削除
+clips.warning	完全ではありません。機密情報のコピー前は停止を。
+common.add	追加
+common.all	すべて
+common.apply	適用
+common.back	戻る
+common.back_arrow	← 戻る
+common.cancel	キャンセル
+common.collapse	閉じる
+common.copy	コピー
+common.hide	{value}を隠す
+common.off	オフ
+common.ok	決定
+common.on	オン
+common.open	開く
+common.previous	‹ 戻る
+common.refresh	更新
+common.save	保存
+common.stop	停止
+common.temporary	一時
+common.unavailable	利用不可
+common.unreadable	読み取り不可
+common.view	{value}を表示
+cpu.core	コア {value}
+diagnosis.address	エージェントのアドレスが無効です
+diagnosis.address_next	ホスト編集でアドレスとポートを確認。
+diagnosis.address_reason	接続先との通信は未確立です。
+diagnosis.auth	エージェントが認証を拒否
+diagnosis.auth_next	両側のトークンが一致するか確認してください。
+diagnosis.auth_reason	サービスから応答がありましたが、リソース情報はありません。
+diagnosis.both_failed	どちらの経路も情報が足りず、原因を特定できません。
+diagnosis.check_agent	ローカル網と私設網、エージェント、最近のイベントを確認。
+diagnosis.check_host	宛先、ポート、サービスの状態を確認。
+diagnosis.connect_failed	接続失敗
+diagnosis.connect_timeout	接続タイムアウト
+diagnosis.cpu	現在の CPU 負荷が高めです
+diagnosis.cpu_next	リソースの推移と CPU 上位で継続状況を確認。
+diagnosis.cpu_reason	今回の CPU は 90% 超。一時的な処理の可能性があります。
+diagnosis.credentials	有効な認証情報なし
+diagnosis.credentials_next	ホストのトークンを編集するかローカルファイルを確認。
+diagnosis.credentials_reason	ホストの認証情報を読み取れません。
+diagnosis.disk	ディスク空き容量低下
+diagnosis.disk_free	ルート領域の空きが 10% 未満です。
+diagnosis.disk_next	ストレージで容量の大きいフォルダーを確認。
+diagnosis.disk_used	ルート領域の使用率が 90% を超えています。
+diagnosis.elevated	メモリ負荷上昇
+diagnosis.elevated_next	メモリ履歴と取得できた PSI、Swap を比較。
+diagnosis.elevated_reason	負荷は上がりましたが、危険域には達していません。
+diagnosis.healthy	直近の測定は正常です
+diagnosis.healthy_agent	接続し、リソース概要を取得しました。
+diagnosis.healthy_port	接続済み。指定ポートのみ監視しています。
+diagnosis.hot	CPU が高温です
+diagnosis.hot_next	継続的な負荷と冷却状態を確認。
+diagnosis.hot_reason	エージェントが 88°C 超を検出しました。
+diagnosis.load	CPU 高負荷が継続中
+diagnosis.load_next	CPU 上位とリソース推移を比較してください。
+diagnosis.load_reason	継続負荷の警告後も CPU が 90% を超えています。
+diagnosis.local_network	ローカルネットワークなし
+diagnosis.local_next	ローカル接続を復旧してからホストを確認してください。
+diagnosis.local_reason	利用可能なインターフェースがなく、障害計測は停止中です。
+diagnosis.no_connection	接続失敗だけではホストの停止は判断できません。
+diagnosis.paused	監視を一時停止中
+diagnosis.paused_next	再開後に新しい測定をお待ちください。
+diagnosis.paused_reason	停止中はホストの状態を判定しません。
+diagnosis.pressure	メモリ負荷が危険です
+diagnosis.pressure_next	メモリ上位、Swap、履歴をあわせて確認。
+diagnosis.pressure_reason	エージェントが高いメモリ負荷を検出しました。
+diagnosis.private	プライベートアドレスが必要です
+diagnosis.private_next	エージェントの私設アドレスを指定。公開ポートは遅延測定専用です。
+diagnosis.private_reason	このアドレスは許可されたプライベート網の範囲外です。
+diagnosis.public	公開ポートへの接続失敗
+diagnosis.public_next	公開ポートとローカル経路を確認。
+diagnosis.public_reason	リソースは取得済み。公開側の確認に失敗しました。
+diagnosis.ram	メモリ使用率が高めです
+diagnosis.ram_next	メモリ推移と上位を確認。使用率だけでは待ち時間は不明です。
+diagnosis.ram_reason	負荷の測定値がなく、使用率で警告しています。
+diagnosis.relay	リレー経由で接続中
+diagnosis.relay_next	遅延の推移を確認。リレーだけでは障害を示しません。
+diagnosis.relay_reason	リレーを使用しており、経路が長くなる場合があります。
+diagnosis.review	遅延履歴で変動や失敗を確認できます。
+diagnosis.service	エージェントの異常
+diagnosis.service_next	ポート、エージェントのバージョンとログを確認。
+diagnosis.service_reason	ポートに接続できましたが、有効な概要はありません。
+diagnosis.silent	接続済み、最初の応答なし
+diagnosis.silent_next	先にデータを送る既存のサービスを選択してください。
+diagnosis.silent_reason	プロキシやトンネル経由の接続時間は応答速度を示しません。
+diagnosis.slow	現在の遅延が大きめです
+diagnosis.slow_next	5 分間の推移と 24 時間の統計を確認。
+diagnosis.slow_reason	接続中。1 回の測定では原因を特定できません。
+diagnosis.stale	古いデータ
+diagnosis.stale_next	時計とエージェントを確認し、次の測定をお待ちください。
+diagnosis.stale_reason	前回の測定が古いか、双方の時計にずれがあります。
+diagnosis.timeout	応答がタイムアウトしました
+diagnosis.timeout_next	エージェントの状態と負荷、遅延の推移を確認。
+diagnosis.timeout_reason	TCP 接続後、応答を時間内に受信できませんでした。
+diagnosis.unreachable	プライベート接続不可
+diagnosis.unreachable_next	両端のプライベート接続とエージェントを確認。
+diagnosis.unreachable_reason	公開ポートは最近応答しましたが、エージェントは接続不可です。
+diagnosis.wait	測定待ち
+diagnosis.wait_next	初回のリクエスト完了後に自動更新されます。
+diagnosis.wait_public	公開側の最新値がありません。概要に戻ると更新されます。
+diagnosis.wait_reason	まだ経路の測定値がありません。
+diagnosis.warm	エージェントを起動中
+diagnosis.warm_next	次の自動測定をお待ちください。
+diagnosis.warm_reason	接続済み。完全な概要を待っています。
+disk.deltas	空き · 今日 {today}   7 日 {week}
+event.agent	接続可。エージェントを確認
+event.auth	認証失敗
+event.cpu	CPU が 1 分間 90% 超
+event.cpu_below	CPU 使用率が 85% 未満に低下
+event.direct	リレーから直接接続へ
+event.disk	ディスク使用率が 90% 超
+event.disk_normal	ディスク空き容量が回復
+event.down	監視接続が切断
+event.duration	中断 {elapsed}
+event.empty	過去 24 時間のイベントはありません
+event.estimate	今期約 {used} / {limit} GB
+event.forecast	今期の予測 {used} は {limit} GB を超える見込み
+event.high_cpu	CPU 高負荷
+event.low_cpu	CPU 負荷が正常に復帰
+event.low_disk	ディスク容量不足
+event.may_exceed	通信量が上限を超える見込み
+event.minute	1 分間 90% 超
+event.percent	通信量が上限の {tier}% に到達
+event.ping	内部接続  {before} → {after} ms
+event.quota	通信量が {tier}% に到達 · {used} / {limit} GB
+event.recent	イベント
+event.relay	直接接続からリレーへ
+event.root_high	ルートの使用率が 90% 超
+event.root_low	ルートの使用率が 85% 未満に低下
+event.route	リレー変更
+event.three	接続が 3 回連続で失敗
+event.token	接続可。トークンを更新してください
+event.total	24 時間 · {value} 件
+event.up	監視接続が復旧
+event.used	使用 {used} / {limit} GB
+focus.active	集中中
+focus.another	新しいセッション
+focus.break_over	休憩終了。集中を再開しましょう
+focus.complete	今日 {rounds} 回 · {time} 分\n完了したセッションのみ
+focus.confirm	再開を確定
+focus.control	Mini で一時停止・再開・終了できます
+focus.day	{value}日
+focus.explain	Mini で計測し、終了後に完了するか選択。
+focus.finished	終了しました。Mini で完了または休憩を選択。
+focus.length	集中する時間
+focus.recent	直近 7 日間の集中記録
+focus.replace	タイマーを終了します。再度押して確定。
+focus.return	タイマーへ
+focus.rounds.one	計 {count} 回
+focus.rounds.other	計 {count} 回
+focus.short	{rounds} 回 · {time}分 ›
+focus.start	集中を開始
+focus.stats	集中記録 ›
+focus.time_up	集中時間が終わりました。少し休みましょう
+focus.title	集中
+focus.today	今日 {rounds} 回 · {time}分 ›
+focus.totals	タスク {task} 分 · 今日 {today} 分
+focus.week	7 日間の集中
+folder.copy	パス複製
+folder.copy_desc	現在のフォルダーのパスをコピー
+folder.empty	読めるフォルダーなし
+folder.invalid	文字に変換できないパスです
+folder.open_desc	ファイルマネージャーで開く
+folder.open_failed	ファイルマネージャーを開けません
+folder.root	ルート
+folder.root_scan	ルートを集計中…
+folder.scanning	フォルダーを集計中…
+folder.stopped	停止しました。更新して再試行。
+folder.up	← 上へ
+gpu.clock	コアクロック
+gpu.device	専用 GPU · {value}
+gpu.discrete	専用 GPU
+gpu.driver_error	NVIDIA のドライバー情報を取得できません
+gpu.idle	GPU 使用プロセスなし
+gpu.incomplete	一部のプロセス情報なし
+gpu.model_only	この GPU は型番のみ表示できます
+gpu.next	次の GPU
+gpu.no_processes	プロセス情報なし
+gpu.not_loaded	NVIDIA ドライバーが未読込または利用不可
+gpu.nvml	NVIDIA NVML を読み込めません
+gpu.offline	データなし
+gpu.permission	NVIDIA GPU の読み取り権限がありません
+gpu.processes	使用中のプロセス
+gpu.some	一部のみ
+gpu.version	NVIDIA と NVML のバージョンが不一致
+gpu.vram	VRAM
+host.enter_address	ホストのアドレスを入力（ポートは任意）
+host.existing_service	公開サービスを指定。エージェントのポートは不可
+host.exists	登録済みのアドレスです
+host.limit	ホストは 3 台までです
+host.name_length	名前は 32 文字以内です
+host.permissions	保存できません。フォルダー権限を確認
+host.port_range	ポートは 1～65535 を指定してください
+host.public_required	公開ホスト名または IP とポートを入力
+host.retry	一覧に戻って再試行してください
+host.return_usage	通信量の設定に戻ってください
+host.select	ホストを選択
+host.select_agent	エージェント付きのホストを選択
+host.token_changed	アドレス変更後はトークンを再入力してください
+host.token_invalid	トークンに空白は使えません
+host.token_required	トークンを入力するか遅延のみを選択
+host.unmask	先にプライバシーマスクを解除してください
+link.agent	収集経路
+link.coverage	{value} 回・欠測は空白
+link.diagnose	診断
+link.invalid	要確認
+link.latency	遅延
+link.next	次の経路変更を表示
+link.offline	オフライン
+link.overview	概要
+link.primary	メイン
+link.private	内部
+link.public	外部
+link.resources	リソース
+link.short	‹ 5 分間の推移へ
+link.silent	応答なし
+link.timeout	時間切れ
+link.wait	経路を測定中…
+mask.app	アプリ {value}
+mask.directory	フォルダー {value}
+mask.process	プロセス {value}
+memo.clips	クリップ
+memo.notes	ノート
+memo.search	メモ全体を検索
+memo.tasks	タスク
+metric.disk	ディスク
+metric.peak	最大 {value}
+metric.ram	メモリ
+mini.again	もう一度
+mini.break_end	休憩終了
+mini.break_time	5 分休憩
+mini.cancel	設定をキャンセル
+mini.done	完了
+mini.duration	分数を入力、1～99
+mini.edit	集中時間を設定
+mini.end	タイマーを終了
+mini.finish	タスクを完了
+mini.focus	集中タイマー
+mini.focus_end	集中終了
+mini.minutes	分
+mini.pause	集中を一時停止 · {value}
+mini.repeat	もう一度集中する
+mini.reset	初期化
+mini.rest	休憩
+mini.restart	再設定
+mini.resume	集中を再開 · {value}
+mini.start	集中を開始 · {value}
+mini.stop	タイマーを停止
+monitor.empty	設定で表示するカードを選んでください
+monitor.empty_data	データはまだありません
+monitor.next	次の測定待ち…
+monitor.sampling	測定中…
+nav.close	閉じる
+nav.dark	ダークモードに切り替え
+nav.drag	ドラッグで移動・ダブルクリックで Mini
+nav.light	ライトモードに切り替え
+nav.memo	メモ
+nav.mini	Mini モードに切り替え
+nav.monitor	モニター
+nav.pin	最前面に固定
+nav.restore	Mini モードを終了
+nav.settings	設定
+nav.unpin	最前面表示を解除
+net.details	ネットワーク詳細
+net.interface	接続
+net.live	通信速度
+net.none	接続なし
+net.offline	{name}（オフライン）
+net.received	受信合計
+net.sent	送信合計
+net.unsaved	{label} · 一時
+net.uptime	稼働 {value}
+notes.body	ノート本文
+notes.chars.one	{count} 文字
+notes.chars.other	{count} 文字
+notes.delete	ノートを削除
+notes.edit	編集
+notes.empty	コマンドやアイデアをここに記録
+notes.hint	最初の行がタイトルになります。アイデアやコマンドを記録…
+notes.markdown	Markdown プレビュー
+notes.new	+ 新規
+notes.no_preview	プレビューなし
+notes.pin	ノートを固定
+notes.pinned	固定
+notes.preview	プレビュー
+notes.saved	{time} 保存済
+notes.total.one	ノート {count} 件
+notes.total.other	ノート {count} 件
+notes.truncated	プレビューを省略しました。編集で全文を表示。
+notes.undo	元に戻す
+notes.untitled	無題のノート
+notes.updated	{time} 更新
+opacity.clear	透過
+opacity.dark	不透明度・暗
+opacity.light	不透明度・明
+opacity.mid	標準
+opacity.strong	濃い
+opacity.title	ウィンドウの不透明度
+opacity.unsupported	透過非対応です。設定は保存しました
+policy.button	通知
+policy.delay	連続して切断した場合の通知時間
+policy.hint	「記録のみ」は切断と復旧に限定。保存後に有効。
+policy.log	記録のみ
+policy.quiet	通知オフ · 22:00–07:00
+policy.quota	通信量の上限と予測の通知
+policy.resources	CPU とディスクの通知
+policy.restore	復旧が安定したら通知
+policy.title	ホスト通知
+pressure.critical	圧迫・高
+pressure.high	圧迫・中
+privacy.desc	内容を隠し、クリップボード履歴を一時停止中
+privacy.disable	保護を解除
+privacy.hidden	非表示
+privacy.mask	プライバシー保護
+privacy.notification	新しい通知・内容は非表示
+privacy.shortcut	プライバシー保護 · Ctrl または Command + Shift + P
+privacy.title	プライバシー保護中
+process.changed	プロセスは終了または変更されました
+process.confirm	終了?
+process.copy	名前をコピー
+process.denied	プロセスを終了する権限がありません
+process.end	プロセスを終了
+process.exited	プロセスは終了済みです
+process.failure	プロセスを終了できません
+process.no_window	閉じるウィンドウがありません
+process.protected	保護されたプロセスです
+process.sent	終了を要求しました
+process.unknown	不明なプロセス
+quality.latency	平均 {mean} ms\nP95 ≤ {p95} ms
+quality.none	平均 —\nP95 —
+quality.stats	成功 {rate}% · {count} 回\n{latency}\n切断 {drops} 回 最長 {longest}\n期間 {span}
+quota.both	送受信
+quota.day_range	リセット日は 1～31 を入力
+quota.direction	集計する方向を選択
+quota.down	受信
+quota.download	受信のみ
+quota.edit	上限を変更
+quota.estimate	予測{state} {amount} · 1日 {per_day}
+quota.forecast_over	超過
+quota.forecast_total	合計
+quota.gb	上限 GB
+quota.help	80% と 95% で各 1 回通知。短い月は月末にリセット。
+quota.invalid	0～1000000 の整数を入力してください
+quota.left	残り
+quota.month_start	{state} {amount} · 月初リセット
+quota.monthly	月 {amount} GB
+quota.need_daily	日別の通信量がないためリセット日を指定できません
+quota.off	上限を解除
+quota.over	超過
+quota.partial	一部記録なし · {days}日後リセット
+quota.renews	{state} {amount} · {days}日後リセット
+quota.reset	更新日
+quota.save	保存
+quota.set	上限を設定
+quota.title	月間通信量の上限
+quota.total	合計
+quota.up	送信
+quota.upload	送信のみ
+quota.wait	1日 {per_day} · 丸3日で予測開始
+quota.wait_data	通信量データ待ち
+rank.apps	上位 10 アプリ
+rank.by_app	アプリ
+rank.by_pid	PID
+rank.processes	上位 10 件
+rank.root	ルート / 上位 5
+reminder.custom	指定日
+reminder.date	日付 · YYYY-MM-DD
+reminder.due	期限のタスク {count} 件 · {first}
+reminder.enter_date	通知日
+reminder.enter_time	通知時刻
+reminder.future	未来の時刻を選んでください
+reminder.gone	完了または削除されたタスクです
+reminder.invalid	正しい日付と時刻を入力してください
+reminder.later10	10 分後に再通知
+reminder.later60	1 時間後に再通知
+reminder.local_time	現地時刻で通知。未通知分は次回起動時に通知。
+reminder.notification	タスク通知 · {first}
+reminder.now	タスクの期限です
+reminder.remove	通知を解除
+reminder.save	通知を保存
+reminder.set	通知を設定しました
+reminder.time	時刻 · 24h
+reminder.title	通知
+reminder.today	今日
+reminder.tomorrow	明日
+remote.address	アドレス確認
+remote.agent	エージェント確認
+remote.auth	トークン無効
+remote.failed	接続不可
+remote.local_network	ネットワークなし
+remote.lost	切断
+remote.need_private	エージェントの Tailscale アドレスを入力
+remote.private	内部 IP 必須
+remote.refresh	更新中
+remote.response	応答異常
+remote.timeout	応答時間切れ
+remote.token	トークン確認
+remote.unreachable	内部接続なし
+repeat.daily	毎日
+repeat.once	1 回
+repeat.weekdays	平日
+repeat.weekly	毎週
+route.direct	直接
+route.peer	ピア中継
+route.relay	中継
+save.failed	保存失敗
+save.retry	保存に失敗。再試行してください。
+save.saving	保存中…
+search.apps	アプリ名で検索
+search.clip	履歴
+search.close	検索を閉じる
+search.empty	該当する項目はありません
+search.hint	タスク、ノート、履歴を検索…
+search.name	名前で検索
+search.no_names	一致する名前なし
+search.note	ノート
+search.processes	プロセス名で検索
+search.start	入力して検索。Enter で先頭を開きます
+search.task	タスク
+service.account	ご自身のアカウントでログインして実行してください。
+service.address	エージェント
+service.backup	元のプログラムをバックアップできません。
+service.backup_manual	このバックアップを手動で復元してください
+service.busy	ポート 19190 は使用中です。以前のエージェントを元の端末で Ctrl+C で停止してから再インストールしてください。
+service.check	Tailscale と systemd を確認中…
+service.compat	日別通信量の対応状況とシステムの互換性を確認中…
+service.confirm	自動起動とプライベートアドレスの待ち受けを確認中…
+service.conflict	別の設定があるため上書きしませんでした。既存のサービスと Tailscale アドレスを確認してください。
+service.custom	サービスの設定が変更されています。更新を中止しました。
+service.denied	linger を有効にできません。管理者に連絡してください。
+service.disabled	自動起動を確認できません。
+service.download	ダウンロード中（接続待ち 10 秒、最大 3 分）
+service.enable	バックグラウンド実行、自動起動、自動復旧を設定中…
+service.existing	導入済みのエージェントを使用します。更新方法は通信量の画面で確認できます。
+service.exists	対象ファイルが存在するため上書きしませんでした。
+service.fetch	ダウンロードに失敗しました。VPS から GitHub への接続を確認し、再試行してください。
+service.hash	ローカルビルドの SHA-256 を検証中…
+service.hash_missing	ローカルビルドのチェックサムがありません。
+service.incompatible	このバージョンは実行できないか、日別通信量に未対応です。サービスは維持されます。互換性のあるビルドを使用するか、更新をお待ちください。
+service.installed	インストールしました。アドレスとトークンを保存してから SSH を終了してください。エージェントは常駐します。
+service.key	既存のトークンファイルを確認してください。トークンは保持されています。
+service.key_lost	サービスのトークンがありません。先に復元してください。
+service.key_mode	既存のトークンファイルの権限を 600 にしてください。
+service.linger	SSH の切断後もサービスを実行できるように linger を有効にします。
+service.listener	指定されたプライベートアドレスでサービスを復旧してから更新してください。
+service.login	先に Tailscale にログインしてください。
+service.mismatch	SHA-256 の検証に失敗しました。元のプログラムを保持しました。
+service.missing	既存のエージェントが見つかりません。更新を中止しました。
+service.need	先にインストールしてください
+service.no_ip	このホストに Tailscale の IPv4 アドレスがないため中止しました。
+service.no_service	ガイドで設定した常駐サービスが見つかりません。導入時のアカウントとサービスの状態を確認してください。
+service.not_ready	サービスの起動を確認できません。確認コマンド
+service.permissions	既存のエージェントと権限を確認してください。
+service.port	エージェントのポートを確認できません。
+service.private	トークン（共有禁止）
+service.read_key	他人から見えない端末でトークンを確認するコマンド
+service.reload	未反映の設定があります。更新前にサービスを確認してください。
+service.restart	エージェントを更新して再起動中…
+service.restored	元のプログラムに戻しました。サービスを再起動しています。
+service.rollback	新しいサービスが起動しないため元に戻しています。
+service.same	同じエージェントが既にインストールされています。置き換えは不要です。
+service.same_name	同名のサービスがあるため上書きしませんでした。
+service.status	サービスを確認してください
+service.system	Ubuntu x86_64 が必要です。
+service.systemd	systemd に接続できません。通常の SSH セッションでログインしてください。
+service.unknown	不明な操作です。
+service.updated	更新しました。トークンとサービス設定を維持しました。PulsePad に戻って通信量を確認してください。
+service.updating	更新中です。しばらくしてから再試行してください。
+service.verify	既存のサービスを確認できません。
+settings.alerts	異常を通知
+settings.alerts_off	通知オフ
+settings.alerts_on	通知オン
+settings.appearance	外観とウィンドウ
+settings.auto_interface	使用中の接続を自動選択
+settings.background	VPS バックグラウンド監視 · 30 秒
+settings.cards	カード
+settings.disk	ストレージ /
+settings.gpu	専用 GPU
+settings.high_pressure	圧迫が高い状態が 10 秒続くと通知。情報がない場合は使用率 90% 超が 10 秒続くと通知。
+settings.high_usage	使用率 90% 超が 10 秒続くと通知。
+settings.history	バックアップ
+settings.host_policy	各 VPS の編集で通知を設定します
+settings.interface	ネットワークインターフェイス
+settings.language	言語
+settings.language_menu	言語を選択
+settings.login	ログイン時
+settings.manual	手動
+settings.mask	隠す
+settings.masked_shortcut	プライバシー保護 · Ctrl/Cmd+Shift+P
+settings.metrics	項目を選択
+settings.mini	Mini モード
+settings.mini_help	− または上部の余白をダブルクリックで切替。項目をクリックして詳細を表示。
+settings.monitor	モニターと測定
+settings.move	{value}を先頭へ
+settings.network	ネットワークと通知
+settings.network_card	ネットワーク
+settings.preset	CPU + RAM
+settings.preset_only	CPU とメモリだけを表示
+settings.presets	プリセット
+settings.pressure	メモリ圧迫度を優先して通知
+settings.privacy	メモとプライバシー
+settings.ram	メモリ
+settings.refresh	更新間隔
+settings.scale	倍率
+settings.show_all	すべてのカードを表示
+settings.snapshots	記録オン
+settings.speed	速度
+settings.startup	起動とトレイ
+settings.timer	タイマー
+settings.updates	バージョンと更新
+settings.visible	表示
+setup.autostart	常駐・自動起動・障害時の自動復旧
+setup.copy	常駐インストールコマンドをコピー
+setup.fill	収集先とトークンを入力。外部は任意。
+setup.guide	接続ガイド
+setup.join	PC と VPS を同じ Tailscale 網に接続
+setup.latency	遅延のみ · TCP 接続または最初の応答
+setup.paste	VPS 端末に貼り付けて内部 IP を自動検出
+setup.platform	リソース · Ubuntu x86_64
+setup.secret	導入後は SSH 終了可。トークンは共有禁止。
+setup.service	SSH など既存のサービスを使用。導入不要。
+snapshot.cpu	CPU {cpu}% · 10 秒継続
+snapshot.metrics	CPU {cpu} · メモリ {memory} · ディスク {disk}
+snapshot.ram	メモリ圧迫 · 10 秒継続
+snapshot.ranking	{metric} 上位
+snapshot.space	空き {delta} · 直近 1 分
+snapshot.summary	概要のみ
+snapshot.swap	Swap +{delta} MiB · 直近 1 分
+snapshots.help	高負荷、メモリ圧迫、空き容量急減時に記録。表示中で保護なしの場合のみ。ディスク保存なし。
+snapshots.last	異常時の記録・直近 5 件
+snapshots.live	現在のランキングへ
+snapshots.view	異常の記録 · {value}
+startup.cpu	トレイに CPU 使用率を表示
+startup.error	自動起動の設定に失敗 ({value})
+startup.login	ログイン時に起動
+startup.no_tray	トレイ非対応時は閉じると終了します
+startup.tray	閉じたときにトレイに格納
+stats.cursor	平均 {mean}%    最大 {peak}%
+stats.delta	変化 {change} pt
+stats.empty	この期間に有効な測定なし
+stats.note	最大 {stamp} · 測定 {minutes} 分
+stats.samples.one	測定 {count} 回
+stats.samples.other	測定 {count} 回
+stats.single	測定 1 回
+stats.summary	平均 {mean}%   最大 {peak}%   {change}
+storage.free	空き {value}
+swap.off	Swap 無効
+swap.unknown	Swap 不明
+tasks.add	タスクを追加
+tasks.clear	完了を削除
+tasks.clock	通知と集中
+tasks.clock_for	通知と集中 · {value}
+tasks.delete	タスクを削除
+tasks.edit	タスクを編集
+tasks.empty	上の欄にタスクを追加しましょう
+tasks.left	残り {value} 件
+tasks.pin	タスクを固定
+tasks.placeholder	タスクを入力し Enter で保存…
+theme.accent	アクセント
+theme.blue	オーシャンブルー
+theme.choose	アクセントカラーを選択
+theme.color	カラー
+theme.contrast	高コントラスト
+theme.custom	カスタム
+theme.dark	ダーク
+theme.fade	ポインターが離れたら薄くする
+theme.hex	16 進 RGB 値
+theme.light	ライト
+theme.orange	アンバー
+theme.system	システム
+theme.teal	ターコイズ
+theme.violet	ラベンダー
+time.ago	{value}前
+time.days_hours	{days}日 {hours}時間
+time.host_week	7 日間・ホスト時刻
+time.hours_minutes	{hours}時間 {minutes}分
+time.last_day	昨日 {time}
+time.min	{value} 分
+time.min_sec	{minutes} 分 {seconds} 秒
+time.minutes_ago	{value} 分前
+time.month	今月
+time.now	現在
+time.seconds	{seconds} 秒
+time.seconds_ago	{value} 秒前
+time.short_date	{month}/{day}
+time.today	今日
+time.week	7 日間
+traffic.avg	{value} · 5 秒平均 · 集計範囲 ›
+traffic.by_app	アプリ別通信量 · {value}
+traffic.coverage	記録 {value} 日
+traffic.down	↓ 受信
+traffic.downloads	↓ 受信 上位 5
+traffic.no_down	受信したアプリはありません
+traffic.no_up	送信したアプリはありません
+traffic.none	通信中のアプリが見つかりません
+traffic.partial	一部のみ・範囲 ›
+traffic.proxy	プロキシは別計上の場合があり、総量とは異なります
+traffic.rates	通信速度 上位 5
+traffic.scope	識別できた接続のみ。プロキシは別集計の場合あり。
+traffic.scope_action	通信速度の集計範囲を表示
+traffic.seven	7 日間の合計
+traffic.since	{stamp} から
+traffic.tcp	TCP 計測
+traffic.tcp_udp	TCP/UDP 計測
+traffic.total	{value} の合計通信量
+traffic.unavailable	測定不可
+traffic.unsupported	アプリ別の通信速度は取得できません
+traffic.up	↑ 送信
+traffic.uploads	↑ 送信 上位 5
+tray.mini	Mini モード
+tray.quit	終了
+tray.toggle	表示 / 非表示
+trend.first_byte	初回応答
+trend.summary	平均 {mean}  揺らぎ {jitter}  失敗 {fails} 回
+update.app_folder	アプリのフォルダーが見つかりません
+update.auto	起動時に更新を確認
+update.bad_list	チェックサム一覧が無効または大きすぎます
+update.bundle	アプリのバンドルが見つかりません
+update.busy	別の更新が進行中です
+update.changed	バージョンが変更されました。再確認してください
+update.check	更新を確認
+update.checking	確認中…
+update.connection	接続失敗。ネットワーク、プロキシ、証明書を確認
+update.downloading	{asset}をダウンロード中…
+update.duplicate	リリースファイルが重複 {asset}
+update.early	更新処理が途中で終了しました ({status})
+update.failure	更新失敗。設定で詳細を確認してください。
+update.fetch	ダウンロードして検証中…
+update.found	更新あり
+update.get_list	チェックサムを取得中…
+update.hash_duplicate	チェックサムが無効または重複しています
+update.hash_format	チェックサムの形式が不正です
+update.hash_missing	{wanted} のチェックサムがありません
+update.hashing	{asset}の SHA-256 を検証中…
+update.incomplete	ダウンロード未完了。再試行してください
+update.install	更新して再起動
+update.interrupted	ダウンロード中断。接続を確認し再試行してください
+update.invalid	リリース情報の形式が不正です
+update.invalid_version	バージョン番号が無効です
+update.io_error	ファイル操作に失敗 ({error})
+update.large	更新ファイルが大きすぎます
+update.latest	最新バージョンです
+update.launch	新しいバージョンを起動中…
+update.list_format	チェックサム一覧の形式が不正です
+update.list_unique	SHA256SUMS.txt が 1 件だけ必要です
+update.location	インストール先が見つかりません
+update.member	無効なアプリリソース {member}
+update.mismatch	SHA-256 検証に失敗しました
+update.missing	この環境向けの更新ファイルがありません
+update.platform	この環境用の更新がありません
+update.private	GitHub · 非表示
+update.program	更新ファイル
+update.progress	{asset}を取得中{percent} · {size} MiB
+update.read	リリース情報を読み取れません
+update.replaced	実行ファイルが変更されました。再起動してください
+update.replacing	検証済みの更新を適用中…
+update.repo	GitHub の owner/repo を入力してください
+update.repository	リポジトリのアドレスが無効です
+update.resources	アプリリソース
+update.restored	起動失敗。旧版を復元しました ({error})
+update.rollback	復元失敗 ({error})。旧版の保存先 {path}
+update.save_error	データを保存できず更新を中止しました
+update.signature_id	PulsePad の署名 ID を確認できません
+update.signature_mismatch	署名とバージョンのリソースが一致しません
+update.start_error	更新を開始できません ({error})
+update.start_timeout	新版の起動確認がタイムアウトしました
+update.timeout	接続または読み取りがタイムアウトしました
+update.unchanged	更新を開始できません。元のバージョンはそのままです。
+update.verify	アプリの署名を確認中…
+update.version	新しいバージョン {version}
+update.window	新版のウィンドウを確認中…
+update.window_error	新版のウィンドウを初期化できません ({status})
+vps.actions	ホスト操作
+vps.add	+ 追加
+vps.address	接続先
+vps.agent	収集先
+vps.commands	ガイドとコマンド ›
+vps.confirm	削除しますか？
+vps.connect	エージェントでリソースとプロセスを表示 ›
+vps.copy_private	内部アドレスをコピー
+vps.copy_public	外部アドレスをコピー
+vps.delete	削除を確定
+vps.disk	ディスク
+vps.edit	ホストを編集
+vps.events	履歴
+vps.events_link	イベント ›
+vps.extra	エージェントでリソースと上位 10 件を表示
+vps.first	最初のホストを追加
+vps.hide_traffic	通信量を隠す
+vps.hostname	ホスト名または IP:ポート
+vps.hosts	ホスト · {value} / 3
+vps.how	エージェントの設定 ›
+vps.keep	同じ接続先なら空欄で保持
+vps.latency	遅延のみ
+vps.limit	最大 3 台。アドレスだけで TCP 遅延を測定
+vps.local_secret	内部経由で収集。トークンは端末に保存。
+vps.methods	応答は先頭バイトまで・接続は TCP のみ
+vps.name	名前
+vps.new	ホストを追加
+vps.no_reply	応答なし · SSH など先に応答するサービスを使用
+vps.optional	任意・未入力ならアドレス
+vps.paste	エージェントのトークンを貼り付け
+vps.pause	一時停止
+vps.paused	停止中
+vps.port	任意・既存のホスト:ポート
+vps.private	内部
+vps.private_route	Tailscale IP・既定は 19190
+vps.proxy	プロキシ
+vps.proxy_byte	プロキシ時は最初の応答まで測定。導入不要。
+vps.proxy_ssh	プロキシ時は公開 SSH アドレスとポートを指定。
+vps.public	外部 TCP
+vps.public_trend	外部回線の推移を表示
+vps.recent	最近のイベントを表示 ›
+vps.refresh	今すぐ更新
+vps.region	{value}中継
+vps.remove	ホストを削除
+vps.remove_secret	遅延のみにすると保存済みトークンを削除します。
+vps.resources	リソース
+vps.resume	再開
+vps.sampled	{value}前測定
+vps.tap	遅延を押して推移を表示・メニューから診断
+vps.token	トークン
+vps.traffic	通信量 ›
+vps.trend	遅延の推移を表示
+vps.trends	推移
+vps.tunnel	トンネル
+vps.updated	{value}前更新
+vps.uptime	稼働 {value}
+vps.use_ssh	既存のポート（SSH 等）を指定。既定は 19190。
+vps.wait	測定待ち…
+vps.wait_data	データ待ち
+watch.last	直近 60 秒 · {value}
+watch.limit	追跡は 3 件まで。先に 1 件解除してください
+watch.oldest	{identity} · 最長 {life}
+watch.persist	アプリを固定すると再起動後も追跡
+watch.pin	+ 固定
+watch.pins	固定中 · {value} / 3
+watch.processes.one	{count} プロセス
+watch.processes.other	{count} プロセス
+watch.runtime	{identity} · 起動後 {life}
+watch.session	プロセスの追跡は今回のみ
+watch.stopped	停止中または取得不可
+watch.unpin	解除
+window.always_on_top	常に手前に表示
+window.closed	ウィンドウを閉じました
+window.hide	左右の端で自動的に隠す
+window.pass	クリック透過
+window.pass_once	クリック透過・今回のみ
+window.pass_restore	再起動で解除 · Ctrl/Cmd+Shift+X
+window.passing	クリック透過中
+window.restored	マウス操作を復元
+window.snap	画面端に吸着
+window.unsupported	未対応

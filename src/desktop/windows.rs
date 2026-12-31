@@ -1,5 +1,6 @@
 //! An invisible window on Winit's GUI thread receives Shell, clipboard and
 //! session messages. Only queued Slint callbacks touch application state.
+use crate::i18n::tr;
 use std::{
     cell::Cell,
     ptr::{null, null_mut},
@@ -76,10 +77,14 @@ impl State {
         if menu.is_null() {
             return;
         }
-        AppendMenuW(menu, MF_STRING, 1, w!("显示 / 隐藏"));
-        AppendMenuW(menu, MF_STRING, 2, w!("迷你模式"));
+        let mut title = [0u16; 96];
+        put(&mut title, tr("tray.toggle"));
+        AppendMenuW(menu, MF_STRING, 1, title.as_ptr());
+        put(&mut title, tr("tray.mini"));
+        AppendMenuW(menu, MF_STRING, 2, title.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, 3, w!("退出"));
+        put(&mut title, tr("tray.quit"));
+        AppendMenuW(menu, MF_STRING, 3, title.as_ptr());
         let mut pos = POINT::default();
         GetCursorPos(&mut pos);
         SetForegroundWindow(hwnd);
@@ -138,6 +143,8 @@ pub struct Desktop {
     state: Box<State>,
 }
 impl Desktop {
+    // Win32 constructs a new popup with the current labels on every right click.
+    pub fn language_changed(&self) {}
     pub fn new(ui: slint::Weak<crate::App>) -> Self {
         unsafe {
             let module = GetModuleHandleW(null());

@@ -4,25 +4,33 @@
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
+[![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
+
 **작은 데스크톱 패널에서 컴퓨터 상태를 확인하고, 할 일을 적고, 서버를 살펴보세요.**
 
 [설치 방법](#다운로드-및-실행) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
-![PulsePad의 시스템 모니터, 한 줄 Mini, 밝은 테마의 할 일 목록과 VPS 세 대의 상태](images/overview.png)
+![밝은 테마의 모니터, 할 일, 언어 선택 메뉴와 어두운 테마의 Mini](images/overview.png)
 
-<sub>한 창에서 전환할 수 있는 네 가지 화면입니다. 예시 데이터를 사용했으며 앱의 기본 표시 언어는 중국어 간체입니다.</sub>
+<sub>예시 데이터로 살펴보는 한 창의 네 가지 화면입니다.</sub>
+
+⭐ PulsePad가 유용하다면 [GitHub에서 별표](https://github.com/1137725141/pulse_pad)를 눌러 더 많은 분에게 알려 주세요.
+
+처음 실행하면 영어로 표시됩니다. **Settings → Language**(설정 → 언어)에서 8개 언어 중 하나를 선택하면 바로 적용되며 다음 실행 시에도 유지됩니다.
+
+<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## 먼저 사용해 보기
 
-- **[컴퓨터가 느릴 때](guide.en.md#compare-the-last-minute)** **监控** 탭의 그래프 위에 마우스를 올리면 최근 **60초** 중 같은 시점의 CPU, 메모리, 네트워크 속도를 비교할 수 있습니다. CPU나 Memory를 열면 상위 10개가 표시됩니다. 이름을 클릭하고 **+ 关注**를 선택하면 최대 3개까지 고정할 수 있습니다.
+- **[컴퓨터가 느릴 때](guide.en.md#compare-the-last-minute)** **모니터** 탭의 그래프 위에 마우스를 올리면 최근 **60초** 중 같은 시점의 CPU, 메모리, 네트워크 속도를 비교할 수 있습니다. CPU나 메모리를 열면 상위 10개가 표시됩니다. 이름을 클릭하고 **+ 고정**을 선택하면 최대 3개까지 고정할 수 있습니다.
 
-- **[디스크와 트래픽 확인](guide.en.md#follow-disk-usage)** **Storage**에서 각 단계의 가장 큰 하위 폴더 5개를 따라갈 수 있습니다. [Network](guide.en.md#network-and-traffic)에는 현재 전송 속도가 높은 앱 5개와 오늘 또는 이번 달의 업로드 및 다운로드 순위가 표시됩니다.
+- **[디스크와 트래픽 확인](guide.en.md#follow-disk-usage)** **저장소**에서 각 단계의 가장 큰 하위 폴더 5개를 따라갈 수 있습니다. [네트워크](guide.en.md#network-and-traffic)에는 현재 전송 속도가 높은 앱 5개와 오늘 또는 이번 달의 업로드 및 다운로드 순위가 표시됩니다.
 
-- **[복사한 내용을 할 일로 저장](guide.en.md#clipboard-and-privacy)** **备忘 → 剪贴板**에서 복사한 글 옆의 **转待办**(할 일) 또는 **转笔记**(노트)를 선택하세요. 할 일 옆의 시계로 반복 알림을 설정하거나 집중 타이머를 시작할 수 있습니다.
+- **[복사한 내용을 할 일로 저장](guide.en.md#clipboard-and-privacy)** **메모 → 클립보드**에서 복사한 글 옆의 **할 일로** 또는 **노트로**를 선택하세요. 할 일 옆의 시계로 반복 알림을 설정하거나 집중 타이머를 시작할 수 있습니다.
 
-- **[한 줄로 보기](guide.en.md#mini-pill)** 제목 표시줄의 빈 곳을 두 번 클릭하면 **Mini**로 전환됩니다. CPU, 메모리, 네트워크 속도를 클릭하면 해당 카드가 열립니다. 빈 곳을 다시 두 번 클릭하면 원래 화면으로 돌아갑니다.
+- **[한 줄로 보기](guide.en.md#mini-pill)** 톱니바퀴 오른쪽의 **−**를 클릭하거나 제목 표시줄의 빈 곳을 두 번 클릭하면 **Mini**로 전환됩니다. CPU, 메모리, 네트워크 속도를 클릭하면 해당 카드가 열립니다. 빈 곳을 다시 두 번 클릭하면 원래 화면으로 돌아갑니다.
 
 - **[VPS 상태 확인](vps.en.md)** **VPS** 탭에서 최대 3대를 동시에 확인할 수 있습니다. 지연 시간을 클릭하면 최근 5분의 추이가 보입니다. 읽기 전용 에이전트를 연결하면 24시간 자원 사용 추이, 상위 프로세스, 트래픽 한도도 확인할 수 있습니다.
 
@@ -65,7 +73,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 `OK`가 표시되면 압축을 풀고 **PulsePad.app** 을 응용 프로그램 폴더로 옮겨 여세요. 앱에는 임시 서명이 적용되어 있으며 Apple의 공증을 받지 않았습니다. 처음 실행할 때 차단되면 출처를 신뢰할 수 있는지 확인한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기** 를 선택하세요.
 
-세 운영체제 모두 톱니바퀴 → **版本与更新** 에서 업데이트를 확인할 수 있습니다. PulsePad를 다시 실행하면 기존 창을 표시하거나 숨깁니다.
+세 운영체제 모두 톱니바퀴 → **버전 및 업데이트**에서 업데이트를 확인할 수 있습니다. PulsePad를 다시 실행하면 기존 창을 표시하거나 숨깁니다.
 
 ## 키보드 단축키
 
@@ -76,12 +84,12 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 ## 데이터 및 개인정보
 
-- **로컬 저장** 설정, 할 일, 노트, 즐겨찾기는 기기에 암호화되지 않은 파일로 저장됩니다. 클립보드에는 일반 텍스트를 최대 25개까지 보관하며, 임시 기록은 앱을 종료하면 사라집니다. 민감한 내용을 복사하기 전에 **暂停记录 10m** 버튼을 누르세요.
+- **로컬 저장** 설정, 할 일, 노트, 즐겨찾기는 기기에 암호화되지 않은 파일로 저장됩니다. 클립보드에는 일반 텍스트를 최대 25개까지 보관하며, 임시 기록은 앱을 종료하면 사라집니다. 민감한 내용을 복사하기 전에 **10분 중지** 버튼을 누르세요.
 - **네트워크** 시작할 때 GitHub에서 업데이트를 확인하는 기능은 끌 수 있습니다. VPS 모니터링과 네트워크 검사는 선택 사항입니다. 지연 시간만 측정하려면 본인 서버의 기존 서비스 포트를 사용하세요. 자원 정보는 Tailscale과 같은 암호화된 사설망을 통해 수집하고 에이전트 포트와 토큰은 공개하지 마세요.
 
 ## 자원 사용량
 
-PulsePad는 Rust와 Slint 소프트웨어 렌더링을 사용하며 시스템에서 직접 지표를 읽습니다. 아래는 [v1.9.0 Desktop CI](https://github.com/1137725141/pulse_pad/actions/runs/50861140894)에서 측정한 **단일 코어 기준 평균 CPU 사용률 / 프로세스 최대 메모리 사용량**입니다.
+PulsePad는 Rust와 Slint 소프트웨어 렌더링을 사용하며 시스템에서 직접 지표를 읽습니다. 아래는 [v1.9.0 Desktop CI](development.en.md#reading-the-benchmarks)에서 측정한 **단일 코어 기준 평균 CPU 사용률 / 프로세스 최대 메모리 사용량**입니다.
 
 | 모드 | Ubuntu · Xvfb | macOS · Retina 2× |
 | --- | ---: | ---: |
@@ -96,3 +104,9 @@ PulsePad는 Rust와 Slint 소프트웨어 렌더링을 사용하며 시스템에
 [데스크톱 사용법](guide.en.md) · [VPS 설정 및 문제 해결](vps.en.md) · [빌드 및 성능 측정](development.en.md) (영문 가이드) · [문제 신고](https://github.com/1137725141/pulse_pad/issues)
 
 앱 버전, 운영체제, 재현 방법을 알려 주세요. 스크린샷에서는 개인정보를 가리고 설정 파일과 메모는 첨부하지 마세요.
+
+## 라이선스
+
+PulsePad에는 GNU 일반 공중 사용 허가서 제3판(GPL-3.0-only)만 적용됩니다. 타사 구성 요소와 리소스에는 각각의 라이선스가 적용됩니다.
+
+[라이선스 전문](../LICENSE) · [타사 라이선스 고지](../THIRD_PARTY_NOTICES.md) · [라이선스 및 해당 소스 코드](licensing.md)

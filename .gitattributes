@@ -1,0 +1,7 @@
+LICENSE text eol=lf
+crates/softbuffer/LICENSE-* text eol=lf
+LICENSES/* text eol=lf
+THIRD_PARTY_NOTICES.md text eol=lf
+ui/assets/OFL.txt text eol=lf
+locales/*.tsv text eol=lf
+src/remote/setup.sh text eol=lf

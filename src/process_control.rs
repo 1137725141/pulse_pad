@@ -1,11 +1,12 @@
 use crate::desktop_state::ProcessIdentity;
+use crate::i18n::tr;
 
 pub fn terminate(who: ProcessIdentity) -> Result<(), String> {
     if !who.allowed() {
-        return Err("此进程受保护".into());
+        return Err(tr("process.protected").into());
     }
     if birth(who.pid) != Some(who.born) {
-        return Err("进程已退出或身份已改变".into());
+        return Err(tr("process.changed").into());
     }
     #[cfg(windows)]
     return close_windows(who);
@@ -14,9 +15,9 @@ pub fn terminate(who: ProcessIdentity) -> Result<(), String> {
         Ok(())
     } else {
         Err(match std::io::Error::last_os_error().raw_os_error() {
-            Some(libc::EPERM) => "没有权限结束此进程".into(),
-            Some(libc::ESRCH) => "进程已退出".into(),
-            _ => "结束进程失败".into(),
+            Some(libc::EPERM) => tr("process.denied").into(),
+            Some(libc::ESRCH) => tr("process.exited").into(),
+            _ => tr("process.failure").into(),
         })
     }
 }
@@ -85,6 +86,6 @@ fn close_windows(who: ProcessIdentity) -> Result<(), String> {
     if req.sent {
         Ok(())
     } else {
-        Err("没有可关闭的窗口".into())
+        Err(tr("process.no_window").into())
     }
 }

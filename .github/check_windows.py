@@ -80,6 +80,33 @@ def click(hwnd, scale, x, y):
         time.sleep(.08)
 
 
+def check_languages_and_mini(app, hwnd, width, profile):
+    scale = width / 320
+
+    def check_size(height, label):
+        wait_for(app, lambda h, w, size: h == hwnd and w == width and
+                 abs(size - height * scale) <= 1, label)
+
+    click(hwnd, scale, 247, 19)
+    check_size(428, "settings")
+    for i, code in enumerate(("zh-CN", "zh-TW", "ja", "ko", "es", "fr", "pt-BR", "en"), 1):
+        click(hwnd, scale, 123, 90)
+        click(hwnd, scale, 125, 133 + (i % 8) * 33)
+        wait_for(app, lambda *_: f'language = "{code}"' in
+                 (profile / "config.toml").read_text(encoding="utf-8"), f"save {code}")
+        check_size(428, code)
+    click(hwnd, scale, 110, 397)
+    click(hwnd, scale, 95, 311)
+    click(hwnd, scale, 272, 19)
+    check_size(36, "Mini from license reader")
+    for _ in range(2):
+        click(hwnd, scale, 103, 18)
+    check_size(428, "settings restored")
+    click(hwnd, scale, 39, 19)
+    check_size(310, "dashboard restored")
+    print("Windows settings, eight languages and Mini retained the same layered window.")
+
+
 def measure(app, name):
     time.sleep(10)
     start = time.monotonic()
@@ -130,6 +157,7 @@ def exercise(binary, folder):
             measure(app, name)
             click(hwnd, scale, 145, y)
             wait_for(app, ready, "drawer close")
+        check_languages_and_mini(app, hwnd, width, profile)
         post(hwnd, 0x10)
         if app.wait(timeout=10) != 0:
             raise RuntimeError("Window failed to close normally")

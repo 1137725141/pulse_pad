@@ -4,13 +4,21 @@
 
 <h1><img src="assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
+[![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
+
 **在桌面一角看系统负载、记待办、查 VPS 状态。**
 
 [安装步骤](#下载与启动) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
-![PulsePad 的监控卡片、单行 Mini、日间待办清单和三台 VPS 的状态](docs/images/overview.png)
+![PulsePad 日间监控、待办清单、语言选择器与深色 Mini](docs/images/overview.png)
 
-<sub>同一窗口的四种视图，使用示例数据。应用界面以简体中文为主。</sub>
+<sub>同一窗口的四种视图，使用示例数据。</sub>
+
+⭐ 如果 PulsePad 对你有帮助，欢迎点一个 [Star](https://github.com/1137725141/pulse_pad)，让更多人发现它。
+
+首次启动默认英文。打开 **Settings → Language**（设置 → 语言），即可在 8 种语言间即时切换。选择会自动保存。
+
+<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
@@ -18,11 +26,11 @@
 
 - **[排查卡顿](docs/guide.md#回看最近一分钟)**　把鼠标移到曲线上，对照过去 **60 秒** 同一时刻的 CPU、内存和网速。展开 CPU 或内存查看前 10 名。点名称再选「+ 关注」，最多固定 3 项。
 
-- **[查磁盘和流量](docs/guide.md#磁盘空间去了哪里)**　点 **Storage** 逐层查看最大的 5 个子目录。点 [Network](docs/guide.md#网络与流量) 看实时网速前 5 名的应用，以及今天和本月的上传、下载榜。
+- **[查磁盘和流量](docs/guide.md#磁盘空间去了哪里)**　点 **存储** 逐层查看最大的 5 个子目录。点 [网络](docs/guide.md#网络与流量) 看实时网速前 5 名的应用，以及今天和本月的上传、下载榜。
 
 - **[留住刚复制的文字](docs/guide.md#剪贴板与隐私)**　在 **备忘 → 剪贴板** 找到那条文字，点「转待办」或「转笔记」。点待办旁的时钟设置重复提醒，或开始一轮专注。
 
-- **[只留一行读数](docs/guide.md#mini-胶囊)**　双击顶栏空白处切到 **Mini**。单击 CPU、内存或网速直达详情，双击空白处恢复完整面板。
+- **[只留一行读数](docs/guide.md#mini-胶囊)**　点击顶栏齿轮右侧的 **−**，或双击顶栏空白处，即可切到 **Mini**。单击 CPU、内存或网速直达详情，双击空白处恢复完整面板。
 
 - **[查看 VPS 状态](docs/vps.md)**　同时监测最多 3 台主机。点延迟回看 5 分钟的线路变化，接入只读采集端后还能看 24 小时资源趋势、进程排行和流量额度。
 
@@ -81,7 +89,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 ## 常驻开销
 
-PulsePad 用 Rust 和 Slint 软件渲染，直接读取系统指标。下表来自 [v1.9.0 的 Desktop CI](https://github.com/1137725141/pulse_pad/actions/runs/50861140894)，每格为**单核平均 CPU / 进程内存峰值**。
+PulsePad 用 Rust 和 Slint 软件渲染，直接读取系统指标。下表来自 [v1.9.0 的 Desktop CI](docs/development.md#如何读性能数据)，每格为**单核平均 CPU / 进程内存峰值**。
 
 | 场景 | Ubuntu · Xvfb | macOS · Retina 2× |
 | --- | ---: | ---: |
@@ -96,3 +104,9 @@ PulsePad 用 Rust 和 Slint 软件渲染，直接读取系统指标。下表来�
 [桌面操作与设置](docs/guide.md) · [接入与排查 VPS](docs/vps.md) · [构建与性能测试](docs/development.md) · [反馈问题](https://github.com/1137725141/pulse_pad/issues)
 
 反馈时请附版本、系统和复现步骤。截图前请遮住私人信息，勿上传配置和备忘文件。
+
+## 许可证
+
+PulsePad 采用 GNU 通用公共许可证第 3 版（仅此版本，GPL-3.0-only）。第三方组件和素材保留各自的许可证。
+
+[许可证全文](LICENSE) · [第三方许可声明](THIRD_PARTY_NOTICES.md) · [授权与对应源码](docs/licensing.md)

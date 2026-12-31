@@ -1,0 +1,861 @@
+about.built	基于 Rust 与 Slint 构建
+about.contents	目录
+about.copy_document	复制全文
+about.copyright	© PulsePad 贡献者
+about.failed	无法打开浏览器，请复制下方链接。
+about.issue	问题反馈
+about.license	开源许可证
+about.next	下一页
+about.no_warranty	允许再分发 · 不提供担保
+about.original	许可证原文
+about.previous	上一页
+about.repo	GitHub 项目主页
+about.star	在 GitHub 上支持我们
+about.summary	轻量级桌面系统监控与效率工具
+about.third	第三方许可声明
+about.title	关于 PulsePad
+agent.copy_local	复制本机命令
+agent.copy_vps	复制 VPS 更新命令
+agent.github	从 GitHub 下载，保留原配置与令牌。
+agent.how	如何更新
+agent.local_build	本地构建
+agent.no_adapter	暂无可统计的网卡
+agent.no_daily	VPS 上的程序未上报每日流量。
+agent.no_totals	VPS 上的程序未上报运行时间和流量。
+agent.no_usage	采集端未上报流量
+agent.old	v1.5.0 尚不支持流量，请等新版或用本地构建。
+agent.paste_local	在 Ubuntu 电脑的源码目录粘贴命令
+agent.paste_vps	用原安装账号登录 VPS，粘贴命令
+agent.platform	适用于接入指南安装的 Ubuntu x86_64 服务
+agent.reconnect	暂未连接，恢复后自动刷新
+agent.release	正式版
+agent.requires	需已编译 Linux x86_64 版 · 保留原令牌
+agent.totals_only	采集端仅提供今日和本月流量
+agent.update	更新 VPS 采集端
+agent.upload	输入原账号和 SSH 地址，上传本地构建。
+agent.wait	正在等待首次采样…
+alert.disk	根分区可用空间不足 10%
+alert.memory	内存压力持续紧绷
+alert.recovered	监控连接已稳定恢复，异常持续 {elapsed}
+alert.temperature	CPU 温度持续过高
+alert.unreachable	监控连接已中断至少 {minutes} 分钟
+alert.usage	内存使用持续超过 90%
+backups.clear	清空副本
+backups.clear_error	清空失败，请重新检查
+backups.clear_hint	只清空历史副本，保留当前内容
+backups.cleared	已清空历史副本
+backups.confirm_clear	确认清空
+backups.empty	修改后自动保留最多 5 份副本
+backups.failed	历史副本保存失败
+backups.focus	请先停止关联专注
+backups.read_error	无法读取历史副本
+backups.replace	确认替换
+backups.replace_hint	将替换全部待办和笔记，先备份当前内容
+backups.restore	恢复
+backups.restore_error	恢复失败，请检查副本
+backups.restore_hint	恢复不影响剪贴板收藏和七日专注统计
+backups.restored	已恢复待办和笔记
+backups.title	待办与笔记  ·  本机历史副本
+battery.ac	已接电源
+battery.charging	充电中
+battery.cycles	循环 {c} 次
+battery.discharging	电池供电
+battery.estimate	约 {hours}h{minutes}m {state}
+battery.health	健康 {health}%
+battery.label	电池 · {value}
+battery.left	可用
+battery.toggle	切换电池详情
+battery.until	充满
+battery.watts	功率 {power} W
+card.masked_app	应用 {id}
+card.memory	内存
+card.network	网络
+card.storage	存储 /
+chart.diagnosis	状态诊断
+chart.empty	此时段暂无有效样本\n采集后会自动更新
+chart.gaps	缺测留白
+chart.link	线路趋势
+chart.resources	资源趋势
+city.hkg	香港
+city.hz	杭州
+city.sel	首尔
+city.sin	新加坡
+city.syd	悉尼
+city.tok	东京
+city.tpe	台北
+clips.after	{value} 分钟清除
+clips.clear	清历史
+clips.copied	已复制
+clips.empty	复制文本后显示在这里，重启即清空
+clips.error	剪贴板不可用
+clips.expiry	临时记录有效期，点击切换
+clips.favorite	收藏到本机
+clips.filter	过滤疑似验证码和密钥
+clips.note	转笔记
+clips.on_exit	退出清除
+clips.pause	暂停记录 10m
+clips.paused	已暂停，不记录新内容
+clips.plain	复制纯文本
+clips.removed	已取消收藏
+clips.requested	已请求复制
+clips.resume	恢复 · {value}m
+clips.saved	已收藏
+clips.star	☆ 收藏
+clips.starred	★ 已收藏
+clips.task	转待办
+clips.to_note	已转为笔记
+clips.to_task	已转为待办
+clips.unstar	取消收藏
+clips.warning	仅作辅助，复制敏感内容前请暂停记录
+common.add	添加
+common.all	全部
+common.apply	应用
+common.back	返回
+common.back_arrow	← 返回
+common.cancel	取消
+common.collapse	收起
+common.copy	复制
+common.hide	收起{value}
+common.off	关
+common.ok	确定
+common.on	开
+common.open	打开
+common.previous	‹ 返回
+common.refresh	刷新
+common.save	保存
+common.stop	停止
+common.temporary	临时
+common.unavailable	暂不可用
+common.unreadable	无法读取
+common.view	查看{value}
+cpu.core	单核 {value}
+diagnosis.address	采集地址无效
+diagnosis.address_next	请在编辑主机中检查地址和端口。
+diagnosis.address_reason	尚未建立到目标的连接。
+diagnosis.auth	采集端拒绝认证
+diagnosis.auth_next	请核对本机与采集端的令牌是否一致。
+diagnosis.auth_reason	已收到服务响应，资源数据不可用。
+diagnosis.both_failed	两条线路均无可用结果，暂时无法定位故障。
+diagnosis.check_agent	检查本机网络、私网和采集服务，再查看最近事件。
+diagnosis.check_host	请确认目标地址、端口和服务状态。
+diagnosis.connect_failed	连接失败
+diagnosis.connect_timeout	建连超时
+diagnosis.cpu	CPU 当前负载较高
+diagnosis.cpu_next	查看资源趋势与 CPU 排行，确认是否持续。
+diagnosis.cpu_reason	本次 CPU 超过 90%，单点峰值可能是短时任务。
+diagnosis.credentials	缺少有效凭据
+diagnosis.credentials_next	在编辑主机中重新配置令牌，或检查本地令牌文件。
+diagnosis.credentials_reason	无法读取主机的认证信息。
+diagnosis.disk	磁盘空间偏低
+diagnosis.disk_free	根分区可用空间不足 10%。
+diagnosis.disk_next	展开磁盘排行，核对占用较大的目录。
+diagnosis.disk_used	根分区已用超过 90%。
+diagnosis.elevated	内存压力升高
+diagnosis.elevated_next	查看内存趋势，结合可用的 PSI 和 Swap 读数判断。
+diagnosis.elevated_reason	压力已有上升，尚未达到紧绷等级。
+diagnosis.healthy	近期采样正常
+diagnosis.healthy_agent	连接可用，已收到资源摘要。
+diagnosis.healthy_port	已连接到指定服务，仅监测该端口。
+diagnosis.hot	CPU 温度偏高
+diagnosis.hot_next	核对持续负载，必要时检查主机散热。
+diagnosis.hot_reason	采集端温度超过 88°C。
+diagnosis.load	CPU 持续高负载
+diagnosis.load_next	展开 CPU 排行，结合资源趋势定位持续占用的应用。
+diagnosis.load_reason	CPU 已触发持续负载预警，当前仍高于 90%。
+diagnosis.local_network	本机网络不可用
+diagnosis.local_next	请先检查本机网络，恢复后再看主机状态。
+diagnosis.local_reason	没有可用的本机网络接口，已暂停故障计时。
+diagnosis.no_connection	没有有效连接，不能据此确定主机已关机。
+diagnosis.paused	已暂停监控
+diagnosis.paused_next	恢复监控后等待新的采样。
+diagnosis.paused_reason	暂停期间不判断主机状态。
+diagnosis.pressure	内存压力紧绷
+diagnosis.pressure_next	展开内存排行，结合 Swap 和历史趋势判断。
+diagnosis.pressure_reason	采集端报告了较高的内存压力。
+diagnosis.private	需要私网采集地址
+diagnosis.private_next	请填写采集端的私网地址，公网对照端口只用于测速。
+diagnosis.private_reason	该地址不符合私网采集规则。
+diagnosis.public	公网对照连接失败
+diagnosis.public_next	检查已有公网服务的端口和本机网络路径。
+diagnosis.public_reason	资源采集正常，公网对照没有及时连通。
+diagnosis.ram	内存占用偏高
+diagnosis.ram_next	对照内存趋势与排行，单看占用率无法判断等待压力。
+diagnosis.ram_reason	采集端缺少实测压力信号，按占用率预警。
+diagnosis.relay	当前经中继连接
+diagnosis.relay_next	可对照近期线路趋势。中继本身不代表主机故障。
+diagnosis.relay_reason	已确认采集路径使用中继，链路可能更长。
+diagnosis.review	可在延迟趋势中查看波动与失败记录。
+diagnosis.service	采集服务异常
+diagnosis.service_next	检查服务端口、采集端版本与运行日志。
+diagnosis.service_reason	端口已连接，未获得可用的资源摘要。
+diagnosis.silent	已建连，未收到首字节
+diagnosis.silent_next	若服务需要先发送请求，请改选会主动响应的已有服务。
+diagnosis.silent_reason	通过代理或隧道时，连接耗时不能代表实际响应。
+diagnosis.slow	当前延迟较高
+diagnosis.slow_next	查看五分钟走势与过去 24 小时的线路统计。
+diagnosis.slow_reason	连接可用，单次延迟无法定位具体原因。
+diagnosis.stale	数据已过期
+diagnosis.stale_next	检查系统时间与采集服务，等待新数据再判断负载。
+diagnosis.stale_reason	上一次采样过旧，或两端系统时间存在偏差。
+diagnosis.timeout	服务响应超时
+diagnosis.timeout_next	检查采集端运行状态和负载，再查看线路趋势。
+diagnosis.timeout_reason	TCP 已建连，未及时收到完整的采集响应。
+diagnosis.unreachable	内网采集未连通
+diagnosis.unreachable_next	请检查两端私网连接和采集服务是否在运行。
+diagnosis.unreachable_reason	公网对照近期可达，采集连接失败。
+diagnosis.wait	等待采样
+diagnosis.wait_next	首个请求完成后会自动更新。
+diagnosis.wait_public	公网对照暂无近期样本，可返回概览等待更新。
+diagnosis.wait_reason	尚无可用的线路测量。
+diagnosis.warm	采集端正在预热
+diagnosis.warm_next	等待下一轮自动采样。
+diagnosis.warm_reason	已连接，暂时还没有完整摘要。
+disk.deltas	可用   今日 {today}    7 天 {week}
+event.agent	线路可达，请检查采集服务
+event.auth	鉴权失败
+event.cpu	CPU 持续 1 分钟超过 90%
+event.cpu_below	CPU 使用率降至 85% 以下
+event.direct	中继切换为直连
+event.disk	磁盘使用超过 90%
+event.disk_normal	磁盘空间已恢复
+event.down	监控连接中断
+event.duration	中断 {elapsed}
+event.empty	过去 24 小时暂无记录
+event.estimate	本期约 {used} / {limit} GB
+event.forecast	本期流量预计 {used}，可能超过 {limit} GB
+event.high_cpu	CPU 高负载
+event.low_cpu	CPU 负载已恢复
+event.low_disk	磁盘空间不足
+event.may_exceed	预计流量可能超额
+event.minute	连续 1 分钟超过 90%
+event.percent	流量额度已达 {tier}%
+event.ping	内网建连  {before} → {after} ms
+event.quota	流量已达额度的 {tier}% · {used} / {limit} GB
+event.recent	最近事件
+event.relay	直连切换为中继
+event.root_high	根分区使用率超过 90%
+event.root_low	根分区使用率降至 85% 以下
+event.route	中继线路变更
+event.three	连续 3 次连接失败
+event.token	线路可达，请更新主机令牌
+event.total	24 小时 · {value} 条
+event.up	监控连接已恢复
+event.used	已用 {used} / {limit} GB
+focus.active	专注中
+focus.another	换一轮
+focus.break_over	休息结束，可以继续专注
+focus.complete	今日 {rounds} 轮 · {time} 分钟\n仅统计完整专注
+focus.confirm	确认重新开始
+focus.control	回到 Mini 可暂停、继续或停止计时
+focus.day	{value}日
+focus.explain	进入 Mini 计时，到时再选择是否完成
+focus.finished	计时已结束，可回到 Mini 完成待办或休息
+focus.length	本轮时长
+focus.recent	最近七天专注
+focus.replace	将结束当前计时，再点一次确认
+focus.return	回到计时
+focus.rounds.one	共 {count} 轮
+focus.rounds.other	共 {count} 轮
+focus.short	{rounds}轮 · {time}m ›
+focus.start	开始专注
+focus.stats	专注统计  ›
+focus.time_up	专注时间到，休息一下
+focus.title	专注
+focus.today	今日 {rounds} 轮 · {time}m ›
+focus.totals	本项累计 {task} 分钟 · 今日专注 {today} 分钟
+focus.week	最近 7 天专注
+folder.copy	复制路径
+folder.copy_desc	复制当前目录路径
+folder.empty	无可读目录
+folder.invalid	路径含非文本字符
+folder.open_desc	在文件管理器中打开当前目录
+folder.open_failed	无法打开文件管理器
+folder.root	根目录
+folder.root_scan	正在统计根目录…
+folder.scanning	正在统计目录…
+folder.stopped	已停止统计，点刷新重试
+folder.up	← 上级
+gpu.clock	核心频率
+gpu.device	GPU 独显 · {value}
+gpu.discrete	独显
+gpu.driver_error	无法读取 NVIDIA 驱动数据
+gpu.idle	暂无占用进程
+gpu.incomplete	部分进程信息不可用
+gpu.model_only	当前独显仅支持型号识别
+gpu.next	下一张独显
+gpu.no_processes	进程信息不可用
+gpu.not_loaded	NVIDIA 驱动未加载或无法访问
+gpu.nvml	无法加载 NVIDIA 监控接口 NVML
+gpu.offline	实时数据不可用
+gpu.permission	没有读取 NVIDIA 独显的权限
+gpu.processes	占用进程
+gpu.some	部分进程
+gpu.version	NVIDIA 驱动与 NVML 版本不匹配
+gpu.vram	显存
+host.enter_address	请填写主机地址，可附端口
+host.existing_service	请使用已有公网服务，不要填采集端口
+host.exists	这个地址已经添加
+host.limit	最多添加三台主机
+host.name_length	名称最多 32 个字符
+host.permissions	保存失败，请检查目录权限
+host.port_range	端口范围为 1 到 65535
+host.public_required	公网请填写主机名或 IP，需附端口
+host.retry	请返回列表重试
+host.return_usage	请返回流量设置
+host.select	请选择主机
+host.select_agent	请选择资源主机
+host.token_changed	地址已更改，请重新填写令牌
+host.token_invalid	请检查令牌，不能包含空格
+host.token_required	请填写令牌，或选择仅延迟
+host.unmask	请先关闭隐私遮罩
+link.agent	采集线路
+link.coverage	{value} 次 · 缺测留白
+link.diagnose	诊断
+link.invalid	检查配置
+link.latency	服务延迟
+link.next	查看下一次线路切换
+link.offline	离线
+link.overview	概览
+link.primary	主线路
+link.private	内网
+link.public	公网
+link.resources	资源
+link.short	‹ 返回 5 分钟趋势
+link.silent	未响应
+link.timeout	超时
+link.wait	等待线路采样…
+mask.app	应用 {value}
+mask.directory	目录 {value}
+mask.process	进程 {value}
+memo.clips	剪贴板
+memo.notes	笔记
+memo.search	搜索全部备忘
+memo.tasks	待办
+metric.disk	磁盘
+metric.peak	峰值 {value}
+metric.ram	内存
+mini.again	再来
+mini.break_end	休息结束
+mini.break_time	休息 5 分钟
+mini.cancel	取消设置
+mini.done	完成
+mini.duration	自定义分钟，1 到 99
+mini.edit	设置专注时长
+mini.end	结束计时
+mini.finish	完成待办
+mini.focus	专注计时
+mini.focus_end	本轮完成
+mini.minutes	分
+mini.pause	暂停专注 · {value}
+mini.repeat	再专注一轮
+mini.reset	复位
+mini.rest	休息
+mini.restart	重设
+mini.resume	继续专注 · {value}
+mini.start	开始专注 · {value}
+mini.stop	停止计时
+monitor.empty	在设置中选择要显示的卡片
+monitor.empty_data	暂无可读数据
+monitor.next	等待下一次采样…
+monitor.sampling	正在采样…
+nav.close	关闭
+nav.dark	切换到深色模式
+nav.drag	拖动窗口 · 双击切换 Mini
+nav.light	切换到日间模式
+nav.memo	备忘
+nav.mini	进入 Mini 模式
+nav.monitor	监控
+nav.pin	窗口置顶
+nav.restore	退出 Mini 模式
+nav.settings	设置
+nav.unpin	取消置顶
+net.details	网络详情
+net.interface	接口
+net.live	实时网速
+net.none	无可见接口
+net.offline	{name}（离线）
+net.received	累计下载
+net.sent	累计上传
+net.unsaved	{label} · 临时
+net.uptime	已运行 {value}
+notes.body	笔记正文
+notes.chars.one	{count} 字
+notes.chars.other	{count} 字
+notes.delete	删除笔记
+notes.edit	继续编辑
+notes.empty	随手记录命令、想法或临时片段
+notes.hint	第一行自动作为标题，随手记录想法、命令或片段…
+notes.markdown	Markdown 预览
+notes.new	+ 新建
+notes.no_preview	暂无预览内容
+notes.pin	置顶笔记
+notes.pinned	置顶
+notes.preview	预览
+notes.saved	已保存 {time}
+notes.total.one	共 {count} 条笔记
+notes.total.other	共 {count} 条笔记
+notes.truncated	预览已截断，返回编辑可看全文
+notes.undo	撤销删除
+notes.untitled	未命名笔记
+notes.updated	更新于 {time}
+opacity.clear	通透
+opacity.dark	深色不透明度
+opacity.light	日间不透明度
+opacity.mid	均衡
+opacity.strong	清晰
+opacity.title	窗口不透明度
+opacity.unsupported	桌面不支持透明合成，已保留偏好
+policy.button	告警
+policy.delay	连续断连多久后提醒
+policy.hint	仅记录只影响断连与恢复，保存主机后生效
+policy.log	仅记录
+policy.quiet	夜间免打扰   22:00 – 07:00
+policy.quota	流量额度与预测提醒
+policy.resources	CPU 与磁盘提醒
+policy.restore	稳定恢复后提醒
+policy.title	主机提醒
+pressure.critical	压力紧绷
+pressure.high	压力升高
+privacy.desc	内容已隐藏，剪贴板记录已暂停
+privacy.disable	关闭遮罩
+privacy.hidden	已遮罩
+privacy.mask	隐私遮罩
+privacy.notification	有新的提醒，内容已遮罩
+privacy.shortcut	隐私遮罩 · Ctrl 或 Command + Shift + P
+privacy.title	隐私遮罩已开启
+process.changed	进程已退出或身份已改变
+process.confirm	确认
+process.copy	复制名称
+process.denied	没有权限结束此进程
+process.end	结束进程
+process.exited	进程已退出
+process.failure	结束进程失败
+process.no_window	没有可关闭的窗口
+process.protected	此进程受保护
+process.sent	已发送结束请求
+process.unknown	未知进程
+quality.latency	均值 {mean} ms\nP95 ≤ {p95} ms
+quality.none	均值 —\nP95 —
+quality.stats	成功 {rate}%  ·  {count} 次\n{latency}\n中断 {drops} 次  最长 {longest}\n覆盖 {span}
+quota.both	双向合计
+quota.day_range	重置日请输入 1 至 31
+quota.direction	请选择计费方向
+quota.down	下载
+quota.download	仅下载
+quota.edit	修改额度
+quota.estimate	预计{state} {amount}  ·  每日可用 {per_day}
+quota.forecast_over	超出
+quota.forecast_total	本期
+quota.gb	额度 GB
+quota.help	80% 和 95% 各提醒一次  ·  短月按月末重置
+quota.invalid	额度请输入 0 至 1000000 的整数
+quota.left	剩余
+quota.month_start	{state} {amount} · 月初重置
+quota.monthly	每月 {amount} GB
+quota.need_daily	自选重置日需要每日流量数据
+quota.off	关闭额度
+quota.over	已超
+quota.partial	部分日期无记录 · {days} 天后重置
+quota.renews	{state} {amount} · {days} 天后重置
+quota.reset	重置日
+quota.save	保存额度
+quota.set	设置月额度
+quota.title	每月流量额度
+quota.total	双向
+quota.up	上传
+quota.upload	仅上传
+quota.wait	每日可用 {per_day}  ·  需 3 个完整日预测
+quota.wait_data	等待可用流量数据
+rank.apps	应用  /  TOP 10
+rank.by_app	按应用
+rank.by_pid	进程
+rank.processes	进程  /  TOP 10
+rank.root	根目录  /  TOP 5
+reminder.custom	自定义
+reminder.date	日期  ·  YYYY-MM-DD
+reminder.due	{count} 项待办到期 · {first}
+reminder.enter_date	提醒日期
+reminder.enter_time	提醒时间
+reminder.future	请选择未来的时间
+reminder.gone	待办已完成或已移除
+reminder.invalid	请输入有效日期和时间
+reminder.later10	10 分钟后再提醒
+reminder.later60	1 小时后再提醒
+reminder.local_time	按本地时间提醒，关闭后下次启动补发
+reminder.notification	待办提醒 · {first}
+reminder.now	待办到期
+reminder.remove	移除提醒
+reminder.save	保存提醒
+reminder.set	已设提醒
+reminder.time	时间  ·  24h
+reminder.title	提醒
+reminder.today	今天
+reminder.tomorrow	明天
+remote.address	请检查采集地址
+remote.agent	请检查采集端
+remote.auth	令牌无效
+remote.failed	无法连接
+remote.local_network	本机无网络
+remote.lost	连接中断
+remote.need_private	请填写采集端的 Tailscale 私网地址
+remote.private	请用私网采集
+remote.refresh	刷新中
+remote.response	响应异常
+remote.timeout	请求超时
+remote.token	请检查令牌
+remote.unreachable	内网未连通
+repeat.daily	每天
+repeat.once	一次
+repeat.weekdays	工作日
+repeat.weekly	每周
+route.direct	直连
+route.peer	节点中继
+route.relay	中继
+save.failed	保存失败
+save.retry	保存失败，请重试
+save.saving	保存中…
+search.apps	搜索应用名称
+search.clip	剪贴板
+search.close	关闭搜索
+search.empty	没有找到相关内容
+search.hint	搜索待办、笔记和剪贴板…
+search.name	搜索名称
+search.no_names	没有匹配的名称
+search.note	笔记
+search.processes	搜索进程名称
+search.start	输入关键词，按 Enter 打开首项
+search.task	待办
+service.account	请用自己的登录账号执行。
+service.address	采集
+service.backup	无法备份原程序。
+service.backup_manual	请手动恢复备份
+service.busy	19190 已被占用。如为旧前台采集端，请先在原终端按 Ctrl+C，再重新安装。
+service.check	检查 Tailscale 和 systemd…
+service.compat	检查每日流量支持和系统兼容性…
+service.confirm	确认自启状态和私网监听…
+service.conflict	已有不同的服务配置，未覆盖。请检查原服务或 Tailscale 地址。
+service.custom	服务存在自定义设置，未更新。
+service.denied	无法启用 linger，请联系管理员。
+service.disabled	未能确认开机自启。
+service.download	下载（连接超时 10 秒，最多 3 分钟）
+service.enable	设置后台常驻、开机自启和异常恢复…
+service.existing	沿用已安装的采集端。如需升级，请在流量统计中点「如何更新」。
+service.exists	目标文件已存在，未覆盖。
+service.fetch	下载失败，请检查 VPS 到 GitHub 的连接后重试。
+service.hash	校验本地构建的 SHA-256…
+service.hash_missing	缺少本地构建校验值。
+service.incompatible	该版本不支持每日流量或无法运行。原服务未动，请使用兼容的本地构建或等待新版。
+service.installed	安装成功，采集端已常驻。保存地址和令牌后可退出 SSH。
+service.key	请检查已有令牌文件，未重置。
+service.key_lost	原服务令牌丢失，请先恢复令牌。
+service.key_mode	请先将原令牌文件权限设为 600。
+service.linger	启用当前账号的 linger，让用户服务在退出 SSH 后继续运行。
+service.listener	原服务未在指定私网地址正常监听，请先恢复服务。
+service.login	请先登录 Tailscale。
+service.mismatch	SHA-256 校验失败，未替换原程序。
+service.missing	找不到原采集程序，未更新。
+service.need	请先安装
+service.no_ip	未找到本机 Tailscale IPv4，已停止。
+service.no_service	未找到接入指南安装的常驻服务。请确认原安装账号和服务状态。
+service.not_ready	尚未确认服务就绪，请检查
+service.permissions	请检查已有采集程序及其权限。
+service.port	无法检查采集端口。
+service.private	令牌（仅供自己填写，请勿分享）
+service.read_key	在私有终端查看令牌请执行
+service.reload	服务配置尚未生效，未更新。请核对原服务。
+service.restart	更新并重启采集端…
+service.restored	已还原原程序，正在恢复服务。
+service.rollback	新服务未就绪，正在回退。
+service.same	已经是相同的采集程序，不需要替换。
+service.same_name	已有同名服务，未覆盖。
+service.status	请检查服务
+service.system	需要 Ubuntu x86_64。
+service.systemd	无法访问 systemd，请使用正常 SSH 登录会话。
+service.unknown	未知操作。
+service.updated	更新成功。保留了原令牌和服务设置，请回到 PulsePad 查看流量。
+service.updating	正在更新，请稍后再试。
+service.verify	无法核对原服务。
+settings.alerts	异常预警
+settings.alerts_off	预警已关
+settings.alerts_on	预警已开
+settings.appearance	外观与窗口
+settings.auto_interface	自动选择活跃网卡
+settings.background	VPS 后台守护  ·  30s
+settings.cards	监控卡片
+settings.disk	存储 /
+settings.gpu	独立显卡
+settings.high_pressure	持续紧绷 10 秒提醒，缺少压力数据时\n回退到占用超过 90% 持续 10 秒。
+settings.high_usage	占用超过 90% 持续 10 秒时提醒。
+settings.history	剪贴板与备份
+settings.host_policy	各主机的通知策略在 VPS 编辑页调整
+settings.interface	网络监测接口
+settings.language	语言
+settings.language_menu	选择语言
+settings.login	登录时启动
+settings.manual	手动启动
+settings.mask	遮罩
+settings.masked_shortcut	隐私遮罩  ·  Ctrl / Cmd + Shift + P
+settings.metrics	自定义指标
+settings.mini	Mini 胶囊
+settings.mini_help	点 − 或双击顶栏空白处切换，点指标查看详情
+settings.monitor	监控与采样
+settings.move	置顶 {value}
+settings.network	网络与预警
+settings.network_card	网络
+settings.preset	CPU + 内存
+settings.preset_only	只显示 CPU 和内存
+settings.presets	布局预设
+settings.pressure	内存预警优先看系统压力
+settings.privacy	备忘与隐私
+settings.ram	内存
+settings.refresh	刷新间隔
+settings.scale	缩放
+settings.show_all	显示全部卡片
+settings.snapshots	快照已开
+settings.speed	网速
+settings.startup	启动与托盘
+settings.timer	计时
+settings.updates	版本与更新
+settings.visible	显示
+setup.autostart	后台常驻  ·  开机自启  ·  异常自动恢复
+setup.copy	复制常驻安装命令
+setup.fill	填回采集地址和令牌，公网地址选填
+setup.guide	接入指南
+setup.join	电脑与 VPS 接入同一 Tailscale 私网
+setup.latency	仅延迟  ·  TCP 建连或首字节响应
+setup.paste	在 VPS 终端粘贴命令，自动读取私网 IP
+setup.platform	查看资源  ·  Ubuntu x86_64
+setup.secret	安装成功后可关闭 SSH，切勿分享令牌。
+setup.service	使用已有服务，如 SSH，无需安装。
+snapshot.cpu	CPU {cpu}%  ·  持续 10 秒
+snapshot.metrics	CPU {cpu} · 内存 {memory} · 磁盘 {disk}
+snapshot.ram	内存压力紧绷  ·  持续 10 秒
+snapshot.ranking	{metric}排行
+snapshot.space	可用空间 {delta} · 近 1 分钟
+snapshot.summary	仅记录摘要
+snapshot.swap	Swap +{delta} MiB · 近 1 分钟
+snapshots.help	高负载、内存压力或空间骤减时按需记录。\n仅在可见且未遮罩时采集，不写入磁盘。
+snapshots.last	异常快照  ·  最近 5 次
+snapshots.live	返回实时排行
+snapshots.view	异常回看 · {value}
+startup.cpu	托盘显示 CPU 占用
+startup.error	自启设置失败 ({value})
+startup.login	开机自启
+startup.no_tray	无托盘支持时关闭窗口将退出
+startup.tray	关闭时缩进托盘
+stats.cursor	均值 {mean}%    峰值 {peak}%
+stats.delta	变化 {change} 点
+stats.empty	此时段暂无有效样本
+stats.note	峰值 {stamp}  ·  已采 {minutes} 分钟
+stats.samples.one	{count} 次采样
+stats.samples.other	{count} 次采样
+stats.single	仅 1 次采样
+stats.summary	均值 {mean}%    峰值 {peak}%    {change}
+storage.free	可用 {value}
+swap.off	Swap 未启用
+swap.unknown	Swap 不可用
+tasks.add	添加待办
+tasks.clear	清理已完成
+tasks.clock	提醒与专注
+tasks.clock_for	提醒与专注 · {value}
+tasks.delete	删除待办
+tasks.edit	编辑待办
+tasks.empty	在上方记下第一件待办
+tasks.left	{value} 项未完成
+tasks.pin	置顶待办
+tasks.placeholder	添加待办，按 Enter 保存…
+theme.accent	强调色
+theme.blue	海洋蓝
+theme.choose	自定义强调色
+theme.color	色值
+theme.contrast	增强对比度
+theme.custom	自选
+theme.dark	深色
+theme.fade	鼠标离开自动淡化
+theme.hex	十六进制 RGB 色值
+theme.light	日间
+theme.orange	琥珀橙
+theme.system	跟随系统
+theme.teal	松石绿
+theme.violet	薰衣草
+time.ago	{value}前
+time.days_hours	{days}天 {hours}小时
+time.host_week	近 7 天  ·  主机本地时间
+time.hours_minutes	{hours}小时 {minutes}分
+time.last_day	昨 {time}
+time.min	{value} 分钟
+time.min_sec	{minutes} 分 {seconds} 秒
+time.minutes_ago	{value} 分钟前
+time.month	本月
+time.now	现在
+time.seconds	{seconds} 秒
+time.seconds_ago	{value} 秒前
+time.short_date	{month}-{day}
+time.today	今日
+time.week	近 7 天
+traffic.avg	{value} · 近 5 秒均速 · 统计范围 ›
+traffic.by_app	{value}应用流量
+traffic.coverage	已记录 {value} 天
+traffic.down	↓ 下载
+traffic.downloads	↓  应用下载  /  TOP 5
+traffic.no_down	暂无应用下载流量
+traffic.no_up	暂无应用上传流量
+traffic.none	暂无可识别的活跃应用
+traffic.partial	部分连接  ·  统计范围 ›
+traffic.proxy	代理可能单列，应用合计与网卡总量会有差异
+traffic.rates	应用网速  /  TOP 5
+traffic.scope	仅含可识别连接，代理可能单独计入
+traffic.scope_action	查看网速统计范围
+traffic.seven	七日合计
+traffic.since	{stamp} 起
+traffic.tcp	TCP 采样
+traffic.tcp_udp	TCP/UDP 采样
+traffic.total	{value} 累计流量
+traffic.unavailable	采样不可用
+traffic.unsupported	当前系统无法读取应用网速
+traffic.up	↑ 上传
+traffic.uploads	↑  应用上传  /  TOP 5
+tray.mini	Mini 模式
+tray.quit	退出
+tray.toggle	显示 / 隐藏
+trend.first_byte	首字节
+trend.summary	平均 {mean}   波动 {jitter}   失败 {fails} 次
+update.app_folder	无法定位应用目录
+update.auto	启动时自动检查更新
+update.bad_list	校验清单无效或过大
+update.bundle	找不到应用包
+update.busy	正在执行其他更新
+update.changed	版本已变更，请重新检查
+update.check	检查更新
+update.checking	正在检查…
+update.connection	连接失败，请检查网络、代理与证书
+update.downloading	正在下载{asset}…
+update.duplicate	发布附件重复 {asset}
+update.early	更新进程提前退出 ({status})
+update.failure	更新失败，请在设置查看原因
+update.fetch	正在下载并校验…
+update.found	发现新版本
+update.get_list	正在获取校验清单…
+update.hash_duplicate	校验摘要无效或重复
+update.hash_format	校验摘要格式错误
+update.hash_missing	清单中缺少 {wanted}
+update.hashing	正在校验{asset} SHA-256…
+update.incomplete	更新下载不完整，请重试
+update.install	更新并重启
+update.interrupted	下载中断，请检查网络后重试
+update.invalid	发布信息格式错误
+update.invalid_version	无效的版本号
+update.io_error	文件操作失败 ({error})
+update.large	更新文件过大
+update.latest	已是最新版本
+update.launch	正在启动新版本…
+update.list_format	校验清单格式错误
+update.list_unique	发布缺少唯一的 SHA256SUMS.txt
+update.location	找不到安装目录
+update.member	无效的应用资源 {member}
+update.mismatch	SHA-256 校验失败
+update.missing	发布缺少当前平台的更新包
+update.platform	当前平台没有更新包
+update.private	GitHub  ·  已遮罩
+update.program	更新程序
+update.progress	下载{asset}{percent}  ·  {size} MiB
+update.read	读取发布信息失败
+update.replaced	程序已被更换，请重新启动
+update.replacing	正在替换已校验的程序…
+update.repo	请填写 GitHub 的 owner/repo
+update.repository	仓库地址无效
+update.resources	应用资源
+update.restored	启动失败，已恢复旧版本 ({error})
+update.rollback	恢复失败 ({error})，旧版本保留在 {path}
+update.save_error	保存数据失败，更新已中止
+update.signature_id	无法确认 PulsePad 签名标识
+update.signature_mismatch	应用签名与版本资源不匹配
+update.start_error	无法启动更新任务 ({error})
+update.start_timeout	新版本启动检查超时
+update.timeout	连接或读取超时
+update.unchanged	无法启动更新任务，旧版本未改变
+update.verify	正在验证应用签名…
+update.version	发现新版本 {version}
+update.window	正在检查新版窗口…
+update.window_error	新版本窗口初始化失败 ({status})
+vps.actions	主机操作
+vps.add	+ 添加
+vps.address	地址
+vps.agent	采集
+vps.commands	接入指南与命令  ›
+vps.confirm	确认移除？
+vps.connect	接入采集端，查看资源与进程  ›
+vps.copy_private	复制内网地址
+vps.copy_public	复制公网地址
+vps.delete	确认移除
+vps.disk	磁盘
+vps.edit	编辑主机
+vps.events	事件
+vps.events_link	事件 ›
+vps.extra	接入采集端可看资源和 Top 10 进程
+vps.first	添加第一台主机
+vps.hide_traffic	收起流量
+vps.hostname	主机名或 IP:端口
+vps.hosts	主机 · {value} / 3
+vps.how	如何接入采集端  ›
+vps.keep	地址不变时可留空保留
+vps.latency	仅延迟
+vps.limit	最多 3 台，填地址即可测 TCP 延迟
+vps.local_secret	私网采集，令牌单独保存在本机。
+vps.methods	响应计至首字节  ·  建连仅计 TCP 握手
+vps.name	名称
+vps.new	添加主机
+vps.no_reply	未响应  ·  需服务主动发送首字节，如 SSH
+vps.optional	选填，默认使用地址
+vps.paste	粘贴采集端输出的令牌
+vps.pause	暂停监控
+vps.paused	已暂停
+vps.port	选填，已有服务的 IP 或域名:端口
+vps.private	内网采集
+vps.private_route	Tailscale 私网 IP，默认 19190
+vps.proxy	代理响应
+vps.proxy_byte	经代理时测首字节响应，无需采集端。
+vps.proxy_ssh	经代理时，可填公网 SSH 地址和端口。
+vps.public	公网建连
+vps.public_trend	查看公网趋势
+vps.recent	查看最近事件  ›
+vps.refresh	立即刷新
+vps.region	{value}中继
+vps.remove	移除主机
+vps.remove_secret	切换为仅延迟会移除已保存的令牌。
+vps.resources	资源监控
+vps.resume	恢复监控
+vps.sampled	采样于 {value}前
+vps.tap	点延迟看趋势   ·   更多操作中可诊断
+vps.token	令牌
+vps.traffic	流量统计  ›
+vps.trend	查看延迟趋势
+vps.trends	趋势
+vps.tunnel	隧道响应
+vps.updated	更新于 {value} 前
+vps.uptime	运行 {value}
+vps.use_ssh	填写已有服务端口，如 SSH。默认 19190。
+vps.wait	等待采样…
+vps.wait_data	等待有效数据
+watch.last	近 60 秒 · {value}
+watch.limit	最多关注 3 项，请先取消一项
+watch.oldest	{identity}  ·  最早运行 {life}
+watch.persist	固定应用后可跨重启关注
+watch.pin	+ 关注
+watch.pins	固定关注 · {value} / 3
+watch.processes.one	{count} 个进程
+watch.processes.other	{count} 个进程
+watch.runtime	{identity}  ·  已运行 {life}
+watch.session	进程关注仅本次运行有效
+watch.stopped	未运行或不可读
+watch.unpin	取消关注
+window.always_on_top	始终置顶
+window.closed	窗口已关闭
+window.hide	左右贴边自动隐藏
+window.pass	穿透中
+window.pass_once	鼠标穿透  ·  仅本次
+window.pass_restore	再次启动恢复操作  ·  Ctrl / Cmd + Shift + X
+window.passing	已穿透
+window.restored	已恢复
+window.snap	窗口边缘磁吸
+window.unsupported	暂不支持

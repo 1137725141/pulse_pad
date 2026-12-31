@@ -14,6 +14,10 @@ jobs:
   version:
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.inputs.outputs.rust }}
+      compiler: ${{ steps.inputs.outputs.compiler }}
+      commit: ${{ steps.inputs.outputs.commit }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,6 +27,22 @@ jobs:
         run: |
           python3 -B scripts/check_public.py --history
           python3 -B scripts/test_public.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rust-docs
+      - name: Match the checkout and review the locked dependencies
+        id: inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "rust=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+          echo "compiler=$(rustc --version)" >> "$GITHUB_OUTPUT"
+          cargo fetch --locked
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 -B scripts/check_licenses.py --release
+          else
+            python3 -B scripts/check_licenses.py
+          fi
       - name: Match the tag to the package and verify this is a new release
         if: github.ref_type == 'tag'
         env:
@@ -35,6 +55,28 @@ jobs:
             echo 'Refusing to publish over an existing release.'
             exit 1
           fi
+      - name: Package the reviewed sources and rebuild with an empty Cargo cache
+        env:
+          COMMIT: ${{ steps.inputs.outputs.commit }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev
+          python3 -B scripts/package_source.py --commit "$COMMIT"
+          mkdir "$RUNNER_TEMP/rebuild"
+          tar -xzf target/sources/PulsePad-v*-source.tar.gz -C "$RUNNER_TEMP/rebuild"
+          cd "$RUNNER_TEMP"/rebuild/PulsePad-v*
+          export CARGO_HOME="$RUNNER_TEMP/rebuild-cache"
+          cargo metadata --locked --offline --format-version=1 > /dev/null
+          python3 -B scripts/build_release.py --offline --target x86_64-unknown-linux-gnu
+      # Rehearsals verify the archives locally. Only reviewed tag builds
+      # transfer downloadable artifacts to the publishing job.
+      - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
+        with:
+          name: sources
+          path: target/sources/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
   linux:
     needs: version
     runs-on: ubuntu-latest
@@ -50,14 +92,21 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: ${{ needs.version.outputs.rust }}
           targets: x86_64-unknown-linux-gnu
       - name: Build current and legacy Linux assets
+        env:
+          COMPILER: ${{ needs.version.outputs.compiler }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
+          test "$(rustc --version)" = "$COMPILER"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$COMMIT"
           python3 -B scripts/build_release.py --target x86_64-unknown-linux-gnu
           mkdir -p target/assets
           cp target/x86_64-unknown-linux-gnu/release/pulse_pad target/assets/pulse_pad-linux-x86_64
           cp target/assets/pulse_pad-linux-x86_64 target/assets/pulse_pad
       - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
         with:
           name: linux
           path: target/assets/
@@ -73,13 +122,20 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: ${{ needs.version.outputs.rust }}
           targets: aarch64-apple-darwin
       - name: Build and sign Apple Silicon app
+        env:
+          COMPILER: ${{ needs.version.outputs.compiler }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
+          test "$(rustc --version)" = "$COMPILER"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
           test "$(uname -m)" = arm64
           brew install librsvg
           scripts/package_macos_app.sh
       - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
         with:
           name: macos
           path: target/macos/
@@ -94,20 +150,28 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.version.outputs.rust }}
       - name: Build and preflight the portable Windows app
         shell: pwsh
+        env:
+          COMPILER: ${{ needs.version.outputs.compiler }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
+          if ((rustc --version) -ne $env:COMPILER) { throw 'Compiler mismatch' }
+          if ((git rev-parse HEAD) -ne $env:COMMIT) { throw 'Source mismatch' }
           python -B scripts/build_release.py --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package_windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/pulse_pad.exe
       - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
         with:
           name: windows
           path: target/windows/pulse_pad-windows-x86_64.exe
           if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos, windows]
+    needs: [version, linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,6 +180,10 @@ jobs:
         with:
           persist-credentials: false
           path: source
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.version.outputs.rust }}
+          components: rust-docs
       - uses: actions/download-artifact@v7
         with:
           path: assets
@@ -124,14 +192,32 @@ jobs:
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
-          python3 -B ../source/scripts/check_artifacts.py --release-dir .
+          python3 -B ../source/scripts/check_artifacts.py --release-dir . --source-commit "$COMMIT"
           cmp pulse_pad pulse_pad-linux-x86_64
           set -- pulse_pad pulse_pad-linux-x86_64 pulse_pad-macos-arm64 PulsePad-macos-arm64.tar.gz pulse_pad-windows-x86_64.exe
+          set -- "$@" "PulsePad-$GITHUB_REF_NAME-source.tar.gz" "PulsePad-$GITHUB_REF_NAME-licenses.tar.gz"
           sha256sum "$@" > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
-          cat > "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
-          ### 下载 · Downloads
+          : > "$RUNNER_TEMP/desktop-notes.md"
+          if [ "$GITHUB_REF_NAME" = v1.12.0 ]; then
+          cat >> "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          ### What's new in PulsePad 1.12
+
+          - Switch instantly between English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Spanish, French and Brazilian Portuguese in **Settings → Language**. English is the default on first launch and when upgrading without a language preference.
+          - Click **−** in the title bar to enter Mini. Double-click a blank area to restore the full panel.
+          - Open **Settings → About PulsePad** to read the GPL and third-party notices offline. PulsePad is now available under **GPL-3.0-only**.
+          - In same-machine Ubuntu tests, the executable was about **22.5% smaller** than v1.11.0. Resident memory also fell in light, dark, Mini and background modes.
+
+          ### 中文摘要
+
+          首次启动默认英文，可在设置中即时切换八种语言。点击顶栏的 **−** 进入 Mini，双击空白处恢复。新增「关于 PulsePad」，支持离线阅读 GPL-3.0-only 许可证和第三方声明。Ubuntu 同机实测程序体积较 v1.11.0 减少约 22.5%，日间、深色、Mini 和后台常驻内存均有所降低。
+
+          NOTES
+          fi
+          cat >> "$RUNNER_TEMP/desktop-notes.md" <<'NOTES'
+          ### Downloads · 下载
 
           | Platform | File |
           | --- | --- |
@@ -139,10 +225,19 @@ jobs:
           | Ubuntu x86_64 | `pulse_pad-linux-x86_64` |
           | macOS Apple Silicon | `PulsePad-macos-arm64.tar.gz` |
 
-          Windows 使用便携版。请从本页下载程序与 `SHA256SUMS.txt` 并验证后运行。Windows 版暂未签名。
           The Windows app is portable and unsigned. Verify it against this release’s SHA-256 list before running.
+          Windows 使用未签名的便携版，请核对本页的 `SHA256SUMS.txt` 后运行。
 
           [中文安装指南](https://github.com/1137725141/pulse_pad#下载与启动) · [Installation guide](https://github.com/1137725141/pulse_pad/blob/main/docs/README.en.md#download-and-run)
           NOTES
-          gh release create "$GITHUB_REF_NAME" "$@" SHA256SUMS.txt --verify-tag --generate-notes \
+          download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/PulsePad-$GITHUB_REF_NAME"
+          cat >> "$RUNNER_TEMP/desktop-notes.md" <<NOTES
+
+          ### GPL-3.0-only
+
+          [对应源码及锁定依赖 · Corresponding source]($download-source.tar.gz) · [许可证与第三方声明 · Licenses and notices]($download-licenses.tar.gz)
+
+          [构建提交 · Build commit](https://github.com/$GITHUB_REPOSITORY/commit/$COMMIT) · [构建指南 · Build instructions](https://github.com/$GITHUB_REPOSITORY/blob/$COMMIT/docs/licensing.md)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$@" SHA256SUMS.txt --verify-tag --latest --generate-notes \
             --notes-file "$RUNNER_TEMP/desktop-notes.md" --repo "$GITHUB_REPOSITORY"

@@ -1,7 +1,8 @@
+import { I18n } from "../i18n.slint";
 import { Theme, LinkChart, Action } from "../theme.slint";
 
 component Caption inherits Text {
-    font-family: Theme.captions; font-size: 11px; color: Theme.muted;
+    font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.muted;
     vertical-alignment: center; overflow: elide;
 }
 
@@ -21,17 +22,17 @@ export component LinkHistory inherits Rectangle {
     height: 146px;
     Rectangle { x: 12px; y: 0px; width: parent.width - 24px; height: 1px; background: Theme.edge; }
     if root.dual: Rectangle {
-        x: 11px; y: 6px; width: 86px; height: 21px; border-radius: 8px; background: Theme.field;
-        for label[i] in ["内网","公网"]: Action {
-            x: 1px + i*42px; y: 1px; width: 42px; height: 19px; family: Theme.captions; type-size: 11px;
+        x: 11px; y: 6px; width: 92px; height: 21px; border-radius: 8px; background: Theme.field;
+        for label[i] in [I18n.t("link.private"),I18n.t("link.public")]: Action {
+            x: 1px + i*45px; y: 1px; width: 45px; height: 19px; family: Theme.label-font(self.label); type-size: 11px;
             label: label; selected: root.public-link == (i == 1);
             triggered => { if !self.selected { root.select(i == 1 ? "comparison" : "trend"); } }
         }
     }
     if !root.dual: Caption { x: 13px; y: 5px; height: 22px; color: Theme.text;
-        text: root.metrics ? "采集线路" : "服务延迟"; font-size: 12px; }
+        text: root.metrics ? I18n.t("link.agent") : I18n.t("link.latency"); font-size: 12px; }
     Action { x: 105px; y: 5px; width: 184px; height: 22px; ink: Theme.accent; type-size: 11px;
-        label: root.full-day ? "‹ 返回 5 分钟趋势" : (root.overview-only ? "概览" : "5m") + " · " + root.chart.caption + " / ms     24h  ›";
+        label: root.full-day ? I18n.t("link.short") : (root.overview-only ? I18n.t("link.overview") : "5m") + " · " + root.chart.caption + " / ms     24h  ›";
         family: Theme.label-font(self.label); triggered => {root.full-day = !root.full-day;}
     }
     for i in [0,1,2]: Rectangle {
@@ -39,14 +40,14 @@ export component LinkHistory inherits Rectangle {
     }
     if root.chart.count > 0: Image { x: 12px; y: 33px; width: 238px; height: 48px; source: root.chart.plot; }
     if root.chart.count == 0: Caption {
-        x: 10px; y: 42px; width: 280px; height: 27px; horizontal-alignment: center; text: "等待线路采样…";
+        x: 10px; y: 42px; width: 280px; height: 27px; horizontal-alignment: center; text: I18n.t("link.wait");
     }
     Caption { x: 251px; y: 28px; width: 36px; height: 16px; horizontal-alignment: right; text: root.chart.top; }
     Caption { x: 251px; y: 70px; width: 36px; height: 16px; horizontal-alignment: right; text: "0"; }
     if root.chart.changes.length == 0: Rectangle {
         x: 13px; y: 81px; height: 17px; width: parent.width - 26px;
-        Caption { x: 0px; height: parent.height; text: root.chart.span < 60 ? root.chart.span + " 秒前" : root.chart.span / 60 + " 分钟前"; font-size: 10px; }
-        Caption { x: 201px; width: 35px; height: parent.height; text: "现在"; font-size: 10px; horizontal-alignment: right; }
+        Caption { x: 0px; height: parent.height; text: root.chart.span < 60 ? I18n.f("time.seconds_ago", root.chart.span) : I18n.f("time.minutes_ago", root.chart.span / 60); font-size: 10px; }
+        Caption { x: 201px; width: 35px; height: parent.height; text: I18n.t("time.now"); font-size: 10px; horizontal-alignment: right; }
     }
     if root.chart.changes.length > 0: Caption {
         x: 13px; y: 81px; width: parent.width - 26px; height: 18px; color: Theme.amber;
@@ -54,16 +55,16 @@ export component LinkHistory inherits Rectangle {
             (root.chart.changes.length > 1 ? "   " + (root.current+1) + "/" + root.chart.changes.length + " ›" : "");
         font-family: Theme.label-font(self.text);
         if !root.full-day && root.chart.changes.length > 1: TouchArea {
-            mouse-cursor: pointer; accessible-role: button; accessible-label: "查看下一次线路切换";
+            mouse-cursor: pointer; accessible-role: button; accessible-label: I18n.t("link.next");
             clicked => { root.event = mod(root.current+1,root.chart.changes.length); }
         }
     }
     Caption { x: 13px; y: 98px; width: 276px; height: 21px; text: root.chart.stats; color: Theme.text; font-size: 12px; }
     Caption { x: 13px; y: 119px; width: root.metrics ? 116px : 175px; height: 20px;
-        text: root.chart.count + " 次  ·  缺测留白"; }
-    if !root.full-day && root.metrics: Action { x: 130px; y: 118px; width: 57px; height: 23px; label: "资源";
+        text: I18n.f("link.coverage", root.chart.count); }
+    if !root.full-day && root.metrics: Action { x: 130px; y: 118px; width: 57px; height: 23px; label: I18n.t("link.resources");
         family: Theme.label-font(self.label); type-size: 11px; ink: Theme.selected-ink; triggered => {root.select("resources");} }
-    if !root.full-day: Action { x: 188px; y: 118px; width: 55px; height: 23px; label: "诊断";
+    if !root.full-day: Action { x: 188px; y: 118px; width: 55px; height: 23px; label: I18n.t("link.diagnose");
         family: Theme.label-font(self.label); type-size: 11px; ink: Theme.selected-ink; triggered => {root.select("diagnosis");} }
     if root.full-day: Rectangle {
         x: 0px; y: 29px; width: parent.width; height: 115px; background: Theme.popup; border-radius: 8px;
@@ -73,13 +74,13 @@ export component LinkHistory inherits Rectangle {
             border-radius: 7px;
             background: root.public-link == external ? Theme.accent.with-alpha(0.05) : transparent;
             Caption {x: 6px; y: 2px; height: 20px; width: parent.width - 14px; color: external ? Theme.memory : Theme.cpu;
-                text: (root.dual ? (external ? "公网" : "内网") : "主线路") + "  ·  24h"; font-family: Theme.label-font(self.text);}
+                text: (root.dual ? (external ? I18n.t("link.public") : I18n.t("link.private")) : I18n.t("link.primary")) + "  ·  24h"; font-family: Theme.label-font(self.text);}
             Text { x: 6px; y: 24px; width: parent.width - 9px; height: 84px; font-size: 11px;
                 text: external ? root.public-quality : root.quality; font-family: Theme.label-font(self.text); color: Theme.text;
                 wrap: no-wrap; overflow: elide; }
         }
     }
-    Action { x: 245px; y: root.full-day ? 30px : 118px; width: 48px; height: 23px; label: "收起"; family: Theme.captions; ink: Theme.accent; type-size: 11px;
+    Action { x: 245px; y: root.full-day ? 30px : 118px; width: 48px; height: 23px; label: I18n.t("common.collapse"); family: Theme.label-font(self.label); ink: Theme.accent; type-size: 11px;
         triggered => { root.select(root.public-link ? "comparison" : "trend"); } }
 
 }

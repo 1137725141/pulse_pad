@@ -83,9 +83,17 @@ const DAYS: usize = 31;
 
 pub fn uptime_label(seconds: u64) -> String {
     if seconds >= 86400 {
-        format!("{}天 {}小时", seconds / 86400, seconds / 3600 % 24)
+        msg!(
+            "time.days_hours",
+            days = seconds / 86400,
+            hours = seconds / 3600 % 24
+        )
     } else {
-        format!("{}小时 {}分", seconds / 3600, seconds / 60 % 60)
+        msg!(
+            "time.hours_minutes",
+            hours = seconds / 3600,
+            minutes = seconds / 60 % 60
+        )
     }
 }
 

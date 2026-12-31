@@ -1,3 +1,4 @@
+mod build_locales;
 mod build_support;
 #[path = "src/repository.rs"]
 mod repository;
@@ -6,13 +7,26 @@ mod repository;
 // alphabet has 44k glyphs, so a separate 2x strike would quadruple its maps.
 // Repack existing edge coverage into a one-pixel signed distance ramp at
 // build time instead. Slint interpolates it at the current window scale.
-fn scalable_note_masks(name: &str) {
+fn scalable_note_masks(name: &str, interface: &std::collections::BTreeSet<char>) {
     let source = format!("ui/assets/{name}.a8");
     println!("cargo:rerun-if-changed={source}");
     let bytes = std::fs::read(source).expect("read bundled note glyphs");
     let count = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
     let (header, mut masks) = bytes.split_at(4 + count * 10);
-    let mut records = header.to_vec();
+    // Localize page faults as well as text. A translated screen uses a few
+    // dozen masks scattered over 44k code points. Pack those masks together
+    // without copying a second face or changing any of the user's glyphs.
+    let mut glyphs = Vec::with_capacity(count);
+    for rec in header[4..].chunks_exact(10) {
+        let code = char::from_u32(u32::from_le_bytes(rec[..4].try_into().unwrap())).unwrap();
+        let (mask, rest) = masks.split_at(usize::from(rec[6]) * usize::from(rec[7]));
+        masks = rest;
+        glyphs.push((!interface.contains(&code), rec, mask));
+    }
+    assert!(masks.is_empty());
+    glyphs.sort_by_key(|glyph| glyph.0);
+    let mut records = Vec::with_capacity(header.len());
+    records.extend_from_slice(&header[..4]);
     let mut pixels = Vec::with_capacity(bytes.len());
     // Slint 1.12 software SDF uses signed bytes with a 6px distance range.
     let coverage = std::array::from_fn::<_, 256, _>(|alpha| {
@@ -25,13 +39,14 @@ fn scalable_note_masks(name: &str) {
             ((c - 0.5) * 255. / (6. * std::f32::consts::SQRT_2)).round() as i8 as u8
         }
     });
-    for rec in records[4..].chunks_exact_mut(10) {
+    for (_, record, mask) in glyphs {
+        let offset = records.len();
+        records.extend_from_slice(record);
+        let rec = &mut records[offset..];
         let (w, h) = (rec[6] as usize, rec[7] as usize);
         if w == 0 || h == 0 {
             continue;
         }
-        let (mask, rest) = masks.split_at(w * h);
-        masks = rest;
         // Transparent one-texel perimeter and final guard for bilinear
         // sampling. Preserve the original advance and baseline.
         rec[4] = (rec[4] as i8 - 1) as u8;
@@ -47,18 +62,20 @@ fn scalable_note_masks(name: &str) {
         pixels.resize(pixels.len() + w + 2, coverage[0]);
         pixels.push(0);
     }
-    assert!(masks.is_empty());
     records.append(&mut pixels);
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(out.join(format!("{name}.sdf")), records).expect("write scaled glyph maps");
 }
 
 fn main() {
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let interface = build_locales::compile(&out);
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         windows_resources();
     }
-    scalable_note_masks("notes");
-    scalable_note_masks("reading");
+    for face in ["notes", "credits", "reading", "reading-extra"] {
+        scalable_note_masks(face, &interface);
+    }
     println!("cargo:rerun-if-changed=src/repository.rs");
     println!("cargo:rerun-if-env-changed=GITHUB_REPOSITORY");
     let git = |args: &[&str]| {
@@ -87,7 +104,6 @@ fn main() {
         .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
     slint_build::compile_with_config("ui/app.slint", style).expect("compile PulsePad UI");
     println!("cargo:rerun-if-changed=build_support.rs");
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let source = out.join("app.rs");
     let packed = out.join("app-packed.rs");
     let bytes = build_support::pack_font_literals(

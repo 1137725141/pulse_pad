@@ -1,3 +1,4 @@
+import { I18n } from "../i18n.slint";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 
@@ -45,7 +46,7 @@ export component GraphicsCard inherits Rectangle {
         source: @image-url("../assets/gpu.svg"); colorize: root.identified ? root.ink : Theme.muted;
     }
     Text { x: 95px; y: 5px; height: 19px; text: "GPU"; color: Theme.label;
-        font-family: Theme.ui-font; font-size: 11px; letter-spacing: 0.8px; vertical-alignment: center; }
+        font-family: Theme.label-font(self.text); font-size: 11px; letter-spacing: 0.8px; vertical-alignment: center; }
     if root.live: Rectangle {
         x: 129px; y: 6px; height: 17px; width: 42px; border-radius: 8px; background: Theme.upload.with-alpha(0.12);
         Text { text: root.reading.temperature; color: root.ink; font-family: Theme.numbers;
@@ -55,21 +56,21 @@ export component GraphicsCard inherits Rectangle {
         x: 178px; y: 5px; height: 19px; width: root.multiple ? 54px : 90px; text: root.reading.power; color: Theme.label;
         font-family: Theme.numbers; font-size: 11px; vertical-alignment: center; overflow: elide;
     }
-    if root.live: Label { x: 95px; y: 24px; height: 30px; text: "显存"; color: Theme.muted; }
+    if root.live: Label { x: 95px; y: 24px; width: 42px; height: 30px; text: I18n.t("gpu.vram"); color: Theme.muted; }
     if root.live: Text {
-        x: 126px; y: 24px; height: 30px; width: 163px;
+        x: 139px; y: 24px; height: 30px; width: 150px;
         text: root.reading.memory; font-family: Theme.numbers;
         font-size: self.text.character-count > 15 ? 14px : 17px;
         color: Theme.text; vertical-alignment: center; overflow: elide;
     }
     if !root.live: Label {
         x: 129px; y: 5px; height: 19px; width: 103px;
-        text: root.identified && root.reading.usage < 0 ? "实时数据不可用" : "独显";
+        text: root.identified && root.reading.usage < 0 ? I18n.t("gpu.offline") : I18n.t("gpu.discrete");
         font-size: 11px; color: Theme.muted;
     }
     if !root.live: Label {
         x: 95px; y: 22px; height: 34px; width: parent.width - 106px;
-        text: root.masked ? "隐私遮罩" : root.name;
+        text: root.masked ? I18n.t("privacy.mask") : root.name;
         font-size: self.text.character-count > 22 ? 12px : self.text.character-count > 17 ? 14px : 16px;
         color: Theme.text; wrap: word-wrap;
     }
@@ -87,7 +88,7 @@ export component GraphicsCard inherits Rectangle {
         }
         TouchArea {
             x: 0px; y: 0px; width: 44px; height: 28px; mouse-cursor: pointer;
-            accessible-role: button; accessible-label: "下一张独显";
+            accessible-role: button; accessible-label: I18n.t("gpu.next");
             clicked => { root.next(); }
             accessible-action-default => { root.next(); }
         }
@@ -98,11 +99,11 @@ export component GraphicsCard inherits Rectangle {
         Label {
             x: 0px; y: 4px; width: parent.width; height: 20px;
             text: root.live ? root.name : root.reading.issue != "" ? root.reading.issue :
-                root.reading.usage >= 0 ? "正在采样…" :
-                root.models[root.current].brand == "NVIDIA" ? "无法读取 NVIDIA 驱动数据" : "当前独显仅支持型号识别";
+                root.reading.usage >= 0 ? I18n.t("monitor.sampling") :
+                root.models[root.current].brand == "NVIDIA" ? I18n.t("gpu.driver_error") : I18n.t("gpu.model_only");
             font-size: self.text.character-count > 36 ? 11px : 12px; color: Theme.text;
         }
-        Label { x: 0px; y: 26px; width: 82px; height: 21px; text: "核心频率"; }
+        Label { x: 0px; y: 26px; width: 82px; height: 21px; text: I18n.t("gpu.clock"); }
         Label {
             x: 84px; y: 26px; width: parent.width - 84px; height: 21px;
             text: root.reading.clock == "" ? "--" : root.reading.clock;
@@ -111,11 +112,11 @@ export component GraphicsCard inherits Rectangle {
         Rectangle { x: 0px; y: 52px; height: 1px; width: parent.width; background: Theme.divider; }
         Label {
             x: 0px; y: 55px; width: 140px; height: 22px; font-size: 11px; color: Theme.muted;
-            text: root.processes.length == 0 ? "占用进程" :
-                (root.status == "" ? "占用进程" : root.status) + "  ·  " + root.processes.length;
+            text: root.processes.length == 0 ? I18n.t("gpu.processes") :
+                (root.status == "" ? I18n.t("gpu.processes") : root.status) + "  ·  " + root.processes.length;
         }
         Label { x: 140px; y: 55px; width: 52px; height: 22px; text: "PID"; font-size: 11px; horizontal-alignment: right; color: Theme.muted; }
-        Label { x: 201px; y: 55px; width: 77px; height: 22px; text: "显存"; font-size: 11px; horizontal-alignment: right; color: Theme.muted; }
+        Label { x: 201px; y: 55px; width: 77px; height: 22px; text: I18n.t("gpu.vram"); font-size: 11px; horizontal-alignment: right; color: Theme.muted; }
         if root.processes.length == 0: Label {
             x: 0px; y: 77px; height: 22px; width: parent.width; text: root.status; color: Theme.muted;
         }

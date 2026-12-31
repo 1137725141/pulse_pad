@@ -1,3 +1,4 @@
+use super::Status;
 use super::{has_pulsepad_signing_id, local_error, lock_running, Result};
 use std::{
     ffi::CString,
@@ -23,7 +24,7 @@ pub struct Bundle(TempDir);
 impl Bundle {
     pub(super) fn prepare(app: &Path, binary: NamedTempFile, archive: &Path) -> Result<Self> {
         let tmp =
-            tempfile::tempdir_in(app.parent().ok_or("无法定位应用目录")?).map_err(local_error)?;
+            tempfile::tempdir_in(app.parent().ok_or("update.app_folder")?).map_err(local_error)?;
         let staged = tmp.path().join("PulsePad.app");
         let contents = staged.join("Contents");
         for dir in ["MacOS", "Resources", "_CodeSignature"] {
@@ -55,7 +56,7 @@ impl Bundle {
             drop(out);
             let ok = child.wait().map_err(local_error)?.success();
             if !ok || !(1..=8 * 1024 * 1024).contains(&copied.map_err(local_error)?) {
-                return Err(format!("无效的应用资源 {member}"));
+                return Err(Status::Field("update.member", "member", member.to_string()));
             }
         }
         let ok = Command::new("/usr/bin/codesign")
@@ -65,7 +66,7 @@ impl Bundle {
             .map_err(local_error)?
             .success();
         if !ok {
-            return Err("应用签名与版本资源不匹配".into());
+            return Err("update.signature_mismatch".into());
         }
         let details = Command::new("/usr/bin/codesign")
             .arg("-dv")
@@ -73,7 +74,7 @@ impl Bundle {
             .output()
             .map_err(local_error)?;
         if !details.status.success() || !has_pulsepad_signing_id(&details.stderr) {
-            return Err("无法确认 PulsePad 签名标识".into());
+            return Err("update.signature_id".into());
         }
         Ok(Self(tmp))
     }
@@ -84,7 +85,7 @@ impl Bundle {
         running: &fs::Metadata,
         launch: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<()> {
-        let app = app_root(exe).ok_or("找不到应用包")?;
+        let app = app_root(exe).ok_or("update.bundle")?;
         let lock = lock_running(app, exe, running)?;
         let previous = self.0.path().join("PulsePad.app/Contents");
         let swap = |a: &Path, b: &Path| -> io::Result<()> {
@@ -100,12 +101,12 @@ impl Bundle {
         swap(&previous, &live).map_err(local_error)?;
         if let Err(e) = crate::config::sync_directory(&lock).and_then(|_| launch(exe)) {
             if let Err(err) = swap(&previous, &live) {
-                return Err(format!(
-                    "回滚失败 ({err})，旧应用保存在 {}",
-                    self.0.keep().display()
+                return Err(Status::Rollback(
+                    err.to_string(),
+                    self.0.keep().display().to_string(),
                 ));
             }
-            return Err(format!("启动失败，已恢复旧应用 ({e})"));
+            return Err(Status::Field("update.restored", "error", e.to_string()));
         }
         Ok(())
     }

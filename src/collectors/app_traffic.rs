@@ -1,6 +1,7 @@
 //! Local desktop only. Socket identities and ownership stay inside the worker.
 //! Only application labels and calendar totals reach the private checkpoint.
 use super::traffic::Bytes;
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -28,7 +29,7 @@ mod socket_stats;
 // a flow worker or enable per-connection tracking on the user's system.
 #[cfg(windows)]
 mod platform {
-    pub const COVERAGE: &str = "采样不可用";
+    pub const COVERAGE: &str = "traffic.unavailable";
     #[derive(Default)]
     pub struct Source;
     impl Source {
@@ -333,14 +334,14 @@ impl Applications {
 
     pub(super) fn rankings(&self, monthly: bool, day: u64, available: bool) -> Rankings {
         let mut caption = if available {
-            platform::COVERAGE.to_owned()
+            tr(platform::COVERAGE).to_owned()
         } else {
-            "采样不可用".into()
+            tr("traffic.unavailable").into()
         };
         if available && self.started != 0 && (monthly || self.started >= day) {
             let stamp = crate::memo::timestamp(self.started.saturating_mul(1000), true);
             if !stamp.is_empty() {
-                caption.push_str(&format!(" · {stamp} 起"));
+                caption.push_str(&format!(" · {}", msg!("traffic.since", stamp = stamp)));
             }
         }
         Rankings {

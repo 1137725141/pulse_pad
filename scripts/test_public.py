@@ -23,6 +23,22 @@ MAC_HEADER = b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01" + bytes(32)
 
 
 class Rules(unittest.TestCase):
+    def test_legal_notice_exceptions_are_content_and_path_bound(self):
+        for name in public.LEGAL_NOTICES:
+            data = (ROOT / name).read_bytes()
+            self.assertFalse(public.path_hits(name, data, set()))
+            self.assertTrue(public.path_hits(name, data + b" ", set()))
+            self.assertTrue(public.path_hits("other", data, set()))
+            self.assertIn("email", public.path_hits(name, data + EXAMPLE.encode(), set()))
+            self.assertIn("local identifier", public.path_hits(name, data, {"license"}))
+
+    def test_public_notice_hosts_do_not_cover_unreviewed_subdomains(self):
+        for host in ("gitlab.com", "www.mozilla.org", "slint.dev", "img.shields.io"):
+            self.assertFalse(public.scan("https://" + host + "/"))
+            subdomain = "private." + host
+            self.assertIn("unreviewed network endpoint", public.scan("https://" + subdomain))
+            self.assertIn("email", public.scan("private@" + host))
+
     def test_public_examples_and_project_are_allowed(self):
         for text in ("localhost", "127.0.0.1:19190", "0.0.0.0", "http://[::1]:80",
                      "http://[::ffff:127.0.0.1]:80",

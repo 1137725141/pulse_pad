@@ -1,4 +1,5 @@
 //! Laptop-only, local readings. Never part of a VPS summary.
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 mod linux;
@@ -22,29 +23,41 @@ fn percentage(value: f64, capacity: f64) -> Option<u8> {
 impl Battery {
     fn labels(&self) -> [String; 2] {
         let status = if self.discharging {
-            "电池供电"
+            tr("battery.discharging")
         } else if self.charging {
-            "充电中"
+            tr("battery.charging")
         } else {
-            "已接电源"
+            tr("battery.ac")
         };
         let mut first = format!("{}%  ·  {status}", self.charge);
         if let Some(m) = self
             .minutes
             .filter(|&m| m > 0 && m < 6000 && (self.charging || self.discharging))
         {
-            let suffix = if self.discharging { "可用" } else { "充满" };
-            first.push_str(&format!("  ·  约 {}h{:02}m {suffix}", m / 60, m % 60));
+            let suffix = if self.discharging {
+                tr("battery.left")
+            } else {
+                tr("battery.until")
+            };
+            first.push_str(&format!(
+                "  ·  {}",
+                msg!(
+                    "battery.estimate",
+                    hours = m / 60,
+                    minutes = format_args!("{:02}", m % 60),
+                    state = suffix
+                )
+            ));
         }
         let mut details = vec![];
         if let Some(power) = self.watts.filter(|&p| p > 0.05 && p < 500.) {
-            details.push(format!("功率 {power:.1} W"));
+            details.push(msg!("battery.watts", power = format_args!("{power:.1}")));
         }
         if let Some(health) = self.health.filter(|&n| n > 0) {
-            details.push(format!("健康 {health}%"));
+            details.push(msg!("battery.health", health = health));
         }
         if let Some(c) = self.cycles {
-            details.push(format!("循环 {c} 次"));
+            details.push(msg!("battery.cycles", c = c));
         }
         [first, details.join("  ·  ")]
     }
@@ -52,10 +65,18 @@ impl Battery {
 #[derive(Default)]
 pub struct Power {
     last: Option<Instant>,
-    discharging: bool,
+    reading: Option<Battery>,
     pub labels: [String; 2],
 }
 impl Power {
+    pub fn relabel(&mut self) {
+        self.labels = self
+            .reading
+            .as_ref()
+            .map(Battery::labels)
+            .unwrap_or_default();
+    }
+
     pub fn battery(&mut self, now: Instant) -> bool {
         if self
             .last
@@ -81,10 +102,10 @@ impl Power {
                     })
             };
             self.last = Some(now);
-            self.discharging = reading.as_ref().is_some_and(|r| r.discharging);
-            self.labels = reading.map(|r| r.labels()).unwrap_or_default();
+            self.reading = reading;
+            self.relabel();
         }
-        self.discharging
+        self.reading.as_ref().is_some_and(|r| r.discharging)
     }
 }
 
@@ -101,7 +122,7 @@ mod tests {
             ..Default::default()
         };
         let [line, detail] = b.labels();
-        assert_eq!(line, "45%  ·  已接电源");
+        assert_eq!(line, "45%  ·  Plugged in");
         assert!(detail.is_empty());
     }
 }

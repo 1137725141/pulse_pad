@@ -1,3 +1,7 @@
+use crate::i18n::tr;
+#[macro_use]
+mod i18n;
+mod about;
 mod agent;
 mod appearance;
 #[cfg(test)]
@@ -45,11 +49,12 @@ use std::time::{Duration, Instant};
 slint::include_modules!();
 
 enum UpdateReply {
+    Progress(update::Status),
     Checked(Option<update::Available>),
     Downloaded(update::Staged, PathBuf),
     Installed,
 }
-type UpdateResult = (String, Result<UpdateReply, String>);
+type UpdateResult = (String, Result<UpdateReply, update::Status>);
 
 const HIDDEN_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -106,6 +111,7 @@ struct Session {
     workers: Workers,
     cpu_cache: RefCell<Option<(Vec<DetailRow>, Vec<DetailRow>)>>,
     update_tag: RefCell<Option<update::Available>>,
+    update_status: RefCell<update::Status>,
     installing_update: Cell<bool>,
     running_image: update::Image,
     update_tx: std::sync::mpsc::Sender<UpdateResult>,
@@ -121,6 +127,7 @@ struct Session {
     view_paused: Cell<bool>,
     note_index: Cell<Option<usize>>,
     note_pending: Cell<bool>,
+    note_saved_here: Cell<bool>,
     copy_timer: Timer,
     dirty: Cell<bool>,
     config_dirty: Cell<bool>,
@@ -236,6 +243,7 @@ impl Session {
             workers,
             cpu_cache: Default::default(),
             update_tag: Default::default(),
+            update_status: RefCell::new("".into()),
             installing_update: Cell::new(false),
             running_image: update::identity(&std::env::current_exe()?)?,
             update_tx,
@@ -248,6 +256,7 @@ impl Session {
             occluded: Cell::new(false),
             note_index: Cell::new(None),
             note_pending: Cell::new(false),
+            note_saved_here: Cell::new(false),
             copy_timer: Timer::default(),
             dirty: Cell::new(false),
             config_dirty: Cell::new(false),
@@ -377,7 +386,7 @@ impl Session {
                 self.render_traffic(ui, monitor, ui.get_app_traffic().period);
             }
             ui.set_detail_status(if rows.is_empty() {
-                "无可见接口".into()
+                tr("net.none").into()
             } else {
                 "".into()
             });
@@ -408,25 +417,21 @@ impl Session {
     fn render_tasks(&self, ui: &App) {
         let memo = self.memo.borrow();
         self.publish_task_clock(ui, &memo);
-        let rows = memo
-            .display_order()
-            .into_iter()
-            .map(|i| {
-                let t = &memo.tasks[i];
-                TaskRow {
-                    index_key: i as i32,
-                    title: t.text.clone().into(),
-                    minutes: t.focused_minutes.min(i32::MAX as u32) as i32,
-                    starred: t.starred,
-                    due: t
-                        .deadline()
-                        .map(memo::reminder::label)
-                        .unwrap_or_default()
-                        .into(),
-                    done: t.done,
-                }
-            })
-            .collect();
+        let rows = memo.display_order().into_iter().map(|i| {
+            let t = &memo.tasks[i];
+            TaskRow {
+                index_key: i as i32,
+                title: t.text.clone().into(),
+                minutes: t.focused_minutes.min(i32::MAX as u32) as i32,
+                starred: t.starred,
+                due: t
+                    .deadline()
+                    .map(memo::reminder::label)
+                    .unwrap_or_default()
+                    .into(),
+                done: t.done,
+            }
+        });
         self.next_due.set(
             memo.tasks
                 .iter()
@@ -436,7 +441,14 @@ impl Session {
         );
         self.arm_deadline(ui, memo::now());
         ui.set_completed(memo.tasks.iter().filter(|t| t.done).count() as i32);
-        ui.set_tasks(model(rows));
+        // Only the due labels may change on a locale switch. Keep the list
+        // delegates (including any in-progress rename) when rows still match.
+        let current = ui.get_tasks();
+        if let Some(existing) = current.as_any().downcast_ref::<VecModel<TaskRow>>() {
+            update_rows_in_place(existing, rows);
+        } else {
+            ui.set_tasks(model(rows.collect()));
+        }
     }
 
     fn cancel(&self, ui: &App) {
@@ -514,7 +526,7 @@ impl Session {
             if let Some(cache) = self.browser.borrow().current.rows.as_ref() {
                 if ui.get_detail_labels().row_count() == 0 {
                     ui.set_detail_status(if cache.is_empty() {
-                        "无可读目录".into()
+                        tr("folder.empty").into()
                     } else {
                         "".into()
                     });
@@ -522,7 +534,7 @@ impl Session {
                 }
                 return;
             }
-            ui.set_detail_status("正在统计目录…".into());
+            ui.set_detail_status(tr("folder.scanning").into());
         }
         if self.workers.request(
             kind,
@@ -554,7 +566,7 @@ impl Session {
                 }
             }
             let Some(mut rows) = reply.rows else {
-                ui.set_detail_status("无法读取".into());
+                ui.set_detail_status(tr("common.unreadable").into());
                 continue;
             };
             if reply.detail != Detail::Storage {
@@ -586,9 +598,9 @@ impl Session {
                 self.browser.borrow_mut().current.rows = Some(rows.clone());
             }
             let status = match (rows.is_empty(), reply.detail) {
-                (true, _) if !reply.query.is_empty() => "没有匹配的名称",
-                (true, Detail::Cpu) => "等待下一次采样…",
-                (true, _) => "暂无可读数据",
+                (true, _) if !reply.query.is_empty() => tr("search.no_names"),
+                (true, Detail::Cpu) => tr("monitor.next"),
+                (true, _) => tr("monitor.empty_data"),
                 _ => "",
             };
             ui.set_detail_status(status.into());
@@ -795,7 +807,7 @@ impl Session {
             }
             ui.set_drawer_key(key.into());
             self.render_watches(ui);
-            ui.set_detail_status("正在采样…".into());
+            ui.set_detail_status(tr("monitor.sampling").into());
             if key == "gpu" {
                 self.refresh_gpu(ui, false);
             } else if key == "cpu" && self.selected.get() == 0 {
@@ -840,20 +852,20 @@ impl Session {
         self.dirty.set(result.is_err());
         if let Err(e) = result {
             eprintln!("PulsePad memos: {e}");
-            ui.set_status("保存失败".into());
+            ui.set_memo_error(true);
             if self.note_pending.get() {
-                ui.set_note_status("保存失败".into());
+                ui.set_note_status(tr("save.failed").into());
             }
             return false;
         }
         self.note_saved(ui);
-        ui.set_status("".into());
+        ui.set_memo_error(false);
         true
     }
 
     fn schedule_save(self: &Rc<Self>, ui: &App) {
         self.dirty.set(true);
-        ui.set_status("保存中…".into());
+        ui.set_memo_error(false);
         let weak = Rc::downgrade(self);
         self.saver.start(
             TimerMode::SingleShot,
@@ -877,10 +889,13 @@ impl Session {
     }
 
     fn page(self: &Rc<Self>, ui: &App, pad: bool, vps: bool) {
-        if !ui.get_settings() && ui.get_pad() == pad && ui.get_vps() == vps {
+        if ui.get_pad() == pad && ui.get_vps() == vps {
+            if ui.get_settings() {
+                self.toggle_settings(ui);
+            }
             return;
         }
-        if ui.get_pad() && !ui.get_settings() && !self.leave_editor(ui) {
+        if ui.get_pad() && !self.leave_editor(ui) {
             return;
         }
         self.close_search(ui);
@@ -900,14 +915,21 @@ impl Session {
         self.refresh(ui, Refresh::View);
     }
 
+    fn suspend_panels(&self, ui: &App) {
+        self.reset_drawer(ui);
+        // Settings and Mini temporarily hide the same host. Keep its unsaved
+        // quota fields alive until an explicit save, cancel or host change.
+        if ui.get_traffic_mode() != TrafficView::Budget {
+            self.clear_trend(ui);
+        }
+    }
+
     fn toggle_settings(self: &Rc<Self>, ui: &App) {
         let entering = !ui.get_settings();
-        if entering && ui.get_pad() && !self.leave_editor(ui) {
+        if entering && ui.get_pad() && !self.flush(ui) {
             return;
         }
-        self.close_search(ui);
-        self.reset_drawer(ui);
-        self.clear_trend(ui);
+        self.suspend_panels(ui);
         ui.set_settings(entering);
         if entering {
             ui.set_autostart(platform::autostart_enabled(&self.autostart_file));
@@ -944,6 +966,9 @@ impl Session {
             {
                 self.reset_drawer(ui);
             }
+        } else {
+            // A language change defers private editor text until it is visible.
+            self.relabel_memo(ui);
         }
         if let Some(d) = self.desktop.borrow().as_ref() {
             d.set_clipboard_paused(masked || self.locked.get() || ui.get_privacy_minutes() > 0);
@@ -1058,7 +1083,7 @@ impl Session {
         if matches!(action, "later10" | "later60") {
             self.dirty.set(true);
             if self.save_memo(ui) {
-                self.feedback(ui, "已设提醒");
+                self.feedback(ui, tr("reminder.set"));
             }
         } else {
             self.schedule_save(ui);
@@ -1076,7 +1101,7 @@ impl Session {
         if self.selected.get() != 0 {
             self.cancel(ui);
             self.update_rows(Vec::new());
-            ui.set_detail_status("正在采样…".into());
+            ui.set_detail_status(tr("monitor.sampling").into());
             self.request(ui);
             return;
         }
@@ -1089,8 +1114,8 @@ impl Session {
                     ui.set_detail_status(
                         match (rows.is_empty(), ui.get_process_query().trim().is_empty()) {
                             (false, _) => "",
-                            (true, false) => "没有匹配的名称",
-                            (true, true) => "等待下一次采样…",
+                            (true, false) => tr("search.no_names"),
+                            (true, true) => tr("monitor.next"),
                         }
                         .into(),
                     );
@@ -1100,11 +1125,17 @@ impl Session {
             "memory" => {
                 self.cancel(ui);
                 self.update_rows(Vec::new());
-                ui.set_detail_status("正在采样…".into());
+                ui.set_detail_status(tr("monitor.sampling").into());
                 self.request(ui);
             }
             _ => {}
         }
+    }
+
+    fn show_update(&self, ui: &App, status: impl Into<update::Status>) {
+        let status = status.into();
+        ui.set_update_status(status.text().into());
+        self.update_status.replace(status);
     }
 
     fn start_update(&self, ui: &App, install: bool) {
@@ -1113,7 +1144,7 @@ impl Session {
         }
         let repo = self.cfg.borrow().github_repo.trim().to_owned();
         if repository::slug(&repo).is_none() {
-            ui.set_update_status("请填写 GitHub 的 owner/repo".into());
+            self.show_update(ui, "update.repo");
             return;
         }
         let tag = if install {
@@ -1126,13 +1157,13 @@ impl Session {
         };
         self.installing_update.set(install);
         ui.set_updating(true);
-        ui.set_update_status(
+        self.show_update(
+            ui,
             if install {
-                "正在下载并校验…"
+                "update.fetch"
             } else {
-                "正在检查…"
-            }
-            .into(),
+                "update.checking"
+            },
         );
         let weak = ui.as_weak();
         let tx = self.update_tx.clone();
@@ -1141,16 +1172,16 @@ impl Session {
             .spawn(move || {
                 let result = if let Some(tag) = tag {
                     std::env::current_exe()
-                        .map_err(|e| e.to_string())
+                        .map_err(update::local_error)
                         .and_then(|exe| {
-                            let progress = |text: &str| {
-                                let repo = repo.clone();
-                                let message = text.to_string();
-                                let _ = weak.upgrade_in_event_loop(move |ui| {
-                                    if ui.get_updating() && ui.get_github_repo().trim() == repo {
-                                        ui.set_update_status(message.into());
-                                    }
-                                });
+                            let progress = |status| {
+                                if tx
+                                    .send((repo.clone(), Ok(UpdateReply::Progress(status))))
+                                    .is_ok()
+                                {
+                                    let _ =
+                                        weak.upgrade_in_event_loop(|ui| ui.invoke_update_ready());
+                                }
                             };
                             update::download(&repo, &tag, &exe, &progress)
                                 .map(|tmp| UpdateReply::Downloaded(tmp, exe))
@@ -1165,7 +1196,10 @@ impl Session {
         if let Err(e) = job {
             self.installing_update.set(false);
             ui.set_updating(false);
-            ui.set_update_status(format!("无法启动更新任务 ({e})").into());
+            self.show_update(
+                ui,
+                update::Status::Field("update.start_error", "error", e.to_string()),
+            );
         }
     }
 
@@ -1173,6 +1207,12 @@ impl Session {
         let Ok((repo, result)) = self.update_rx.try_recv() else {
             return;
         };
+        if let Ok(UpdateReply::Progress(status)) = result {
+            if ui.get_updating() && ui.get_github_repo().trim() == repo {
+                self.show_update(ui, status);
+            }
+            return;
+        }
         let attempted_install = self.installing_update.replace(false) || ui.get_installing();
         ui.set_updating(false);
         ui.set_installing(false);
@@ -1182,21 +1222,22 @@ impl Session {
             return;
         }
         match result {
+            Ok(UpdateReply::Progress(_)) => unreachable!(),
             Ok(UpdateReply::Checked(tag)) => {
                 let status = tag
                     .as_ref()
-                    .map(|t| format!("发现新版本 {}", t.tag))
-                    .unwrap_or_else(|| "已是最新版本".into());
+                    .map(|t| update::Status::Field("update.version", "version", t.tag.clone()))
+                    .unwrap_or_else(|| "update.latest".into());
                 ui.set_update_available(tag.is_some());
                 self.update_tag.replace(tag);
-                ui.set_update_status(status.into());
+                self.show_update(ui, status);
             }
             Ok(UpdateReply::Downloaded(tmp, exe)) => {
                 // Save both snapshots, including edits made during the download.
                 self.config_dirty.set(true);
                 self.dirty.set(true);
                 if !self.flush(ui) {
-                    ui.set_update_status("保存数据失败，更新已中止".into());
+                    self.show_update(ui, "update.save_error");
                     return;
                 }
                 // Keep the single-instance lock until the worker completes.
@@ -1205,7 +1246,7 @@ impl Session {
                 ui.set_installing(true);
                 self.refresh_gpu(ui, false);
                 ui.set_updating(true);
-                ui.set_update_status("正在替换已校验的程序…".into());
+                self.show_update(ui, "update.replacing");
                 let weak = ui.as_weak();
                 let tx = self.update_tx.clone();
                 let running = self.running_image.clone();
@@ -1229,20 +1270,22 @@ impl Session {
                 if started.is_err() {
                     ui.set_installing(false);
                     ui.set_updating(false);
-                    ui.set_update_status("无法启动更新任务，旧版本未改变".into());
+                    self.show_update(ui, "update.unchanged");
                 }
             }
             Ok(UpdateReply::Installed) => self.quit(),
             Err(e) => {
-                ui.set_update_status(e.into());
+                self.show_update(ui, e);
                 if attempted_install && !ui.get_settings() {
-                    self.feedback(ui, "更新失败，请在设置查看原因");
+                    self.feedback(ui, tr("update.failure"));
                 }
             }
         }
     }
 
     fn connect(self: &Rc<Self>, ui: &App) {
+        self.connect_language(ui);
+        self.connect_about(ui);
         // Each callback only holds a weak reference to the session. A closed
         // window can consequently release its timers, models and worker queues.
         macro_rules! bind {
@@ -1257,7 +1300,7 @@ impl Session {
         }
         self.connect_inspection(ui);
         bind!(on_folder_error, |s, w| {
-            s.feedback(&w, "无法打开文件管理器");
+            s.feedback(&w, tr("folder.open_failed"));
         });
         bind!(on_resize_frame, |s, w, height| {
             let size = window_geometry::resize(w.window(), height);
@@ -1314,14 +1357,12 @@ impl Session {
                 s.feedback(&w, &message);
             }
         });
-        bind!(on_snapshot_ready, |s, w, text| {
+        bind!(on_snapshot_ready, |s, w, incident| {
             if !w.get_masked() && s.cfg.borrow().snapshots {
                 let mut state = s.snapshots.borrow_mut();
-                state.items.insert(0, text.to_string());
+                state.items.insert(0, incident);
                 state.items.truncate(5);
-                w.set_snapshots(model(
-                    state.items.iter().map(|v| v.as_str().into()).collect(),
-                ));
+                state.display(&w);
             }
         });
         bind!(on_change_mini, |s, w, key| {
@@ -1393,10 +1434,10 @@ impl Session {
         let session = Rc::downgrade(self);
         ui.on_set_reminder(move |i, date, time, recurrence| {
             let Some(s) = session.upgrade() else {
-                return "窗口已关闭".into();
+                return "window.closed".into();
             };
             let Some(w) = s.ui.upgrade() else {
-                return "窗口已关闭".into();
+                return "window.closed".into();
             };
             s.change_reminder(&w, i, &date, &time, recurrence)
                 .err()
@@ -1432,7 +1473,7 @@ impl Session {
                     s.identities.borrow_mut().clear();
                     s.publish_pids(&w);
                     s.cpu_cache.take();
-                    w.set_detail_status("等待下一次采样…".into());
+                    w.set_detail_status(tr("monitor.next").into());
                 }
             }
         });
@@ -1447,7 +1488,7 @@ impl Session {
             w.set_github_repo(text);
             s.update_tag.take();
             w.set_update_available(false);
-            w.set_update_status("".into());
+            s.show_update(&w, "");
             s.schedule_config_save();
         });
         bind!(on_toggle_auto_check, |s, w| {
@@ -1473,7 +1514,7 @@ impl Session {
             w.set_desktop_status(
                 result
                     .err()
-                    .map(|e| format!("自启设置失败 ({e})"))
+                    .map(|e| e.to_string())
                     .unwrap_or_default()
                     .into(),
             );
@@ -1485,15 +1526,15 @@ impl Session {
             s.page(&w, false, true);
         });
         bind!(on_copy_setup, |s, w| {
-            s.copy_note(&w, remote::SETUP);
+            s.copy_note(&w, &remote::guide_command(false));
         });
         let session = Rc::downgrade(self);
         ui.on_save_budget(move |gb, day, direction| {
             let Some(s) = session.upgrade() else {
-                return "窗口已关闭".into();
+                return "window.closed".into();
             };
             let Some(w) = s.ui.upgrade() else {
-                return "窗口已关闭".into();
+                return "window.closed".into();
             };
             s.save_budget(&w, &gb, &day, direction)
                 .err()
@@ -1504,10 +1545,10 @@ impl Session {
         ui.on_configure_host(
             move |index, name, address, metrics, secret_input, public_address, delete| {
                 let Some(s) = session.upgrade() else {
-                    return "窗口已关闭".into();
+                    return "window.closed".into();
                 };
                 let Some(w) = s.ui.upgrade() else {
-                    return "窗口已关闭".into();
+                    return "window.closed".into();
                 };
                 s.configure_host(
                     &w,
@@ -1588,7 +1629,7 @@ impl Session {
                 if s.selected.get() != 0 {
                     s.cancel(&w);
                     w.set_loading(true);
-                    w.set_detail_status("正在统计根目录…".into());
+                    w.set_detail_status(tr("folder.root_scan").into());
                     s.poll_hosts(&w, true, true);
                     return;
                 }
@@ -1733,7 +1774,11 @@ impl Session {
             }
         });
         bind!(on_rename_task, |s, w, index, text| {
-            if s.memo.borrow_mut().rename(index as usize, text.as_str()) {
+            if !w.get_masked()
+                && !w.get_settings()
+                && !w.get_mini()
+                && s.memo.borrow_mut().rename(index as usize, text.as_str())
+            {
                 s.render_tasks(&w);
                 s.schedule_save(&w);
             }
@@ -1879,6 +1924,7 @@ impl Session {
                                     .unwrap_or(false);
                                 return EventResult::PreventDefault;
                             }
+                            last_press = None;
                         }
                     } else if let Some((x, _)) = mini_press.take() {
                         let session = weak.clone();
@@ -2048,6 +2094,7 @@ fn initialize(
     cfg: Config,
     memo: Memo,
 ) -> io::Result<Rc<Session>> {
+    cfg.language.initialize(ui);
     ui.global::<Theme>()
         .on_resolve_tint(|input, light, contrast| {
             appearance::readable_tint(&input, light, contrast)
@@ -2077,7 +2124,7 @@ fn initialize(
     let notes_font = theme.get_notes_font();
     let reading_font = slint::SharedString::from("PulsePad Reading");
     theme.on_label_font(move |text| {
-        if text.is_ascii() {
+        if renderer::notes_font::ui_alphabet(&text) {
             ui_font.clone()
         } else if renderer::notes_font::common(&text) {
             reading_font.clone()
@@ -2092,18 +2139,13 @@ fn initialize(
     ui.set_frameless(cfg.frameless);
     ui.set_grouped(cfg.group_processes_by_app);
     ui.set_github_repo(cfg.github_repo.as_str().into());
-    ui.set_update_status(
-        if cfg.github_repo.is_empty() {
-            "请填写 GitHub 的 owner/repo"
-        } else {
-            ""
-        }
-        .into(),
-    );
     ui.set_auto_check(cfg.auto_check_updates);
     ui.set_version(format!("v{}", update::VERSION).into());
     ui.set_note_count(memo.notes.len() as i32);
     let s = Session::new(ui, dir, autostart_file, cfg, memo)?;
+    if s.cfg.borrow().github_repo.is_empty() {
+        s.show_update(ui, "update.repo");
+    }
     ui.set_autostart(platform::autostart_enabled(&s.autostart_file));
     s.connect(ui);
     s.focus_action(ui, "init");
@@ -2222,7 +2264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::run_event_loop_until_quit()?;
     s.cancel(&ui);
     if !s.flush(&ui) {
-        return Err("PulsePad could not save changes".into());
+        return Err(tr("save.failed").into());
     }
     #[cfg(all(test, target_os = "macos"))]
     measurement.finish()?;

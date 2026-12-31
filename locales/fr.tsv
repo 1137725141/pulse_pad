@@ -1,0 +1,861 @@
+about.built	Développé avec Rust et Slint
+about.contents	Sommaire
+about.copy_document	Tout copier
+about.copyright	© Contributeurs de PulsePad
+about.failed	Navigateur inaccessible. Copiez le lien ci-dessous.
+about.issue	Signaler un problème
+about.license	Licence libre
+about.next	Suivante
+about.no_warranty	Redistribution autorisée · Sans garantie
+about.original	Textes originaux
+about.previous	Précédente
+about.repo	Dépôt GitHub
+about.star	Ajouter une étoile sur GitHub
+about.summary	Moniteur système léger et outils de productivité
+about.third	Mentions des tiers
+about.title	À propos de PulsePad
+agent.copy_local	Copier la commande locale
+agent.copy_vps	Copier la commande de mise à jour
+agent.github	Depuis GitHub. Réglages et jeton conservés.
+agent.how	Mise à jour
+agent.local_build	Version locale
+agent.no_adapter	Aucune interface disponible
+agent.no_daily	Trafic quotidien non transmis.
+agent.no_totals	Durée d'activité et trafic non transmis.
+agent.no_usage	Trafic non transmis
+agent.old	La v1.5.0 ne mesure pas le trafic. Attendez une mise à jour ou compilez localement.
+agent.paste_local	Collez à la racine du projet sur Ubuntu.
+agent.paste_vps	Sur le VPS, collez la commande avec le compte utilisé pour installer l’agent.
+agent.platform	Pour Ubuntu x86_64 installé via le guide.
+agent.reconnect	Hors ligne · actualisation au retour
+agent.release	Version stable
+agent.requires	Build Linux x86_64 requis. Jeton conservé.
+agent.totals_only	Jour et mois uniquement
+agent.update	Mettre à jour l'agent
+agent.upload	Indiquez le compte initial et l'adresse SSH.
+agent.wait	Première mesure en attente…
+alert.disk	Moins de 10 % d'espace libre sur le disque système
+alert.memory	La pression mémoire reste critique
+alert.recovered	Suivi rétabli après {elapsed}
+alert.temperature	La température du CPU reste élevée
+alert.unreachable	Suivi interrompu depuis au moins {minutes} min
+alert.usage	L'utilisation de la mémoire reste supérieure à 90 %
+backups.clear	Vider
+backups.clear_error	Suppression impossible. Vérifiez les copies.
+backups.clear_hint	Seules les copies seront effacées, pas vos données.
+backups.cleared	Copies supprimées
+backups.confirm_clear	Confirmer
+backups.empty	Jusqu'à 5 copies locales après modification
+backups.failed	Échec de la sauvegarde
+backups.focus	Arrêtez d'abord le minuteur associé
+backups.read_error	Copies illisibles
+backups.replace	Remplacer
+backups.replace_hint	Copie puis remplace toutes les tâches et notes.
+backups.restore	Restaurer
+backups.restore_error	Échec de la restauration. Vérifiez la copie.
+backups.restore_hint	Garde les favoris et le bilan de concentration.
+backups.restored	Tâches et notes restaurées
+backups.title	Tâches et notes · Copies
+battery.ac	Branché
+battery.charging	En charge
+battery.cycles	Cycles : {c}
+battery.discharging	Sur batterie
+battery.estimate	~{hours}h{minutes} {state}
+battery.health	Santé {health}%
+battery.label	Batterie · {value}
+battery.left	restantes
+battery.toggle	Afficher ou masquer les détails de la batterie
+battery.until	avant 100%
+battery.watts	Puiss. {power} W
+card.masked_app	Appli {id}
+card.memory	MÉMOIRE
+card.network	RÉSEAU
+card.storage	DISQUE /
+chart.diagnosis	Diagnostic
+chart.empty	Aucune mesure sur cette période\nActualisation automatique
+chart.gaps	Blancs = sans mesure
+chart.link	Latence
+chart.resources	Ressources
+city.hkg	Hong Kong
+city.hz	Hangzhou
+city.sel	Séoul
+city.sin	Singapour
+city.syd	Sydney
+city.tok	Tokyo
+city.tpe	Taipei
+clips.after	Vider après {value} min
+clips.clear	Vider
+clips.copied	Copié
+clips.empty	Les copies sont effacées en quittant
+clips.error	Copie impossible
+clips.expiry	Modifier la durée de conservation des extraits temporaires
+clips.favorite	Ajouter aux favoris sur cet appareil
+clips.filter	Filtrer les codes et clés probables
+clips.note	+ Note
+clips.on_exit	Vider en quittant
+clips.pause	Pause 10 min
+clips.paused	En pause. Aucune nouvelle copie enregistrée.
+clips.plain	Texte brut
+clips.removed	Retiré des favoris
+clips.requested	Copie demandée
+clips.resume	Reprise · {value}m
+clips.saved	Ajouté aux favoris
+clips.star	☆ Ajouter
+clips.starred	★ Favori
+clips.task	+ Tâche
+clips.to_note	Ajouté aux notes
+clips.to_task	Ajouté aux tâches
+clips.unstar	Retirer des favoris
+clips.warning	Filtre imparfait. Suspendez avant toute copie sensible.
+common.add	Ajouter
+common.all	Tout
+common.apply	Appliquer
+common.back	Retour
+common.back_arrow	← Retour
+common.cancel	Annuler
+common.collapse	Fermer
+common.copy	Copier
+common.hide	Masquer {value}
+common.off	Non
+common.ok	OK
+common.on	Oui
+common.open	Ouvrir
+common.previous	‹ Retour
+common.refresh	Actualiser
+common.save	Valider
+common.stop	Arrêt
+common.temporary	Temp.
+common.unavailable	Indisponible
+common.unreadable	Lecture impossible
+common.view	Afficher {value}
+cpu.core	Cœur {value}
+diagnosis.address	Adresse d'agent invalide
+diagnosis.address_next	Vérifiez l'adresse et le port dans les réglages de l'hôte.
+diagnosis.address_reason	Aucune connexion à la cible pour le moment.
+diagnosis.auth	Authentification refusée
+diagnosis.auth_next	Vérifiez que les deux jetons sont identiques.
+diagnosis.auth_reason	Le service a répondu sans données de ressources.
+diagnosis.both_failed	Aucun des deux liens ne permet de déterminer la cause.
+diagnosis.check_agent	Vérifiez les réseaux local et privé, l'agent et les événements.
+diagnosis.check_host	Vérifiez l'adresse, le port et l'état du service.
+diagnosis.connect_failed	Échec de connexion
+diagnosis.connect_timeout	Connexion expirée
+diagnosis.cpu	Charge CPU élevée
+diagnosis.cpu_next	Consultez les tendances et le classement CPU pour confirmer.
+diagnosis.cpu_reason	CPU au-dessus de 90 %. Il peut s'agir d'un pic bref.
+diagnosis.credentials	Identifiants manquants
+diagnosis.credentials_next	Modifiez le jeton ou vérifiez son fichier local.
+diagnosis.credentials_reason	Impossible de lire les identifiants de cet hôte.
+diagnosis.disk	Espace disque faible
+diagnosis.disk_free	Moins de 10 % d'espace libre à la racine.
+diagnosis.disk_next	Consultez les plus grands dossiers dans Disque.
+diagnosis.disk_used	Partition racine remplie à plus de 90 %.
+diagnosis.elevated	Pression mémoire élevée
+diagnosis.elevated_next	Comparez l'historique mémoire, le PSI et le swap disponibles.
+diagnosis.elevated_reason	La pression monte sans atteindre le seuil critique.
+diagnosis.healthy	Mesures récentes normales
+diagnosis.healthy_agent	Connecté. Résumé des ressources reçu.
+diagnosis.healthy_port	Connecté. Seul ce port est surveillé.
+diagnosis.hot	Température CPU élevée
+diagnosis.hot_next	Vérifiez la charge prolongée et le refroidissement.
+diagnosis.hot_reason	L'agent indique plus de 88°C.
+diagnosis.load	Charge CPU prolongée
+diagnosis.load_next	Comparez le classement CPU et les tendances des ressources.
+diagnosis.load_reason	Après l'alerte, la charge CPU dépasse encore 90 %.
+diagnosis.local_network	Réseau local indisponible
+diagnosis.local_next	Rétablissez le réseau local puis vérifiez l'hôte.
+diagnosis.local_reason	Aucune interface locale. Durée de panne en pause.
+diagnosis.no_connection	Cet échec ne suffit pas à conclure que l'hôte est éteint.
+diagnosis.paused	Suivi suspendu
+diagnosis.paused_next	Reprenez le suivi et attendez la prochaine mesure.
+diagnosis.paused_reason	L'état de l'hôte n'est pas évalué en pause.
+diagnosis.pressure	Pression mémoire critique
+diagnosis.pressure_next	Comparez le classement mémoire, le swap et l'historique.
+diagnosis.pressure_reason	L'agent signale une forte pression mémoire.
+diagnosis.private	Adresse privée requise
+diagnosis.private_next	Utilisez l'IP privée de l'agent. Le port public mesure la latence.
+diagnosis.private_reason	L'adresse est hors du réseau privé autorisé.
+diagnosis.public	Échec de la liaison publique
+diagnosis.public_next	Vérifiez le port public et votre route réseau.
+diagnosis.public_reason	Ressources reçues, échec du contrôle public.
+diagnosis.ram	Mémoire très sollicitée
+diagnosis.ram_next	Vérifiez tendances et processus. L'usage ne mesure pas l'attente.
+diagnosis.ram_reason	Pression inconnue. Alerte basée sur l'utilisation.
+diagnosis.relay	Connexion via relais
+diagnosis.relay_next	Vérifiez la latence. Un relais seul n'indique pas de panne.
+diagnosis.relay_reason	Le relais utilisé peut allonger le trajet.
+diagnosis.review	Consultez les variations et échecs dans l'historique.
+diagnosis.service	Erreur du service de l'agent
+diagnosis.service_next	Vérifiez le port, la version de l'agent et les journaux.
+diagnosis.service_reason	Port accessible, aucun résumé exploitable.
+diagnosis.silent	Connecté, aucun octet reçu
+diagnosis.silent_next	Choisissez un service qui envoie des données en premier.
+diagnosis.silent_reason	Avec un proxy ou tunnel, le temps TCP peut être trompeur.
+diagnosis.slow	Latence élevée
+diagnosis.slow_next	Consultez la courbe sur 5 min et les statistiques sur 24 h.
+diagnosis.slow_reason	Connecté. Une mesure seule ne permet pas d'identifier la cause.
+diagnosis.stale	Données périmées
+diagnosis.stale_next	Vérifiez l'heure et l'agent puis attendez de nouvelles données.
+diagnosis.stale_reason	Mesure trop ancienne ou horloges décalées.
+diagnosis.timeout	Délai de réponse dépassé
+diagnosis.timeout_next	Vérifiez l'état et la charge de l'agent puis la latence.
+diagnosis.timeout_reason	TCP établi, réponse incomplète dans le délai imparti.
+diagnosis.unreachable	Liaison privée indisponible
+diagnosis.unreachable_next	Vérifiez les deux connexions privées et l'agent.
+diagnosis.unreachable_reason	Le port public a répondu récemment, l'agent est injoignable.
+diagnosis.wait	En attente de données
+diagnosis.wait_next	Mise à jour après la première requête.
+diagnosis.wait_public	Aucun test public récent. Revenez à la vue d'ensemble.
+diagnosis.wait_reason	Aucune mesure de liaison pour l'instant.
+diagnosis.warm	Démarrage de l'agent
+diagnosis.warm_next	Attendez la prochaine mesure automatique.
+diagnosis.warm_reason	Connecté. En attente du premier résumé complet.
+disk.deltas	Libre · jour {today}   7j {week}
+event.agent	Joignable. Vérifiez le service de l'agent.
+event.auth	Échec d'authentification
+event.cpu	CPU au-dessus de 90 % pendant 1 minute
+event.cpu_below	CPU sous 85 %
+event.direct	Du relais à la liaison directe
+event.disk	Disque utilisé à plus de 90 %
+event.disk_normal	Espace disque rétabli
+event.down	Suivi interrompu
+event.duration	Interruption de {elapsed}
+event.empty	Aucun événement depuis 24 h
+event.estimate	Prévu {used} / {limit} GB
+event.forecast	Prévision de {used}, risque de dépasser {limit} GB
+event.high_cpu	Charge CPU élevée
+event.low_cpu	CPU revenue à la normale
+event.low_disk	Espace disque insuffisant
+event.may_exceed	Dépassement du quota prévu
+event.minute	Plus de 90 % pendant 1 min
+event.percent	{tier} % du quota utilisé
+event.ping	Privé  {before} → {after} ms
+event.quota	{tier} % du quota · {used} / {limit} GB
+event.recent	Activité
+event.relay	Passage par un relais
+event.root_high	Racine utilisée à plus de 90 %
+event.root_low	Racine sous 85 %
+event.route	Changement de relais
+event.three	3 échecs de connexion consécutifs
+event.token	Joignable. Actualisez le jeton de l'hôte.
+event.total	24 h · {value}
+event.up	Suivi rétabli
+event.used	Utilisé {used} / {limit} GB
+focus.active	Concentration
+focus.another	Nouvelle session
+focus.break_over	La pause est finie. Prêt à reprendre ?
+focus.complete	Aujourd'hui : {rounds} × · {time} min\nSessions terminées uniquement
+focus.confirm	Confirmer la relance
+focus.control	Pause, reprise et arrêt dans Mini.
+focus.day	{value}
+focus.explain	Lancez dans Mini et validez la tâche à la fin.
+focus.finished	Terminé. Validez ou faites une pause dans Mini.
+focus.length	Durée de la session
+focus.recent	Bilan des 7 derniers jours
+focus.replace	Le minuteur s'arrêtera. Cliquez à nouveau pour confirmer.
+focus.return	Au minuteur
+focus.rounds.one	{count} session
+focus.rounds.other	{count} sessions
+focus.short	{rounds} × · {time}m ›
+focus.start	Se concentrer
+focus.stats	Bilan ›
+focus.time_up	Session terminée. Faites une pause.
+focus.title	Focus
+focus.today	Jour {rounds} × · {time}m ›
+focus.totals	Tâche : {task} min · Jour : {today} min
+focus.week	Bilan sur 7 jours
+folder.copy	Copier
+folder.copy_desc	Copier le chemin du dossier actif
+folder.empty	Aucun dossier lisible
+folder.invalid	Le chemin contient des octets non textuels
+folder.open_desc	Ouvrir le dossier dans le gestionnaire de fichiers
+folder.open_failed	Impossible d'ouvrir le gestionnaire de fichiers
+folder.root	Racine
+folder.root_scan	Analyse de la racine…
+folder.scanning	Analyse des dossiers…
+folder.stopped	Arrêt. Actualisez pour réessayer.
+folder.up	← Haut
+gpu.clock	Fréquence
+gpu.device	GPU dédié · {value}
+gpu.discrete	Dédié
+gpu.driver_error	Données du pilote NVIDIA illisibles
+gpu.idle	Aucun processus sur ce GPU
+gpu.incomplete	Données de processus incomplètes
+gpu.model_only	Seul le modèle du GPU est disponible
+gpu.next	GPU suivant
+gpu.no_processes	Processus indisponibles
+gpu.not_loaded	Pilote NVIDIA non chargé ou inaccessible
+gpu.nvml	Échec du chargement de NVIDIA NVML
+gpu.offline	Indisponible
+gpu.permission	Accès au GPU NVIDIA refusé
+gpu.processes	Processus GPU
+gpu.some	Liste partielle
+gpu.version	Versions NVIDIA et NVML incompatibles
+gpu.vram	VRAM
+host.enter_address	Saisissez l'adresse et le port éventuel
+host.existing_service	Utilisez un service public, jamais le port de l'agent
+host.exists	Adresse déjà ajoutée
+host.limit	Limite de 3 hôtes
+host.name_length	Nom limité à 32 caractères
+host.permissions	Échec de l'enregistrement. Vérifiez les droits.
+host.port_range	Choisissez un port entre 1 et 65535
+host.public_required	Indiquez l'hôte ou l'IP publique et le port
+host.retry	Revenez à la liste et réessayez
+host.return_usage	Revenez aux réglages du trafic
+host.select	Sélectionnez un hôte
+host.select_agent	Sélectionnez un hôte avec agent
+host.token_changed	Adresse modifiée. Ressaisissez le jeton.
+host.token_invalid	Vérifiez le jeton. Espaces interdits.
+host.token_required	Saisissez un jeton ou mesurez la latence seule
+host.unmask	Désactivez d'abord le masque de confidentialité
+link.agent	Agent
+link.coverage	{value} · vide si absent
+link.diagnose	Bilan
+link.invalid	Vérifier
+link.latency	Latence
+link.next	Voir le prochain changement de route
+link.offline	Hors ligne
+link.overview	Aperçu
+link.primary	Principal
+link.private	Privé
+link.public	Public
+link.resources	Charge
+link.short	‹ Retour aux 5 min
+link.silent	Muet
+link.timeout	Délai
+link.wait	Mesure de la latence…
+mask.app	Appli {value}
+mask.directory	Dossier {value}
+mask.process	Processus {value}
+memo.clips	Presse-pap.
+memo.notes	Notes
+memo.search	Rechercher partout
+memo.tasks	Tâches
+metric.disk	Disque
+metric.peak	Pic {value}
+metric.ram	RAM
+mini.again	Refaire
+mini.break_end	Fin pause
+mini.break_time	Pause de 5 min
+mini.cancel	Annuler les modifications
+mini.done	Fini
+mini.duration	Durée en minutes, de 1 à 99
+mini.edit	Régler la durée
+mini.end	Terminer la session
+mini.finish	Terminer la tâche
+mini.focus	Minuteur
+mini.focus_end	Terminé
+mini.minutes	min
+mini.pause	Suspendre la session · {value}
+mini.repeat	Relancer une session
+mini.reset	Réinit.
+mini.rest	Pause
+mini.restart	Relancer
+mini.resume	Reprendre la session · {value}
+mini.start	Démarrer la session · {value}
+mini.stop	Arrêter le minuteur
+monitor.empty	Choisissez des cartes dans Réglages
+monitor.empty_data	Pas encore de données
+monitor.next	Prochaine mesure en attente…
+monitor.sampling	Mesure…
+nav.close	Fermer
+nav.dark	Passer en mode sombre
+nav.drag	Déplacer par glisser · Double-clic pour Mini
+nav.light	Passer en mode clair
+nav.memo	Mémo
+nav.mini	Passer en mode Mini
+nav.monitor	Suivi
+nav.pin	Garder au premier plan
+nav.restore	Quitter le mode Mini
+nav.settings	Réglages
+nav.unpin	Ne plus garder au premier plan
+net.details	Détails réseau
+net.interface	Interface
+net.live	En direct
+net.none	Aucune
+net.offline	{name} (hors ligne)
+net.received	Total reçu
+net.sent	Total envoyé
+net.unsaved	{label} · temp.
+net.uptime	Actif {value}
+notes.body	Contenu de la note
+notes.chars.one	{count} caractère
+notes.chars.other	{count} caractères
+notes.delete	Supprimer la note
+notes.edit	Modifier
+notes.empty	Notez une commande, une idée, un extrait
+notes.hint	La première ligne sert de titre. Notez une idée, une commande ou un extrait…
+notes.markdown	Aperçu Markdown
+notes.new	+ Créer
+notes.no_preview	Rien à prévisualiser
+notes.pin	Épingler la note
+notes.pinned	Épinglée
+notes.preview	Aperçu
+notes.saved	Enregistré à {time}
+notes.total.one	{count} note
+notes.total.other	{count} notes
+notes.truncated	Aperçu abrégé. Passez en édition pour tout voir.
+notes.undo	Annuler
+notes.untitled	Note sans titre
+notes.updated	Modifié à {time}
+opacity.clear	Léger
+opacity.dark	Opacité nuit
+opacity.light	Opacité jour
+opacity.mid	Moyen
+opacity.strong	Fort
+opacity.title	Opacité de la fenêtre
+opacity.unsupported	Transparence indisponible. Choix gardé.
+policy.button	Alertes
+policy.delay	Alerter après une coupure continue
+policy.hint	Journal seul : coupures et reprises, après enregistrement.
+policy.log	Journal
+policy.quiet	Silence · 22:00–07:00
+policy.quota	Alertes de quota et prévision
+policy.resources	Alertes CPU et disque
+policy.restore	Alerte au rétablissement stable
+policy.title	Alertes
+pressure.critical	Critique
+pressure.high	Élevée
+privacy.desc	Contenu masqué. Presse-papiers en pause.
+privacy.disable	Afficher
+privacy.hidden	Masqué
+privacy.mask	Mode privé
+privacy.notification	Nouveau rappel · contenu masqué
+privacy.shortcut	Mode privé · Ctrl ou Commande + Maj + P
+privacy.title	Mode privé activé
+process.changed	Processus terminé ou identité modifiée
+process.confirm	Fin ?
+process.copy	Copier le nom
+process.denied	Arrêt du processus non autorisé
+process.end	Arrêter le processus
+process.exited	Processus déjà terminé
+process.failure	Impossible d'arrêter le processus
+process.no_window	Aucune fenêtre à fermer
+process.protected	Processus protégé
+process.sent	Demande d'arrêt envoyée
+process.unknown	Processus inconnu
+quality.latency	Moy. {mean} ms\nP95 ≤ {p95} ms
+quality.none	Moy. —\nP95 —
+quality.stats	OK {rate} % · n={count}\n{latency}\nCoupures {drops} · Max {longest}\nDurée {span}
+quota.both	Total
+quota.day_range	Choisissez un jour de 1 à 31
+quota.direction	Choisissez le trafic à compter
+quota.down	Récep.
+quota.download	Réception
+quota.edit	Modifier
+quota.estimate	{state} {amount} · {per_day}/j
+quota.forecast_over	Excès prévu
+quota.forecast_total	Prévision
+quota.gb	Quota Go
+quota.help	Alertes à 80 et 95 %. Mois courts : remise à zéro le dernier jour.
+quota.invalid	Entrez un entier entre 0 et 1000000
+quota.left	Reste
+quota.month_start	{state} {amount} · Remise à zéro le 1er
+quota.monthly	{amount} GB/mois
+quota.need_daily	Jour personnalisé réservé aux données quotidiennes
+quota.off	Désactiver
+quota.over	Excès
+quota.partial	Jours manquants · Remise à zéro dans {days} j
+quota.renews	{state} {amount} · Réinit. dans {days} j
+quota.reset	Jour (1–31)
+quota.save	Enregistrer
+quota.set	Fixer un quota
+quota.title	Quota mensuel
+quota.total	Total
+quota.up	Envoi
+quota.upload	Envoi seul
+quota.wait	{per_day}/j · Prévision après 3 jours
+quota.wait_data	En attente des données de trafic
+rank.apps	Top 10 applis
+rank.by_app	Applis
+rank.by_pid	PID
+rank.processes	Top 10 PID
+rank.root	Racine / Top 5
+reminder.custom	Autre date
+reminder.date	Date · AAAA-MM-JJ
+reminder.due	{count} tâches à échéance · {first}
+reminder.enter_date	Date du rappel
+reminder.enter_time	Heure du rappel
+reminder.future	Choisissez une heure à venir
+reminder.gone	Tâche terminée ou supprimée
+reminder.invalid	Saisissez une date et une heure valides
+reminder.later10	Reporter de 10 min
+reminder.later60	Reporter d'une heure
+reminder.local_time	Heure locale. Rappels manqués au lancement.
+reminder.notification	Rappel · {first}
+reminder.now	Tâche à échéance
+reminder.remove	Supprimer
+reminder.save	Enregistrer
+reminder.set	Rappel créé
+reminder.time	Heure · 24 h
+reminder.title	Rappel
+reminder.today	Aujourd'hui
+reminder.tomorrow	Demain
+remote.address	Vérifier l'adresse
+remote.agent	Vérifier l'agent
+remote.auth	Jeton invalide
+remote.failed	Injoignable
+remote.local_network	Réseau local coupé
+remote.lost	Déconnecté
+remote.need_private	Entrez l'adresse privée Tailscale de l'agent
+remote.private	IP privée requise
+remote.refresh	Actualisation
+remote.response	Réponse invalide
+remote.timeout	Délai dépassé
+remote.token	Vérifier le jeton
+remote.unreachable	Lien privé coupé
+repeat.daily	Par jour
+repeat.once	Une fois
+repeat.weekdays	Lun–ven
+repeat.weekly	Par sem.
+route.direct	Direct
+route.peer	Via pair
+route.relay	Relais
+save.failed	Échec de l'enregistrement
+save.retry	Échec de l'enregistrement. Réessayez.
+save.saving	Enregistrement…
+search.apps	Chercher une appli
+search.clip	Copie
+search.close	Fermer la recherche
+search.empty	Aucun résultat
+search.hint	Chercher tâches, notes, copies…
+search.name	Chercher par nom
+search.no_names	Aucun nom correspondant
+search.note	Note
+search.processes	Chercher un processus
+search.start	Tapez puis Entrée pour ouvrir le premier
+search.task	Tâche
+service.account	Exécutez la commande dans votre propre session.
+service.address	Agent
+service.backup	Sauvegarde du programme existant impossible.
+service.backup_manual	Restaurez manuellement cette sauvegarde
+service.busy	Port 19190 occupé. Arrêtez l’ancien agent au premier plan avec Ctrl+C dans son terminal puis réinstallez-le.
+service.check	Vérification de Tailscale et de systemd…
+service.compat	Vérification du trafic quotidien et de la compatibilité du système…
+service.confirm	Vérification du démarrage automatique et de l’écoute privée…
+service.conflict	Une configuration différente existe déjà. Vérifiez le service et l’adresse Tailscale.
+service.custom	Paramètres personnalisés détectés. Mise à jour annulée.
+service.denied	Impossible d’activer linger. Contactez l’administrateur.
+service.disabled	Démarrage automatique non confirmé.
+service.download	Téléchargement (connexion sous 10 s, 3 min maximum)
+service.enable	Configuration du démarrage et de la reprise automatiques en arrière-plan…
+service.existing	L’agent installé est conservé. Consultez la procédure de mise à jour dans la consommation de données.
+service.exists	Le fichier existe déjà. L’original a été conservé.
+service.fetch	Échec du téléchargement. Vérifiez la connexion du VPS à GitHub puis réessayez.
+service.hash	Vérification du SHA-256 local…
+service.hash_missing	Somme de contrôle locale manquante.
+service.incompatible	Version incompatible ou sans trafic quotidien. Service conservé. Utilisez une version compatible ou attendez la mise à jour.
+service.installed	Installation terminée. Enregistrez l’adresse et le jeton avant de quitter SSH. L’agent restera actif.
+service.key	Vérifiez le fichier du jeton. Le jeton a été conservé.
+service.key_lost	Le jeton du service est manquant. Restaurez-le d’abord.
+service.key_mode	Réglez d’abord les permissions du fichier du jeton sur 600.
+service.linger	Activation de linger pour maintenir le service après la déconnexion SSH.
+service.listener	Rétablissez le service sur son adresse privée avant la mise à jour.
+service.login	Connectez-vous d’abord à Tailscale.
+service.mismatch	Échec du contrôle SHA-256. Programme d’origine conservé.
+service.missing	Exécutable de l’agent introuvable. Mise à jour annulée.
+service.need	Installez d’abord
+service.no_ip	Aucune adresse IPv4 Tailscale locale. Opération arrêtée.
+service.no_service	Service du guide introuvable. Vérifiez le compte d’installation et l’état du service.
+service.not_ready	Service en attente de confirmation. Vérifiez avec
+service.permissions	Vérifiez l’agent installé et ses permissions.
+service.port	Impossible de vérifier le port de l’agent.
+service.private	Jeton (à garder secret)
+service.read_key	Pour lire le jeton dans un terminal privé, exécutez
+service.reload	Des changements sont en attente. Vérifiez le service avant la mise à jour.
+service.restart	Mise à jour et redémarrage de l’agent…
+service.restored	Programme précédent restauré. Redémarrage du service.
+service.rollback	Le nouveau service ne démarre pas. Restauration en cours.
+service.same	Cet agent est déjà installé. Aucun remplacement nécessaire.
+service.same_name	Un service du même nom existe déjà. Il a été conservé.
+service.status	Vérifiez le service avec
+service.system	Ubuntu x86_64 est requis.
+service.systemd	Accès à systemd impossible. Ouvrez une session SSH classique.
+service.unknown	Opération inconnue.
+service.updated	Mise à jour terminée. Jeton et réglages conservés. Consultez le trafic dans PulsePad.
+service.updating	Mise à jour en cours. Réessayez plus tard.
+service.verify	Impossible de vérifier le service actuel.
+settings.alerts	Alertes de ressources
+settings.alerts_off	Désactivées
+settings.alerts_on	Activées
+settings.appearance	Apparence
+settings.auto_interface	Détecter l'interface active
+settings.background	VPS en arrière-plan · 30 s
+settings.cards	Cartes
+settings.disk	Stockage /
+settings.gpu	GPU dédié
+settings.high_pressure	Alerte après 10 s de pression critique. Sinon, au-delà de 90 % utilisés pendant 10 s.
+settings.high_usage	Alerte après 10 s au-dessus de 90 % d'utilisation.
+settings.history	Sauvegardes
+settings.host_policy	Réglez les alertes en modifiant chaque VPS.
+settings.interface	Interface réseau
+settings.language	Langue
+settings.language_menu	Choisir une langue
+settings.login	À la connexion
+settings.manual	Manuel
+settings.mask	Masque
+settings.masked_shortcut	Mode privé · Ctrl/Cmd+Maj+P
+settings.metrics	Indicateurs
+settings.mini	Mode Mini
+settings.mini_help	Bouton − ou double-clic sur la barre. Cliquez sur un indicateur pour les détails.
+settings.monitor	Mesures
+settings.move	Placer {value} en tête
+settings.network	Réseau et alertes
+settings.network_card	Réseau
+settings.preset	CPU + RAM
+settings.preset_only	Afficher seulement CPU et mémoire
+settings.presets	Préréglages
+settings.pressure	Priorité à la pression mémoire
+settings.privacy	Mémo et vie privée
+settings.ram	Mémoire
+settings.refresh	Fréquence
+settings.scale	Zoom
+settings.show_all	Afficher toutes les cartes
+settings.snapshots	Captures
+settings.speed	Débit
+settings.startup	Démarrage
+settings.timer	Minuteur
+settings.updates	Mises à jour
+settings.visible	Cartes
+setup.autostart	En arrière-plan · démarrage et reprise auto
+setup.copy	Copier la commande d'installation
+setup.fill	Saisissez adresse et jeton. IP publique facultative.
+setup.guide	Guide
+setup.join	Reliez PC et VPS au même réseau Tailscale.
+setup.latency	Latence · TCP ou premier octet
+setup.paste	Collez sur le VPS pour détecter son IP privée.
+setup.platform	Ressources · Ubuntu x86_64
+setup.secret	Fermez SSH ensuite. Gardez le jeton secret.
+setup.service	Utilisez SSH par exemple. Rien à installer.
+snapshot.cpu	CPU {cpu}% · sur 10 s
+snapshot.metrics	CPU {cpu} · RAM {memory} · Disque {disk}
+snapshot.ram	Pression critique · 10 s
+snapshot.ranking	Top {metric}
+snapshot.space	Libre {delta} · sur 1 min
+snapshot.summary	Résumé seul
+snapshot.swap	Swap +{delta} MiB · sur 1 min
+snapshots.help	Charge, pression mémoire ou perte d'espace. Fenêtre visible et sans masque uniquement. Rien sur disque.
+snapshots.last	Incidents · 5 derniers instantanés
+snapshots.live	Retour au classement en direct
+snapshots.view	Instantanés · {value}
+startup.cpu	Afficher le CPU dans la barre
+startup.error	Échec du démarrage automatique ({value})
+startup.login	Lancer à la connexion
+startup.no_tray	Sans icône de barre, fermer quitte l'appli.
+startup.tray	Réduire dans la zone de notification
+stats.cursor	Moy. {mean}%    Pic {peak}%
+stats.delta	{change} pt
+stats.empty	Aucune mesure sur cette période
+stats.note	Pic {stamp} · {minutes} min mesurées
+stats.samples.one	{count} relevé
+stats.samples.other	{count} relevés
+stats.single	1 relevé
+stats.summary	Moy. {mean}%   Pic {peak}%   {change}
+storage.free	{value} libres
+swap.off	Swap désactivé
+swap.unknown	Swap indisponible
+tasks.add	Ajouter une tâche
+tasks.clear	Effacer finies
+tasks.clock	Rappel et concentration
+tasks.clock_for	Rappel et concentration · {value}
+tasks.delete	Supprimer la tâche
+tasks.edit	Modifier la tâche
+tasks.empty	Ajoutez une première tâche ci-dessus
+tasks.left	Reste : {value}
+tasks.pin	Épingler la tâche
+tasks.placeholder	Saisir une tâche puis Entrée…
+theme.accent	Accent
+theme.blue	Bleu océan
+theme.choose	Couleur d'accentuation personnalisée
+theme.color	Couleur
+theme.contrast	Contraste élevé
+theme.custom	Choisir
+theme.dark	Sombre
+theme.fade	Atténuer au départ du pointeur
+theme.hex	Valeur RVB hexadécimale
+theme.light	Clair
+theme.orange	Ambre
+theme.system	Système
+theme.teal	Turquoise
+theme.violet	Lavande
+time.ago	Il y a {value}
+time.days_hours	{days}j {hours}h
+time.host_week	7 jours · heure du serveur
+time.hours_minutes	{hours}h {minutes}min
+time.last_day	Hier {time}
+time.min	{value} min
+time.min_sec	{minutes} min {seconds} s
+time.minutes_ago	Il y a {value} min
+time.month	Mois
+time.now	Actuel
+time.seconds	{seconds} s
+time.seconds_ago	Il y a {value} s
+time.short_date	{day}/{month}
+time.today	Auj.
+time.week	7 jours
+traffic.avg	{value} · moy. 5 s · Détails ›
+traffic.by_app	Trafic par appli · {value}
+traffic.coverage	{value}/7 jours
+traffic.down	↓ Récept.
+traffic.downloads	↓ Top 5 réceptions
+traffic.no_down	Aucune réception d'appli
+traffic.no_up	Aucun envoi d'appli
+traffic.none	Aucune appli active détectée
+traffic.partial	Partiel · Détails ›
+traffic.proxy	Proxy parfois à part : les totaux peuvent différer.
+traffic.rates	Top 5 · Débit
+traffic.scope	Liens connus. Proxy parfois à part.
+traffic.scope_action	Voir les données comptées
+traffic.seven	Total sur 7 j
+traffic.since	Depuis {stamp}
+traffic.tcp	Mesures TCP
+traffic.tcp_udp	Mesures TCP/UDP
+traffic.total	Trafic total de {value}
+traffic.unavailable	Indisponible
+traffic.unsupported	Débit par application indisponible
+traffic.up	↑ Envoi
+traffic.uploads	↑ Top 5 envois
+tray.mini	Mode Mini
+tray.quit	Quitter
+tray.toggle	Afficher / Masquer
+trend.first_byte	1er octet
+trend.summary	Moy. {mean} · Gigue {jitter} · Échecs {fails}
+update.app_folder	Dossier de l'application introuvable
+update.auto	Vérifier au lancement
+update.bad_list	Liste de contrôle invalide ou trop volumineuse
+update.bundle	Paquet de l'application introuvable
+update.busy	Mise à jour déjà en cours
+update.changed	Version modifiée. Vérifiez à nouveau.
+update.check	Vérifier
+update.checking	Recherche…
+update.connection	Connexion impossible. Vérifiez réseau, proxy et certificats.
+update.downloading	Téléchargement · {asset}…
+update.duplicate	Fichier en double : {asset}
+update.early	Fin prématurée de la mise à jour ({status})
+update.failure	Échec de la mise à jour. Voir Réglages.
+update.fetch	Téléchargement et vérification…
+update.found	Nouvelle version
+update.get_list	Récupération des sommes de contrôle…
+update.hash_duplicate	Somme de contrôle invalide ou en double
+update.hash_format	Format de somme de contrôle invalide
+update.hash_missing	Somme de contrôle absente pour {wanted}
+update.hashing	Vérification SHA-256 · {asset}…
+update.incomplete	Téléchargement incomplet. Réessayez.
+update.install	Installer et relancer
+update.interrupted	Téléchargement interrompu. Vérifiez le réseau puis réessayez.
+update.invalid	Informations de version invalides
+update.invalid_version	Numéro de version invalide
+update.io_error	Échec de l'opération sur le fichier ({error})
+update.large	Fichier de mise à jour trop volumineux
+update.latest	Vous êtes à jour
+update.launch	Lancement de la nouvelle version…
+update.list_format	Format du fichier de contrôle invalide
+update.list_unique	La version doit contenir un seul SHA256SUMS.txt
+update.location	Dossier d'installation introuvable
+update.member	Ressource d'application invalide : {member}
+update.mismatch	Échec de la vérification SHA-256
+update.missing	Paquet de mise à jour absent pour cette plateforme
+update.platform	Aucune mise à jour pour cette plateforme
+update.private	GitHub · Masqué
+update.program	mise à jour
+update.progress	Téléchargement · {asset}{percent} · {size} MiB
+update.read	Impossible de lire les informations de version
+update.replaced	Programme modifié. Redémarrez PulsePad.
+update.replacing	Installation de la mise à jour vérifiée…
+update.repo	Indiquez le dépôt GitHub (owner/repo)
+update.repository	Adresse du dépôt invalide
+update.resources	ressources
+update.restored	Échec du lancement. Ancienne version restaurée ({error})
+update.rollback	Échec de restauration ({error}). Ancienne version dans {path}
+update.save_error	Enregistrement impossible. Mise à jour annulée.
+update.signature_id	Impossible de vérifier l'identité de signature de PulsePad
+update.signature_mismatch	La signature ne correspond pas aux ressources de version
+update.start_error	Impossible de lancer la mise à jour ({error})
+update.start_timeout	Délai de démarrage dépassé
+update.timeout	Délai de connexion ou de lecture dépassé
+update.unchanged	Échec du lancement. Version précédente inchangée.
+update.verify	Vérification de la signature…
+update.version	Nouvelle version : {version}
+update.window	Vérification de la nouvelle fenêtre…
+update.window_error	Échec de la nouvelle fenêtre ({status})
+vps.actions	Actions du serveur
+vps.add	+ Ajouter
+vps.address	Adresse
+vps.agent	Agent
+vps.commands	Installation ›
+vps.confirm	Supprimer ?
+vps.connect	Relier l'agent : ressources et processus ›
+vps.copy_private	Copier IP privée
+vps.copy_public	Copier IP publique
+vps.delete	Confirmer
+vps.disk	DISQUE
+vps.edit	Modifier
+vps.events	Journal
+vps.events_link	Journal ›
+vps.extra	Agent : ressources et 10 premiers processus
+vps.first	Ajoutez votre premier serveur
+vps.hide_traffic	Masquer
+vps.hostname	Hôte ou IP:port
+vps.hosts	Hôtes · {value} / 3
+vps.how	Configurer l'agent ›
+vps.keep	Vide si l'adresse ne change pas
+vps.latency	Latence seule
+vps.limit	Mesurez la latence TCP de 3 hôtes maximum
+vps.local_secret	Réseau privé. Jeton conservé en local.
+vps.methods	Réponse : 1er octet · Connexion : TCP
+vps.name	Nom
+vps.new	Ajouter un hôte
+vps.no_reply	Aucune réponse · choisir un service qui répond d'abord (SSH)
+vps.optional	Facultatif · adresse par défaut
+vps.paste	Collez le jeton de l'agent
+vps.pause	Suspendre
+vps.paused	En pause
+vps.port	Facultatif · hôte:port existant
+vps.private	Privé
+vps.private_route	IP Tailscale · port 19190
+vps.proxy	Proxy
+vps.proxy_byte	Proxy : délai du 1er octet, sans agent.
+vps.proxy_ssh	Proxy : indiquez hôte et port SSH publics.
+vps.public	TCP public
+vps.public_trend	Voir la latence publique
+vps.recent	Voir l'activité récente ›
+vps.refresh	Actualiser
+vps.region	Via {value}
+vps.remove	Supprimer
+vps.remove_secret	Le passage au mode latence seule supprime le jeton enregistré.
+vps.resources	Ressources
+vps.resume	Reprendre
+vps.sampled	Il y a {value}
+vps.tap	Cliquez sur la latence · Diagnostic dans le menu
+vps.token	Jeton
+vps.traffic	Trafic ›
+vps.trend	Voir l'historique de latence
+vps.trends	Courbes
+vps.tunnel	Tunnel
+vps.updated	Il y a {value}
+vps.uptime	Actif {value}
+vps.use_ssh	Port existant (SSH). Par défaut : 19190.
+vps.wait	Mesure…
+vps.wait_data	En attente
+watch.last	60 s · {value}
+watch.limit	Limite de 3. Retirez d'abord un suivi.
+watch.oldest	{identity} · Plus ancien {life}
+watch.persist	Épinglez une appli pour conserver son suivi
+watch.pin	+ Épingler
+watch.pins	Épinglés · {value} / 3
+watch.processes.one	{count} processus
+watch.processes.other	{count} processus
+watch.runtime	{identity} · Actif {life}
+watch.session	Suivi jusqu'à la fermeture de PulsePad
+watch.stopped	Arrêté ou indisponible
+watch.unpin	Retirer
+window.always_on_top	Toujours au premier plan
+window.closed	Fenêtre fermée
+window.hide	Masquer sur les côtés
+window.pass	Clics traversants
+window.pass_once	Clics traversants · session
+window.pass_restore	Relancez ou tapez Ctrl/Cmd+Maj+X
+window.passing	Clics traversants activés
+window.restored	Contrôle de la souris rétabli
+window.snap	Aligner sur les bords
+window.unsupported	Non pris en charge

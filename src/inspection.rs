@@ -1,4 +1,5 @@
 //! Local, user-initiated inspection. Never use display text as a file path or PID.
+use crate::i18n::tr;
 use crate::{App, DetailRow, Inspection, Session};
 use slint::{ComponentHandle, Model, TimerMode};
 use std::{
@@ -144,13 +145,13 @@ impl Session {
                 if let Some(text) = path.to_str() {
                     ui.invoke_copy_reading(text.into());
                 } else {
-                    self.feedback(ui, "路径含非文本字符");
+                    self.feedback(ui, tr("folder.invalid"));
                 }
             }
             "cancel" => {
                 self.browser.borrow_mut().stopped = true;
                 self.cancel(ui);
-                ui.set_detail_status("已停止统计，点刷新重试".into());
+                ui.set_detail_status(tr("folder.stopped").into());
             }
             _ => {}
         }
@@ -253,7 +254,7 @@ impl Session {
                 } else if let Some(text) = path.to_str() {
                     ui.invoke_copy_reading(text.into());
                 } else {
-                    s.feedback(&ui, "路径含非文本字符");
+                    s.feedback(&ui, tr("folder.invalid"));
                 }
                 return;
             }

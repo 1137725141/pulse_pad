@@ -1,4 +1,5 @@
 //! Opt-in health checks. A slow resolver can occupy at most one worker per item.
+use crate::i18n::tr;
 use crate::{model, App, HealthRow, LinkReading, LinkState, LinkTiming};
 use slint::{ComponentHandle, Model};
 use std::{
@@ -14,6 +15,8 @@ pub struct Probe {
     pub address: String,
     #[serde(default = "interval")]
     pub interval_secs: u64,
+    #[serde(flatten)]
+    extensions: toml::Table,
 }
 fn interval() -> u64 {
     20
@@ -398,12 +401,12 @@ impl Checks {
             let reading = check.reading();
             let (level, text) = match reading.status {
                 LinkState::Waiting => (-1, "…".into()),
-                LinkState::Timeout => (2, "超时".into()),
+                LinkState::Timeout => (2, tr("link.timeout").into()),
                 LinkState::Connected | LinkState::Slow => (
                     i32::from(reading.status == LinkState::Slow),
                     format!("{} ms", reading.ms),
                 ),
-                _ => (2, "离线".into()),
+                _ => (2, tr("link.offline").into()),
             };
             rows.push(HealthRow {
                 name: if ui.get_masked() {

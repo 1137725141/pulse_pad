@@ -1,0 +1,861 @@
+about.built	使用 Rust 與 Slint 開發
+about.contents	目錄
+about.copy_document	複製全文
+about.copyright	© PulsePad 貢獻者
+about.failed	無法開啟瀏覽器。請複製下方連結。
+about.issue	回報問題
+about.license	開源授權條款
+about.next	下一頁
+about.no_warranty	允許再散布 · 不提供擔保
+about.original	原始授權條款
+about.previous	上一頁
+about.repo	GitHub 專案首頁
+about.star	在 GitHub 上支持我們
+about.summary	輕巧的桌面系統監控與效率工具
+about.third	第三方授權聲明
+about.title	關於 PulsePad
+agent.copy_local	複製本機指令
+agent.copy_vps	複製 VPS 更新指令
+agent.github	從 GitHub 下載，保留原設定與權杖。
+agent.how	如何更新
+agent.local_build	本機建置
+agent.no_adapter	無可統計的網卡
+agent.no_daily	收集程式未回報每日流量。
+agent.no_totals	收集程式未回報運作時間與流量。
+agent.no_usage	未回報流量
+agent.old	v1.5.0 無流量統計，請等新版或自行建置。
+agent.paste_local	在 Ubuntu 的原始碼目錄貼上指令
+agent.paste_vps	用原安裝帳號登入 VPS，貼上指令
+agent.platform	適用於依指南安裝的 Ubuntu x86_64 服務
+agent.reconnect	尚未連線，恢復後自動更新
+agent.release	正式版
+agent.requires	需已建置 Linux x86_64 版 · 保留權杖
+agent.totals_only	僅提供今日與本月流量
+agent.update	更新 VPS 收集程式
+agent.upload	輸入原帳號及 SSH 位址以上傳本機版本。
+agent.wait	正在等候首次取樣…
+alert.disk	系統磁碟可用空間不足 10%
+alert.memory	記憶體壓力持續處於極高狀態
+alert.recovered	監控已穩定恢復，中斷 {elapsed}
+alert.temperature	CPU 溫度持續過高
+alert.unreachable	監控已中斷至少 {minutes} 分鐘
+alert.usage	記憶體用量持續超過 90%
+backups.clear	清空備份
+backups.clear_error	清空失敗，請重新檢查。
+backups.clear_hint	只清空歷史備份，保留目前內容。
+backups.cleared	已清空歷史備份
+backups.confirm_clear	確認清空
+backups.empty	編輯後自動保留最多 5 份本機備份
+backups.failed	無法儲存歷史備份
+backups.focus	請先停止關聯的專注計時
+backups.read_error	無法讀取歷史備份
+backups.replace	確認取代
+backups.replace_hint	先備份目前內容，再取代全部待辦和筆記。
+backups.restore	還原
+backups.restore_error	還原失敗，請檢查備份。
+backups.restore_hint	還原不會影響剪貼簿收藏與七日專注統計。
+backups.restored	已還原待辦與筆記
+backups.title	待辦與筆記 · 本機備份
+battery.ac	已接電源
+battery.charging	充電中
+battery.cycles	循環 {c} 次
+battery.discharging	電池供電
+battery.estimate	約 {hours}h{minutes}m {state}
+battery.health	健康度 {health}%
+battery.label	電池 · {value}
+battery.left	可用
+battery.toggle	切換電池詳細資訊
+battery.until	充滿
+battery.watts	功率 {power} W
+card.masked_app	應用程式 {id}
+card.memory	記憶體
+card.network	網路
+card.storage	儲存空間 /
+chart.diagnosis	狀態診斷
+chart.empty	此時段沒有有效樣本\n取樣後會自動更新
+chart.gaps	缺測留白
+chart.link	線路趨勢
+chart.resources	資源趨勢
+city.hkg	香港
+city.hz	杭州
+city.sel	首爾
+city.sin	新加坡
+city.syd	雪梨
+city.tok	東京
+city.tpe	臺北
+clips.after	{value} 分鐘後清除
+clips.clear	清除記錄
+clips.copied	已複製
+clips.empty	複製文字後會顯示於此，重新啟動即清除
+clips.error	剪貼簿無法使用
+clips.expiry	點按以變更暫存記錄期限
+clips.favorite	收藏到本機
+clips.filter	過濾疑似驗證碼與金鑰
+clips.note	轉筆記
+clips.on_exit	退出時清除
+clips.pause	暫停記錄 10m
+clips.paused	已暫停，不記錄新內容
+clips.plain	複製純文字
+clips.removed	已取消收藏
+clips.requested	已要求複製
+clips.resume	繼續 · {value}m
+clips.saved	已收藏
+clips.star	☆ 收藏
+clips.starred	★ 已收藏
+clips.task	轉待辦
+clips.to_note	已轉為筆記
+clips.to_task	已轉為待辦
+clips.unstar	取消收藏
+clips.warning	篩選僅供輔助，複製敏感內容前請暫停記錄。
+common.add	新增
+common.all	全部
+common.apply	套用
+common.back	返回
+common.back_arrow	← 返回
+common.cancel	取消
+common.collapse	收合
+common.copy	複製
+common.hide	收合{value}
+common.off	關
+common.ok	確定
+common.on	開
+common.open	開啟
+common.previous	‹ 返回
+common.refresh	重新整理
+common.save	儲存
+common.stop	停止
+common.temporary	暫存
+common.unavailable	暫無資料
+common.unreadable	無法讀取
+common.view	檢視{value}
+cpu.core	單核 {value}
+diagnosis.address	代理程式位址無效
+diagnosis.address_next	請在編輯主機中檢查位址和連接埠。
+diagnosis.address_reason	尚未連線至目標。
+diagnosis.auth	代理程式拒絕驗證
+diagnosis.auth_next	請核對本機與代理程式的權杖是否一致。
+diagnosis.auth_reason	服務已回應，無法取得資源資料。
+diagnosis.both_failed	兩條線路都沒有有效結果，暫時無法定位問題。
+diagnosis.check_agent	檢查本機與私網、代理服務和近期事件。
+diagnosis.check_host	請確認目標位址、連接埠與服務狀態。
+diagnosis.connect_failed	連線失敗
+diagnosis.connect_timeout	連線逾時
+diagnosis.cpu	CPU 目前負載偏高
+diagnosis.cpu_next	請查看資源趨勢和 CPU 排行，確認是否持續。
+diagnosis.cpu_reason	本次 CPU 超過 90%，短暫工作也可能造成尖峰。
+diagnosis.credentials	缺少有效憑證
+diagnosis.credentials_next	請編輯主機權杖，或檢查本機權杖檔。
+diagnosis.credentials_reason	無法讀取主機的驗證資訊。
+diagnosis.disk	磁碟空間不足
+diagnosis.disk_free	根分割區可用空間不足 10%。
+diagnosis.disk_next	展開磁碟排行，檢查佔用較大的目錄。
+diagnosis.disk_used	根分割區已用超過 90%。
+diagnosis.elevated	記憶體壓力升高
+diagnosis.elevated_next	請對照記憶體趨勢與可用的 PSI、Swap 讀數。
+diagnosis.elevated_reason	壓力已有上升，尚未達到危險等級。
+diagnosis.healthy	近期取樣正常
+diagnosis.healthy_agent	已連線並收到資源摘要。
+diagnosis.healthy_port	已連線至指定服務，僅監測此連接埠。
+diagnosis.hot	CPU 溫度偏高
+diagnosis.hot_next	檢查持續負載與主機散熱。
+diagnosis.hot_reason	代理程式回報溫度超過 88°C。
+diagnosis.load	CPU 持續高負載
+diagnosis.load_next	對照 CPU 排行及資源趨勢，找出持續佔用的程式。
+diagnosis.load_reason	CPU 已觸發持續負載警示，目前仍超過 90%。
+diagnosis.local_network	本機網路無法使用
+diagnosis.local_next	請先恢復本機網路，再查看主機狀態。
+diagnosis.local_reason	本機沒有可用的網路介面，中斷計時已暫停。
+diagnosis.no_connection	連線失敗，無法據此判斷主機已關機。
+diagnosis.paused	監控已暫停
+diagnosis.paused_next	恢復監控後等待新樣本。
+diagnosis.paused_reason	暫停期間不判斷主機狀態。
+diagnosis.pressure	記憶體壓力過高
+diagnosis.pressure_next	展開記憶體排行，對照 Swap 與歷史趨勢。
+diagnosis.pressure_reason	代理程式回報記憶體壓力過高。
+diagnosis.private	需要私有網路位址
+diagnosis.private_next	請使用代理程式的私網位址。公網連接埠僅供測速。
+diagnosis.private_reason	此位址不符合私有網路規則。
+diagnosis.public	公網對照連線失敗
+diagnosis.public_next	檢查公開服務連接埠與本機網路路徑。
+diagnosis.public_reason	資源監控正常，公網對照未及時連線。
+diagnosis.ram	記憶體用量偏高
+diagnosis.ram_next	對照記憶體趨勢與排行。使用率無法反映等待壓力。
+diagnosis.ram_reason	代理程式無壓力讀數，按使用率警示。
+diagnosis.relay	目前透過中繼連線
+diagnosis.relay_next	查看近期延遲。中繼本身並不代表主機故障。
+diagnosis.relay_reason	已確認使用中繼，路徑可能較長。
+diagnosis.review	在延遲趨勢中查看波動與失敗記錄。
+diagnosis.service	代理服務異常
+diagnosis.service_next	檢查服務連接埠、代理程式版本及記錄。
+diagnosis.service_reason	連接埠可達，未取得有效的資源摘要。
+diagnosis.silent	已連線，尚未收到首位元組
+diagnosis.silent_next	若服務需先收到請求，請改用會主動回應的現有服務。
+diagnosis.silent_reason	經過代理或通道時，連線時間未必反映回應速度。
+diagnosis.slow	目前延遲偏高
+diagnosis.slow_next	查看五分鐘走勢與過去 24 小時統計。
+diagnosis.slow_reason	已連線，單次延遲無法判斷原因。
+diagnosis.stale	資料已過期
+diagnosis.stale_next	檢查系統時間與代理程式，等待新資料。
+diagnosis.stale_reason	上次取樣過舊，或兩端系統時間有偏差。
+diagnosis.timeout	服務回應逾時
+diagnosis.timeout_next	確認代理程式狀態與負載，再查看延遲趨勢。
+diagnosis.timeout_reason	TCP 已連線，未及時收到完整回應。
+diagnosis.unreachable	私網監控未連線
+diagnosis.unreachable_next	請檢查兩端私網連線與代理程式服務。
+diagnosis.unreachable_reason	公網端口近期可達，代理程式未連線。
+diagnosis.wait	等待取樣
+diagnosis.wait_next	首次請求完成後會自動更新。
+diagnosis.wait_public	公網對照暫無近期樣本，請返回概覽等候更新。
+diagnosis.wait_reason	尚無可用的線路測量。
+diagnosis.warm	代理程式正在準備
+diagnosis.warm_next	請等待下一次自動取樣。
+diagnosis.warm_reason	已連線，尚無完整摘要。
+disk.deltas	可用 · 今日 {today}   7 天 {week}
+event.agent	線路可達，請檢查代理程式服務
+event.auth	驗證失敗
+event.cpu	CPU 持續 1 分鐘超過 90%
+event.cpu_below	CPU 使用率降至 85% 以下
+event.direct	中繼切換為直連
+event.disk	磁碟用量超過 90%
+event.disk_normal	磁碟空間已恢復
+event.down	監控連線中斷
+event.duration	中斷 {elapsed}
+event.empty	過去 24 小時沒有事件
+event.estimate	本期約 {used} / {limit} GB
+event.forecast	本期預估 {used}，可能超過 {limit} GB
+event.high_cpu	CPU 高負載
+event.low_cpu	CPU 負載已恢復
+event.low_disk	磁碟空間不足
+event.may_exceed	流量可能超額
+event.minute	連續 1 分鐘超過 90%
+event.percent	已用流量額度的 {tier}%
+event.ping	私網連線  {before} → {after} ms
+event.quota	流量已達額度的 {tier}% · {used} / {limit} GB
+event.recent	近期事件
+event.relay	直連切換為中繼
+event.root_high	根分割區使用率超過 90%
+event.root_low	根分割區使用率降至 85% 以下
+event.route	中繼線路變更
+event.three	連續 3 次連線失敗
+event.token	線路可達，請更新主機權杖
+event.total	24 小時 · {value} 筆
+event.up	監控連線已恢復
+event.used	已用 {used} / {limit} GB
+focus.active	專注中
+focus.another	換一輪
+focus.break_over	休息結束，可以繼續專注了
+focus.complete	今日 {rounds} 輪 · {time} 分鐘\n僅計完整專注
+focus.confirm	確認重新開始
+focus.control	回到 Mini 可暫停、繼續或停止計時
+focus.day	{value} 日
+focus.explain	在 Mini 計時，結束後再決定是否完成
+focus.finished	計時結束，回到 Mini 完成待辦或休息
+focus.length	本輪時長
+focus.recent	最近七天專注
+focus.replace	將結束目前計時，請再按一次確認
+focus.return	回到計時
+focus.rounds.one	共 {count} 輪
+focus.rounds.other	共 {count} 輪
+focus.short	{rounds} 輪 · {time}m ›
+focus.start	開始專注
+focus.stats	專注統計 ›
+focus.time_up	專注時間到，休息一下吧
+focus.title	專注
+focus.today	今日 {rounds} 輪 · {time}m ›
+focus.totals	本項累計 {task} 分鐘 · 今日專注 {today} 分鐘
+focus.week	最近 7 天專注
+folder.copy	複製路徑
+folder.copy_desc	複製目前資料夾路徑
+folder.empty	無可讀取的資料夾
+folder.invalid	路徑含非文字資料
+folder.open_desc	在檔案管理員開啟目前資料夾
+folder.open_failed	無法開啟檔案管理員
+folder.root	根目錄
+folder.root_scan	正在統計根目錄…
+folder.scanning	正在統計資料夾…
+folder.stopped	已停止統計，請重新整理以重試
+folder.up	← 上層
+gpu.clock	核心時脈
+gpu.device	獨立顯示卡 · {value}
+gpu.discrete	獨立顯卡
+gpu.driver_error	無法讀取 NVIDIA 驅動程式資料
+gpu.idle	沒有程序使用此顯示卡
+gpu.incomplete	部分程序資訊無法取得
+gpu.model_only	此顯示卡僅支援辨識型號
+gpu.next	下一張獨立顯卡
+gpu.no_processes	無法取得程序資訊
+gpu.not_loaded	NVIDIA 驅動程式未載入或無法存取
+gpu.nvml	無法載入 NVIDIA 監控介面 NVML
+gpu.offline	無即時資料
+gpu.permission	沒有讀取 NVIDIA 顯示卡的權限
+gpu.processes	使用中的程序
+gpu.some	部分程序
+gpu.version	NVIDIA 驅動程式與 NVML 版本不符
+gpu.vram	顯存
+host.enter_address	請輸入主機位址，可加上連接埠
+host.existing_service	使用現有公開服務，請勿填入代理程式連接埠
+host.exists	已新增此位址
+host.limit	最多可新增三台主機
+host.name_length	名稱最多 32 個字元
+host.permissions	儲存失敗，請檢查資料夾權限
+host.port_range	連接埠範圍為 1 到 65535
+host.public_required	請輸入公網主機名稱或 IP 及連接埠
+host.retry	請返回清單重試
+host.return_usage	請返回流量設定
+host.select	請選擇主機
+host.select_agent	請選擇有監控代理程式的主機
+host.token_changed	位址已變更，請重新輸入權杖
+host.token_invalid	請檢查權杖，不可包含空格
+host.token_required	請輸入權杖或選擇僅測延遲
+host.unmask	請先關閉隱私遮罩
+link.agent	收集線路
+link.coverage	{value} 次 · 缺測留白
+link.diagnose	診斷
+link.invalid	檢查設定
+link.latency	服務延遲
+link.next	查看下次線路切換
+link.offline	離線
+link.overview	概覽
+link.primary	主線路
+link.private	內網
+link.public	公網
+link.resources	資源
+link.short	‹ 返回 5 分鐘趨勢
+link.silent	無回應
+link.timeout	逾時
+link.wait	等候線路取樣…
+mask.app	應用程式 {value}
+mask.directory	資料夾 {value}
+mask.process	程序 {value}
+memo.clips	剪貼簿
+memo.notes	筆記
+memo.search	搜尋所有備忘
+memo.tasks	待辦
+metric.disk	磁碟
+metric.peak	峰值 {value}
+metric.ram	記憶體
+mini.again	再來
+mini.break_end	休息結束
+mini.break_time	休息 5 分鐘
+mini.cancel	取消設定
+mini.done	完成
+mini.duration	自訂分鐘數，1 到 99
+mini.edit	設定專注時間
+mini.end	結束計時
+mini.finish	完成待辦
+mini.focus	專注計時
+mini.focus_end	本輪完成
+mini.minutes	分
+mini.pause	暫停專注 · {value}
+mini.repeat	再專注一輪
+mini.reset	重設
+mini.rest	休息
+mini.restart	重啟
+mini.resume	繼續專注 · {value}
+mini.start	開始專注 · {value}
+mini.stop	停止計時
+monitor.empty	在設定中選擇要顯示的卡片
+monitor.empty_data	尚無可讀取資料
+monitor.next	等候下一次取樣…
+monitor.sampling	取樣中…
+nav.close	關閉
+nav.dark	切換到深色模式
+nav.drag	拖曳移動 · 按兩下切換 Mini
+nav.light	切換到淺色模式
+nav.memo	備忘
+nav.mini	進入 Mini 模式
+nav.monitor	監控
+nav.pin	視窗置頂
+nav.restore	退出 Mini 模式
+nav.settings	設定
+nav.unpin	取消置頂
+net.details	網路詳細資訊
+net.interface	介面
+net.live	即時網速
+net.none	無可見介面
+net.offline	{name}（離線）
+net.received	累計下載
+net.sent	累計上傳
+net.unsaved	{label} · 暫存
+net.uptime	已運作 {value}
+notes.body	筆記內容
+notes.chars.one	{count} 字
+notes.chars.other	{count} 字
+notes.delete	刪除筆記
+notes.edit	繼續編輯
+notes.empty	隨手記下指令、想法或片段
+notes.hint	第一行會成為標題。記下想法、指令或片段…
+notes.markdown	Markdown 預覽
+notes.new	+ 新增
+notes.no_preview	沒有可預覽的內容
+notes.pin	置頂筆記
+notes.pinned	置頂
+notes.preview	預覽
+notes.saved	已儲存 {time}
+notes.total.one	共 {count} 則筆記
+notes.total.other	共 {count} 則筆記
+notes.truncated	預覽已截短，返回編輯可看全文。
+notes.undo	復原刪除
+notes.untitled	未命名筆記
+notes.updated	更新於 {time}
+opacity.clear	通透
+opacity.dark	深色不透明度
+opacity.light	淺色不透明度
+opacity.mid	均衡
+opacity.strong	清晰
+opacity.title	視窗不透明度
+opacity.unsupported	桌面不支援透明效果，已保留偏好設定
+policy.button	警示
+policy.delay	持續斷線多久後通知
+policy.hint	僅記錄只影響斷線與恢復，儲存主機後生效。
+policy.log	僅記錄
+policy.quiet	夜間勿擾 · 22:00–07:00
+policy.quota	流量上限與預測提醒
+policy.resources	CPU 與磁碟提醒
+policy.restore	穩定恢復後通知
+policy.title	主機提醒
+pressure.critical	壓力極高
+pressure.high	壓力升高
+privacy.desc	已隱藏內容，剪貼簿記錄已暫停
+privacy.disable	關閉遮罩
+privacy.hidden	已遮蔽
+privacy.mask	隱私遮罩
+privacy.notification	有新提醒，內容已遮蔽
+privacy.shortcut	隱私遮罩 · Ctrl 或 Command + Shift + P
+privacy.title	隱私遮罩已開啟
+process.changed	程序已結束或識別資訊已變更
+process.confirm	確定
+process.copy	複製名稱
+process.denied	無權結束此程序
+process.end	結束程序
+process.exited	程序已結束
+process.failure	無法結束程序
+process.no_window	沒有可關閉的視窗
+process.protected	此程序受保護
+process.sent	已送出結束要求
+process.unknown	未知程序
+quality.latency	平均 {mean} ms\nP95 ≤ {p95} ms
+quality.none	平均 —\nP95 —
+quality.stats	成功 {rate}% · {count} 次\n{latency}\n中斷 {drops} 次 最長 {longest}\n涵蓋 {span}
+quota.both	雙向合計
+quota.day_range	請輸入 1 至 31 的重設日
+quota.direction	請選擇計費方向
+quota.down	下載
+quota.download	僅下載
+quota.edit	修改上限
+quota.estimate	預計{state} {amount} · 每日可用 {per_day}
+quota.forecast_over	超出
+quota.forecast_total	本期
+quota.gb	上限 GB
+quota.help	80% 和 95% 各提醒一次，短月於月底重設
+quota.invalid	請輸入 0 至 1000000 的整數
+quota.left	剩餘
+quota.month_start	{state} {amount} · 月初重設
+quota.monthly	每月 {amount} GB
+quota.need_daily	自訂重設日需要每日流量資料
+quota.off	停用上限
+quota.over	已超
+quota.partial	部分日期無記錄 · {days} 天後重設
+quota.renews	{state} {amount} · {days} 天後重設
+quota.reset	重設日
+quota.save	儲存上限
+quota.set	設定月上限
+quota.title	每月流量上限
+quota.total	雙向
+quota.up	上傳
+quota.upload	僅上傳
+quota.wait	每日可用 {per_day} · 需 3 個完整日預測
+quota.wait_data	等待可用流量資料
+rank.apps	應用 / 前 10
+rank.by_app	應用
+rank.by_pid	程序
+rank.processes	程序 / 前 10
+rank.root	根目錄 / 前 5
+reminder.custom	自訂
+reminder.date	日期 · YYYY-MM-DD
+reminder.due	{count} 項待辦到期 · {first}
+reminder.enter_date	提醒日期
+reminder.enter_time	提醒時間
+reminder.future	請選擇未來的時間
+reminder.gone	待辦已完成或已移除
+reminder.invalid	請輸入有效的日期與時間
+reminder.later10	10 分鐘後再提醒
+reminder.later60	1 小時後再提醒
+reminder.local_time	依當地時間提醒，錯過時將於下次啟動補發
+reminder.notification	待辦提醒 · {first}
+reminder.now	待辦到期
+reminder.remove	移除提醒
+reminder.save	儲存提醒
+reminder.set	已設定提醒
+reminder.time	時間 · 24h
+reminder.title	提醒
+reminder.today	今天
+reminder.tomorrow	明天
+remote.address	檢查收集位址
+remote.agent	檢查代理程式
+remote.auth	權杖無效
+remote.failed	無法連線
+remote.local_network	本機無網路
+remote.lost	連線中斷
+remote.need_private	請輸入代理程式的 Tailscale 私網位址
+remote.private	請用私網
+remote.refresh	重新整理中
+remote.response	回應異常
+remote.timeout	請求逾時
+remote.token	檢查權杖
+remote.unreachable	私網未連線
+repeat.daily	每天
+repeat.once	一次
+repeat.weekdays	平日
+repeat.weekly	每週
+route.direct	直連
+route.peer	節點轉送
+route.relay	中繼
+save.failed	儲存失敗
+save.retry	儲存失敗，請重試。
+save.saving	儲存中…
+search.apps	搜尋應用程式名稱
+search.clip	剪貼簿
+search.close	關閉搜尋
+search.empty	找不到相關內容
+search.hint	搜尋待辦、筆記與剪貼簿…
+search.name	搜尋名稱
+search.no_names	找不到相符名稱
+search.note	筆記
+search.processes	搜尋程序名稱
+search.start	輸入關鍵字，按 Enter 開啟第一項
+search.task	待辦
+service.account	請用自己的登入帳號執行。
+service.address	採集
+service.backup	無法備份原程式。
+service.backup_manual	請手動還原備份
+service.busy	19190 已被占用。若為舊的前景採集程式，請在原終端機按 Ctrl+C，再重新安裝。
+service.check	正在檢查 Tailscale 與 systemd…
+service.compat	正在檢查每日流量支援與系統相容性…
+service.confirm	正在確認開機啟動與私有網路監聽…
+service.conflict	已有不同的服務設定，已保留。請檢查原服務或 Tailscale 位址。
+service.custom	服務有自訂設定，已取消更新。
+service.denied	無法啟用 linger，請聯絡管理員。
+service.disabled	無法確認開機啟動。
+service.download	正在下載（連線逾時 10 秒，最多 3 分鐘）
+service.enable	正在設定背景執行、開機啟動與異常復原…
+service.existing	沿用已安裝的採集程式。需要升級時，請在流量統計中選擇更新方式。
+service.exists	目標檔案已存在，已保留。
+service.fetch	下載失敗，請檢查 VPS 到 GitHub 的連線後重試。
+service.hash	正在驗證本機建置的 SHA-256…
+service.hash_missing	缺少本機建置的校驗值。
+service.incompatible	此版本無法執行或不支援每日流量。已保留原服務，請改用相容版本或等候更新。
+service.installed	安裝成功，採集程式已常駐。儲存位址與權杖後即可離開 SSH。
+service.key	請檢查現有權杖檔，權杖已保留。
+service.key_lost	原服務權杖遺失，請先還原。
+service.key_mode	請先將原權杖檔權限設為 600。
+service.linger	為目前帳號啟用 linger，讓服務在 SSH 中斷後繼續執行。
+service.listener	原服務未在指定私有位址監聽，請先復原服務。
+service.login	請先登入 Tailscale。
+service.mismatch	SHA-256 驗證失敗，已保留原程式。
+service.missing	找不到原採集程式，已取消更新。
+service.need	請先安裝
+service.no_ip	找不到本機的 Tailscale IPv4 位址，已停止。
+service.no_service	找不到依照指南安裝的常駐服務。請確認原安裝帳號與服務狀態。
+service.not_ready	尚未確認服務就緒，請檢查
+service.permissions	請檢查原採集程式及其權限。
+service.port	無法檢查採集連接埠。
+service.private	權杖（請勿分享）
+service.read_key	在私人終端機查看權杖請執行
+service.reload	服務設定尚未生效。請先檢查原服務再更新。
+service.restart	正在更新並重新啟動採集程式…
+service.restored	已還原原程式，正在重新啟動服務。
+service.rollback	新服務尚未就緒，正在回復。
+service.same	採集程式相同，無需替換。
+service.same_name	已有同名服務，已保留。
+service.status	請檢查服務
+service.system	需要 Ubuntu x86_64。
+service.systemd	無法存取 systemd，請使用一般 SSH 登入工作階段。
+service.unknown	不支援此操作。
+service.updated	更新成功。已保留原權杖與服務設定，請回到 PulsePad 查看流量。
+service.updating	正在更新，請稍後再試。
+service.verify	無法驗證原服務。
+settings.alerts	異常警示
+settings.alerts_off	警示已關
+settings.alerts_on	警示已開
+settings.appearance	外觀與視窗
+settings.auto_interface	自動選擇使用中的網卡
+settings.background	VPS 背景監控 · 30 秒
+settings.cards	監控卡片
+settings.disk	儲存空間 /
+settings.gpu	獨立顯示卡
+settings.high_pressure	壓力極高持續 10 秒時提醒。無壓力資料時，改為用量超過 90% 持續 10 秒。
+settings.high_usage	用量超過 90% 持續 10 秒時提醒。
+settings.history	剪貼簿與備份
+settings.host_policy	請在 VPS 編輯頁調整各主機的通知規則
+settings.interface	網路介面
+settings.language	語言
+settings.language_menu	選擇語言
+settings.login	登入時啟動
+settings.manual	手動啟動
+settings.mask	遮罩
+settings.masked_shortcut	隱私遮罩 · Ctrl/Cmd+Shift+P
+settings.metrics	自訂指標
+settings.mini	Mini 膠囊
+settings.mini_help	按 − 或按兩下頂欄空白處切換。點選指標看詳細資料。
+settings.monitor	監控與取樣
+settings.move	將{value}移到最上方
+settings.network	網路與警示
+settings.network_card	網路
+settings.preset	CPU + 記憶體
+settings.preset_only	只顯示 CPU 和記憶體
+settings.presets	版面配置
+settings.pressure	記憶體警示優先看系統壓力
+settings.privacy	備忘與隱私
+settings.ram	記憶體
+settings.refresh	更新間隔
+settings.scale	縮放
+settings.show_all	顯示全部卡片
+settings.snapshots	快照已開
+settings.speed	網速
+settings.startup	啟動與系統匣
+settings.timer	計時
+settings.updates	版本與更新
+settings.visible	顯示
+setup.autostart	背景常駐 · 開機啟動 · 異常自動恢復
+setup.copy	複製常駐安裝指令
+setup.fill	填入收集位址和權杖，公網位址選填
+setup.guide	接入指南
+setup.join	電腦與 VPS 加入同一個 Tailscale 私網
+setup.latency	僅延遲 · TCP 連線或首位元組回應
+setup.paste	在 VPS 終端機貼上指令，自動取得內網 IP
+setup.platform	查看資源 · Ubuntu x86_64
+setup.secret	安裝後可關閉 SSH，切勿分享權杖。
+setup.service	用現有服務（如 SSH），無須安裝。
+snapshot.cpu	CPU {cpu}% · 持續 10 秒
+snapshot.metrics	CPU {cpu} · 記憶體 {memory} · 磁碟 {disk}
+snapshot.ram	記憶體壓力極高 · 持續 10 秒
+snapshot.ranking	{metric} 排行
+snapshot.space	可用空間 {delta} · 近 1 分鐘
+snapshot.summary	僅記錄摘要
+snapshot.swap	Swap +{delta} MiB · 近 1 分鐘
+snapshots.help	負載或記憶體壓力過高、空間驟減時記錄。僅在可見且未遮罩時擷取，不寫入磁碟。
+snapshots.last	異常快照 · 最近 5 次
+snapshots.live	返回即時排行
+snapshots.view	異常快照 · {value}
+startup.cpu	在系統匣顯示 CPU 使用率
+startup.error	自動啟動設定失敗 ({value})
+startup.login	登入時自動啟動
+startup.no_tray	不支援系統匣時，關閉視窗會結束程式。
+startup.tray	關閉時縮到系統匣
+stats.cursor	平均 {mean}%    峰值 {peak}%
+stats.delta	變化 {change} 點
+stats.empty	此時段沒有有效樣本
+stats.note	峰值 {stamp} · 已取樣 {minutes} 分鐘
+stats.samples.one	{count} 次取樣
+stats.samples.other	{count} 次取樣
+stats.single	僅 1 次取樣
+stats.summary	平均 {mean}%   峰值 {peak}%   {change}
+storage.free	可用 {value}
+swap.off	Swap 未啟用
+swap.unknown	Swap 無法取得
+tasks.add	新增待辦
+tasks.clear	清除已完成
+tasks.clock	提醒與專注
+tasks.clock_for	提醒與專注 · {value}
+tasks.delete	刪除待辦
+tasks.edit	編輯待辦
+tasks.empty	在上方新增第一件待辦
+tasks.left	剩 {value} 項
+tasks.pin	置頂待辦
+tasks.placeholder	新增待辦，按 Enter 儲存…
+theme.accent	強調色
+theme.blue	海洋藍
+theme.choose	自訂強調色
+theme.color	色碼
+theme.contrast	高對比
+theme.custom	自選
+theme.dark	深色
+theme.fade	游標移開時淡化
+theme.hex	十六進位 RGB 色碼
+theme.light	淺色
+theme.orange	琥珀橙
+theme.system	跟隨系統
+theme.teal	綠松石
+theme.violet	薰衣草紫
+time.ago	{value}前
+time.days_hours	{days}天 {hours}小時
+time.host_week	近 7 天 · 主機當地時間
+time.hours_minutes	{hours}小時 {minutes}分
+time.last_day	昨天 {time}
+time.min	{value} 分鐘
+time.min_sec	{minutes} 分 {seconds} 秒
+time.minutes_ago	{value} 分鐘前
+time.month	本月
+time.now	現在
+time.seconds	{seconds} 秒
+time.seconds_ago	{value} 秒前
+time.short_date	{month}/{day}
+time.today	今天
+time.week	近 7 天
+traffic.avg	{value} · 5 秒均速 · 統計範圍 ›
+traffic.by_app	應用程式流量 · {value}
+traffic.coverage	已記錄 {value} 天
+traffic.down	↓ 下載
+traffic.downloads	↓ 應用下載 / 前 5
+traffic.no_down	尚無應用程式下載流量
+traffic.no_up	尚無應用程式上傳流量
+traffic.none	尚未辨識到使用網路的應用程式
+traffic.partial	部分連線 · 範圍 ›
+traffic.proxy	代理可能另列，應用程式合計可能與網卡不同
+traffic.rates	應用程式網速 / 前 5
+traffic.scope	僅計可辨識連線，代理可能另列
+traffic.scope_action	查看網速統計範圍
+traffic.seven	七日合計
+traffic.since	自 {stamp} 起
+traffic.tcp	TCP 取樣
+traffic.tcp_udp	TCP/UDP 取樣
+traffic.total	{value} 累計流量
+traffic.unavailable	無法取樣
+traffic.unsupported	此系統無法讀取應用程式網速
+traffic.up	↑ 上傳
+traffic.uploads	↑ 應用上傳 / 前 5
+tray.mini	Mini 模式
+tray.quit	結束
+tray.toggle	顯示 / 隱藏
+trend.first_byte	首位元組
+trend.summary	平均 {mean}   波動 {jitter}   失敗 {fails} 次
+update.app_folder	找不到應用程式目錄
+update.auto	啟動時自動檢查更新
+update.bad_list	校驗清單無效或過大
+update.bundle	找不到應用程式套件
+update.busy	正在執行其他更新
+update.changed	版本已變更，請重新檢查
+update.check	檢查更新
+update.checking	檢查中…
+update.connection	連線失敗，請檢查網路、代理與憑證
+update.downloading	正在下載{asset}…
+update.duplicate	發行附件重複 {asset}
+update.early	更新程序提前結束 ({status})
+update.failure	更新失敗，請到設定查看原因。
+update.fetch	正在下載並驗證…
+update.found	發現新版本
+update.get_list	正在取得校驗清單…
+update.hash_duplicate	校驗值無效或重複
+update.hash_format	校驗值格式錯誤
+update.hash_missing	清單中缺少 {wanted}
+update.hashing	正在驗證{asset} SHA-256…
+update.incomplete	下載不完整，請重試
+update.install	更新並重新啟動
+update.interrupted	下載中斷，請檢查網路後重試
+update.invalid	發行資訊格式錯誤
+update.invalid_version	無效的版本號
+update.io_error	檔案操作失敗 ({error})
+update.large	更新檔過大
+update.latest	已是最新版本
+update.launch	正在啟動新版本…
+update.list_format	校驗清單格式錯誤
+update.list_unique	版本須包含唯一一份 SHA256SUMS.txt
+update.location	找不到安裝目錄
+update.member	無效的應用程式資源 {member}
+update.mismatch	SHA-256 驗證失敗
+update.missing	此版本缺少目前平台的更新套件
+update.platform	此平台沒有更新套件
+update.private	GitHub · 已遮蔽
+update.program	更新程式
+update.progress	下載{asset}{percent} · {size} MiB
+update.read	讀取發行資訊失敗
+update.replaced	程式已被替換，請重新啟動
+update.replacing	正在安裝已驗證的程式…
+update.repo	請填寫 GitHub 的 owner/repo
+update.repository	儲存庫位址無效
+update.resources	應用程式資源
+update.restored	啟動失敗，已還原舊版 ({error})
+update.rollback	還原失敗 ({error})，舊版保留在 {path}
+update.save_error	儲存資料失敗，已取消更新。
+update.signature_id	無法確認 PulsePad 簽章識別碼
+update.signature_mismatch	應用程式簽章與版本資源不符
+update.start_error	無法啟動更新工作 ({error})
+update.start_timeout	新版本啟動檢查逾時
+update.timeout	連線或讀取逾時
+update.unchanged	無法啟動更新，原版本未變更。
+update.verify	正在檢查應用程式簽章…
+update.version	發現新版本 {version}
+update.window	正在檢查新版視窗…
+update.window_error	新版視窗初始化失敗 ({status})
+vps.actions	主機操作
+vps.add	+ 新增
+vps.address	位址
+vps.agent	收集端
+vps.commands	指南與指令 ›
+vps.confirm	確定移除？
+vps.connect	接入收集程式以查看資源與程序 ›
+vps.copy_private	複製內網位址
+vps.copy_public	複製公網位址
+vps.delete	確認移除
+vps.disk	磁碟
+vps.edit	編輯主機
+vps.events	事件
+vps.events_link	事件 ›
+vps.extra	接入收集程式可看資源與前 10 個程序
+vps.first	新增第一台主機
+vps.hide_traffic	收合流量
+vps.hostname	主機名稱或 IP:連接埠
+vps.hosts	主機 · {value} / 3
+vps.how	如何接入收集程式 ›
+vps.keep	位址不變可留空以保留
+vps.latency	僅延遲
+vps.limit	輸入位址即可測 TCP 延遲，最多 3 台
+vps.local_secret	透過私網收集，權杖儲存在本機。
+vps.methods	回應計至首位元組 · 連線僅計 TCP 交握
+vps.name	名稱
+vps.new	新增主機
+vps.no_reply	無回應 · 請用會先傳送資料的服務，如 SSH
+vps.optional	選填，預設使用位址
+vps.paste	貼上收集程式提供的權杖
+vps.pause	暫停監控
+vps.paused	已暫停
+vps.port	選填，現有服務的 IP 或網域:連接埠
+vps.private	內網收集
+vps.private_route	Tailscale 私網 IP，預設 19190
+vps.proxy	代理回應
+vps.proxy_byte	使用代理時測首位元組回應，不用收集程式。
+vps.proxy_ssh	使用代理時可填公網 SSH 位址與連接埠。
+vps.public	公網連線
+vps.public_trend	查看公網趨勢
+vps.recent	查看近期事件 ›
+vps.refresh	立即更新
+vps.region	{value}中繼
+vps.remove	移除主機
+vps.remove_secret	切換為僅延遲會移除已儲存的權杖。
+vps.resources	資源監控
+vps.resume	繼續監控
+vps.sampled	取樣於 {value}前
+vps.tap	點延遲看趨勢 · 更多操作可診斷
+vps.token	權杖
+vps.traffic	流量統計 ›
+vps.trend	查看延遲趨勢
+vps.trends	趨勢
+vps.tunnel	通道回應
+vps.updated	{value}前更新
+vps.uptime	運作 {value}
+vps.use_ssh	請填現有服務連接埠，如 SSH。預設 19190。
+vps.wait	等候取樣…
+vps.wait_data	等候有效資料
+watch.last	近 60 秒 · {value}
+watch.limit	最多追蹤 3 項，請先取消一項
+watch.oldest	{identity} · 最早執行 {life}
+watch.persist	釘選應用程式以在重啟後繼續追蹤
+watch.pin	+ 關注
+watch.pins	固定關注 · {value} / 3
+watch.processes.one	{count} 個程序
+watch.processes.other	{count} 個程序
+watch.runtime	{identity} · 已執行 {life}
+watch.session	僅在本次執行期間追蹤程序
+watch.stopped	未執行或無法讀取
+watch.unpin	取消關注
+window.always_on_top	永遠置頂
+window.closed	視窗已關閉
+window.hide	左右貼邊自動隱藏
+window.pass	滑鼠穿透
+window.pass_once	滑鼠穿透 · 僅本次
+window.pass_restore	再次啟動以恢復操作 · Ctrl/Cmd+Shift+X
+window.passing	已啟用穿透
+window.restored	已恢復滑鼠操作
+window.snap	吸附螢幕邊緣
+window.unsupported	暫不支援

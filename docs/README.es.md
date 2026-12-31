@@ -4,25 +4,33 @@
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
+[![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
+
 **Supervisa tu equipo, toma notas y consulta tus servidores en un pequeño panel de escritorio.**
 
 [Instalación](#descarga-y-primer-inicio) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
-![El monitor local de PulsePad, la vista Mini, una lista de tareas en modo claro y tres servidores VPS](images/overview.png)
+![Monitor, tareas y selector de idioma en modo claro y vista Mini en modo oscuro](images/overview.png)
 
-<sub>Cuatro vistas de la misma ventana con datos de ejemplo. La interfaz de la aplicación está principalmente en chino simplificado.</sub>
+<sub>Cuatro vistas de la misma ventana con datos de ejemplo.</sub>
+
+⭐ Si PulsePad te resulta útil, dale una [estrella en GitHub](https://github.com/1137725141/pulse_pad) para que más gente lo descubra.
+
+PulsePad se inicia en inglés. Elige uno de los ocho idiomas en **Settings → Language** (Ajustes → Idioma). El cambio es inmediato y se guarda para la próxima vez.
+
+<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## Para empezar
 
-- **[Investigar una ralentización](guide.en.md#compare-the-last-minute)** En **监控**, mueve el puntero sobre una gráfica para comparar CPU, memoria y red en un mismo instante de los últimos **60 segundos**. Abre CPU o Memory para ver los 10 primeros. Pulsa un nombre y luego **+ 关注** para fijarlo. Puedes fijar hasta tres.
+- **[Investigar una ralentización](guide.en.md#compare-the-last-minute)** En **Monitor**, mueve el puntero sobre una gráfica para comparar CPU, memoria y red en un mismo instante de los últimos **60 segundos**. Abre CPU o Memoria para ver los 10 primeros. Pulsa un nombre y luego **+ Fijar** para fijarlo. Puedes fijar hasta tres.
 
-- **[Revisar el disco y el tráfico](guide.en.md#follow-disk-usage)** En **Storage**, explora las cinco subcarpetas más grandes de cada nivel. En [Network](guide.en.md#network-and-traffic), consulta las cinco aplicaciones con más tráfico en tiempo real y las listas de subida y bajada de hoy o del mes.
+- **[Revisar el disco y el tráfico](guide.en.md#follow-disk-usage)** En **Disco**, explora las cinco subcarpetas más grandes de cada nivel. En [Red](guide.en.md#network-and-traffic), consulta las cinco aplicaciones con más tráfico en tiempo real y las listas de subida y bajada de hoy o del mes.
 
-- **[Convertir un texto en tarea](guide.en.md#clipboard-and-privacy)** En **备忘 → 剪贴板**, elige **转待办** (tarea) o **转笔记** (nota) junto al texto. El reloj junto a la tarea permite programar un recordatorio periódico o iniciar una sesión de concentración.
+- **[Convertir un texto en tarea](guide.en.md#clipboard-and-privacy)** En **Notas → Portapap.**, elige **+ Tarea** o **+ Nota** junto al texto. El reloj junto a la tarea permite programar un recordatorio periódico o iniciar una sesión de concentración.
 
-- **[Ver una sola línea](guide.en.md#mini-pill)** Haz doble clic en un espacio vacío de la barra de título para activar **Mini**. Pulsa la CPU, la memoria o la velocidad de red para ver los detalles. Otro doble clic restaura el panel.
+- **[Ver una sola línea](guide.en.md#mini-pill)** Pulsa **−** junto al engranaje o haz doble clic en el espacio vacío de la barra de título para activar **Mini**. Pulsa la CPU, la memoria o la velocidad de red para ver los detalles. Otro doble clic restaura el panel.
 
 - **[Comprobar un servidor](vps.en.md)** Sigue hasta tres equipos en **VPS**. Pulsa la latencia para consultar los últimos cinco minutos. El agente opcional de solo lectura añade gráficas de recursos de hasta 24 horas, procesos destacados y cuotas de tráfico.
 
@@ -65,7 +73,7 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 Cuando veas `OK`, descomprime el archivo, arrastra **PulsePad.app** a Aplicaciones y ábrela. La app lleva una firma ad hoc y no ha pasado la notarización de Apple. Si macOS bloquea el primer inicio, confirma que confías en el origen antes de seleccionar **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**.
 
-En las tres plataformas, pulsa el engranaje → **版本与更新** para buscar actualizaciones. Al iniciar PulsePad de nuevo, se muestra u oculta la ventana existente.
+En las tres plataformas, pulsa el engranaje → **Actualizaciones** para buscar actualizaciones. Al iniciar PulsePad de nuevo, se muestra u oculta la ventana existente.
 
 ## Atajos de teclado
 
@@ -76,12 +84,12 @@ Con la ventana activa, pulsa `Ctrl+1`, `Ctrl+2` o `Ctrl+3` para ir a Monitor, No
 
 ## Datos y privacidad
 
-- **En tu equipo.** La configuración, las tareas, las notas y los favoritos se guardan en archivos locales sin cifrar. El portapapeles conserva hasta 25 textos. Las entradas temporales desaparecen al salir. Pulsa **暂停记录 10m** antes de copiar datos sensibles.
+- **En tu equipo.** La configuración, las tareas, las notas y los favoritos se guardan en archivos locales sin cifrar. El portapapeles conserva hasta 25 textos. Las entradas temporales desaparecen al salir. Pulsa **Pausa 10 min** antes de copiar datos sensibles.
 - **Conexiones.** Puedes desactivar la búsqueda de actualizaciones en GitHub al inicio. La supervisión de VPS y las pruebas de red son opcionales. Para medir la latencia basta con un puerto de un servicio que ya tengas en tu servidor. Usa una red privada cifrada como Tailscale para el agente y mantén su puerto y su credencial fuera del alcance público.
 
 ## Consumo de recursos
 
-PulsePad usa Rust, renderizado por software con Slint y contadores nativos. Cada celda muestra el **uso medio de CPU en un núcleo / pico de memoria del proceso** en [Desktop CI para v1.9.0](https://github.com/1137725141/pulse_pad/actions/runs/50861140894).
+PulsePad usa Rust, renderizado por software con Slint y contadores nativos. Cada celda muestra el **uso medio de CPU en un núcleo / pico de memoria del proceso** en [Desktop CI para v1.9.0](development.en.md#reading-the-benchmarks).
 
 | Modo | Ubuntu · Xvfb | macOS · Retina 2× |
 | --- | ---: | ---: |
@@ -96,3 +104,9 @@ Cada prueba incluye 10 segundos de calentamiento y al menos 61 segundos de medic
 [Guía de escritorio](guide.en.md) · [Configuración y diagnóstico de VPS](vps.en.md) · [Compilación y rendimiento](development.en.md) (guías en inglés) · [Informar de un problema](https://github.com/1137725141/pulse_pad/issues)
 
 Incluye la versión, el sistema operativo y los pasos para reproducir el problema. Oculta los datos privados en las capturas y evita adjuntar archivos de configuración o notas.
+
+## Licencia
+
+PulsePad se distribuye bajo la Licencia Pública General de GNU, solo en su versión 3 (GPL-3.0-only). Los componentes y recursos de terceros conservan sus propias licencias.
+
+[Licencia completa](../LICENSE) · [Avisos de terceros](../THIRD_PARTY_NOTICES.md) · [Licencias y código fuente correspondiente](licensing.md)

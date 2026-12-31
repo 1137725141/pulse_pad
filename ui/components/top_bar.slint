@@ -1,3 +1,4 @@
+import { I18n } from "../i18n.slint";
 import { Theme, Action, Motion } from "../theme.slint";
 
 export component TopBar inherits Rectangle {
@@ -6,6 +7,7 @@ export component TopBar inherits Rectangle {
     property <int> current: root.vps ? 2 : root.pad ? 1 : 0;
     callback open-vps();
     callback toggle-theme();
+    callback enter-mini();
     in property <string> status;
     in property <color> status-color;
     in property <bool> pinned;
@@ -13,32 +15,39 @@ export component TopBar inherits Rectangle {
     in property <bool> update-available;
     callback page(bool); callback pin(); callback open-settings(); callback close();
     height: 38px;
-    // The native drag gesture owns only the gap between the two control groups.
+
+    // Both the native and Slint hit tests use the actual layout gap.
     drag-strip := TouchArea {
         x: segments.x + segments.width; y: 0px; width: max(0px, tools.x - self.x); height: parent.height;
         mouse-cursor: grab;
+        accessible-role: text;
+        accessible-label: root.status == "" ? I18n.t("nav.drag") : root.status;
     }
     public pure function drag-at(px: length, py: length) -> bool {
         return px >= drag-strip.x && px < drag-strip.x + drag-strip.width && py >= 0px && py < root.height;
     }
-    if root.status != "": Text {
-        x: drag-strip.x; width: drag-strip.width; height: drag-strip.height;
-        text: root.status; font-family: Theme.label-font(self.text); font-size: 11px;
-        color: root.status-color; vertical-alignment: center; horizontal-alignment: center; overflow: elide;
+    if root.status != "": Rectangle {
+        width: 6px; height: 6px; border-radius: 3px; background: root.status-color;
+        x: drag-strip.x + (drag-strip.width - self.width) / 2; y: (parent.height - self.height) / 2;
     }
     segments := Rectangle {
-        x: 11px; y: 7px; width: 141px; height: 24px;
+        x: 9px; y: 7px; width: 148px; height: 24px;
         border-radius: 12px; background: Theme.toolbar; border-width: 1px; border-color: Theme.divider;
-        selection := Motion { target: 2px + root.current * 46px; }
+        private property <[length]> offsets: [2px, 63px, 112px];
+        private property <[length]> widths: [60px, 48px, 34px];
+        // Keep small antialiased strokes visible against the tinted selection.
+        private property <color> active-ink: Theme.light ? Theme.selected-ink : Theme.accent.mix(Theme.text, 0.58);
+        selection := Motion { target: segments.offsets[root.current]; }
+        extent := Motion { target: segments.widths[root.current]; }
         if !root.settings: Rectangle {
-            x: selection.value; y: 2px; width: 45px; height: 20px;
+            x: selection.value; y: 2px; width: extent.value; height: 20px;
             border-radius: 10px; background: Theme.light ? Theme.open : Theme.text.with-alpha(0.13);
             border-width: 1px; border-color: Theme.high-contrast ? Theme.accent : Theme.divider;
         }
-        for title[i] in ["监控", "备忘", "VPS"]: Action {
-            x: 2px + i * 46px; y: 2px; width: 45px; height: 20px; border-radius: 10px;
-            label: title; ink: !root.settings && i == root.current ? Theme.selected-ink : Theme.label;
-            type-size: Theme.light ? max(12px, 11phx) : 12px;
+        for title[i] in [I18n.t("nav.monitor"), I18n.t("nav.memo"), "VPS"]: Action {
+            x: segments.offsets[i]; y: 2px; width: segments.widths[i]; height: 20px; border-radius: 10px;
+            label: title; ink: !root.settings && i == root.current ? segments.active-ink : Theme.label;
+            type-size: max(12px, 11phx);
             background: self.pressed ? Theme.edge : self.hovered && (root.settings || i != root.current) ? Theme.divider : transparent;
             triggered => { if i == 2 { root.open-vps(); } else { root.page(i == 1); } }
         }
@@ -48,20 +57,41 @@ export component TopBar inherits Rectangle {
         border-radius: 9px; background: Theme.toolbar;
     }
     tools := HorizontalLayout {
-        x: parent.width - self.width - 10px; y: 6px; width: 110px; height: 26px; spacing: 2px;
-        Action {
-            width: 26px; use-icon: true; ink: Theme.label;
+        x: parent.width - self.width - 10px; y: 6px; width: 5 * 25px; height: 26px;
+        theme-button := Action {
+            width: 25px; use-icon: true; ink: Theme.label;
             icon: Theme.light ? @image-url("../assets/moon.svg") : @image-url("../assets/sun.svg");
-            description: Theme.light ? "切换到深色模式" : "切换到日间模式";
+            description: Theme.light ? I18n.t("nav.dark") : I18n.t("nav.light");
             triggered => { root.toggle-theme(); }
         }
-        Action { width: 26px; selected: root.pinned; use-icon: true; icon: @image-url("../assets/pin.png");
-            description: "窗口置顶"; triggered => { root.pin(); } }
-        Action { width: 26px; selected: root.settings; use-icon: true; icon: @image-url("../assets/settings.png");
-            description: "设置"; triggered => { root.open-settings(); }
+        pin-button := Action { width: 25px; selected: root.pinned; use-icon: true; icon: @image-url("../assets/pin.png");
+            description: root.pinned ? I18n.t("nav.unpin") : I18n.t("nav.pin"); triggered => { root.pin(); } }
+        settings-button := Action { width: 25px; selected: root.settings; use-icon: true; icon: @image-url("../assets/settings.png");
+            description: I18n.t("nav.settings"); triggered => { root.open-settings(); }
             if root.update-available: Rectangle { x: 18px; y: 3px; width: 5px; height: 5px;
-                border-radius: 3px; background: Theme.accent; }
+                border-radius: 3px; background: Theme.red; }
         }
-        Action { width: 26px; label: "×"; type-size: 14px; description: "关闭"; triggered => { root.close(); } }
+        mini-button := Action {
+            width: 25px; description: I18n.t("nav.mini"); ink: Theme.label;
+            Rectangle {
+                width: 10px; height: max(1.5px, 1.25phx); border-radius: 1px;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: mini-button.foreground;
+            }
+            triggered => { root.enter-mini(); }
+        }
+        close-button := Action { width: 25px; label: "×"; type-size: 14px; description: I18n.t("nav.close"); triggered => { root.close(); } }
+    }
+
+    private property <string> tip: !root.visible ? "" :
+        theme-button.hovered ? theme-button.description : pin-button.hovered ? pin-button.description :
+        settings-button.hovered ? settings-button.description : mini-button.hovered ? mini-button.description :
+        close-button.hovered ? close-button.description : drag-strip.has-hover ? drag-strip.accessible-label : "";
+    out property <string> hint;
+    changed tip => { root.hint = ""; }
+    Timer {
+        running: root.tip != "" && root.hint == "";
+        interval: 550ms;
+        triggered => { root.hint = root.tip; }
     }
 }

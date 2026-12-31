@@ -7,7 +7,11 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
-#[cfg(not(any(windows, target_os = "macos", all(target_os = "linux", feature = "x11"))))]
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", feature = "x11")
+)))]
 pub use upstream::*;
 
 #[cfg(all(target_os = "linux", feature = "x11"))]

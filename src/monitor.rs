@@ -5,6 +5,7 @@ use crate::collectors::{
     Detail,
 };
 use crate::config::{Config, METRIC_COUNT};
+use crate::i18n::tr;
 use crate::renderer::{
     gauge, raster_scale,
     sparkline::{History, Plot},
@@ -191,9 +192,9 @@ impl Monitor {
         let theme = ui.global::<Theme>();
         let cards = [
             ("CPU", theme.get_cpu()),
-            ("MEMORY", theme.get_memory()),
-            ("STORAGE /", theme.get_storage()),
-            ("NETWORK", theme.get_upload()),
+            (tr("card.memory"), theme.get_memory()),
+            (tr("card.storage"), theme.get_storage()),
+            (tr("card.network"), theme.get_upload()),
         ]
         .map(|(title, accent)| CardData {
             title: title.into(),
@@ -216,6 +217,22 @@ impl Monitor {
             last: None,
             interfaces: Default::default(),
             drawn_gauge: None,
+        }
+    }
+
+    pub fn relabel(&mut self) {
+        for (card, key) in
+            self.cards[1..]
+                .iter_mut()
+                .zip(["card.memory", "card.storage", "card.network"])
+        {
+            card.title = tr(key).into();
+        }
+        if let Some(memory) = self.latest.memory {
+            self.cards[1].badge = memory.pressure.badge().into();
+            self.memory_line = memory.summary();
+        } else {
+            self.memory_line = tr("swap.unknown").into();
         }
     }
 
@@ -389,11 +406,13 @@ impl Monitor {
                 heat > 80.,
                 heat > 90.,
             );
-            values.level = total.unwrap_or_default().round() as i32;
-            values.primary = total
-                .map(|p| format!("{p:.1}%"))
-                .unwrap_or_else(|| "--".into())
-                .into();
+            if let Some(percent) = total {
+                values.level = percent.round() as i32;
+                values.primary = format!("{percent:.1}%").into();
+            } else {
+                values.level = 0;
+                values.primary = "--".into();
+            }
             let peak = peak
                 .map(|p| format!("{p:.0}%"))
                 .unwrap_or_else(|| "--".into());
@@ -413,13 +432,15 @@ impl Monitor {
                     m.total as f64 / GIB
                 )
                 .into();
+                c.critical = m.pressure == crate::collectors::memory::Pressure::Critical;
                 c.badge = m.pressure.badge().into();
                 self.memory_line = m.summary();
             } else {
                 values.primary = "--".into();
                 values.secondary = Default::default();
+                c.critical = false;
                 c.badge = Default::default();
-                self.memory_line = "Swap 不可用".into();
+                self.memory_line = tr("swap.unknown").into();
             }
             self.plots[1].percent(&self.history[1], &mut self.charts[1], now, c.accent, scale);
         }
@@ -477,8 +498,8 @@ impl Monitor {
                     .network
                     .selected
                     .as_deref()
-                    .map(|n| format!("{}（离线）", cfg.network.label(n)))
-                    .unwrap_or_else(|| "无可见接口".into())
+                    .map(|n| msg!("net.offline", name = cfg.network.label(n)))
+                    .unwrap_or_else(|| tr("net.none").into())
                     .into();
                 values.primary = "↑ --".into();
                 values.secondary = "↓ --".into();
@@ -522,12 +543,15 @@ impl Monitor {
         // The local desktop renders the two periods as interactive controls.
         // Leave the read-only remote rows exactly as they are.
         if let Some(totals) = self.latest.traffic.filter(|_| remote) {
-            for (label, bytes) in [("今日", totals.today), ("本月", totals.month)] {
+            for (label, bytes) in [
+                (tr("time.today"), totals.today),
+                (tr("time.month"), totals.month),
+            ] {
                 rows.push(DetailRow {
                     label: if totals.persistent {
                         label.into()
                     } else {
-                        format!("{label} · 临时").into()
+                        msg!("net.unsaved", label = label).into()
                     },
                     value: bytes.label().into(),
                 });
@@ -551,15 +575,15 @@ impl Monitor {
         rows.extend(
             [
                 (
-                    "接口",
+                    tr("net.interface"),
                     if masked {
                         "•••".into()
                     } else {
                         rate.name.clone()
                     },
                 ),
-                ("累计上传", volume(rate.sent)),
-                ("累计下载", volume(rate.received)),
+                (tr("net.sent"), volume(rate.sent)),
+                (tr("net.received"), volume(rate.received)),
             ]
             .into_iter()
             .map(|(key, value)| DetailRow {

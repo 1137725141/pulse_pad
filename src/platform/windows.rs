@@ -214,3 +214,20 @@ pub fn private_credential(file: &fs::File, metadata: &fs::Metadata) -> io::Resul
         Ok(private)
     }
 }
+
+pub fn open_website(link: &'static str, ui: slint::Weak<crate::App>) {
+    let url: Vec<u16> = link.encode_utf16().chain([0]).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::core::w!("open"),
+            url.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if let Some(ui) = ui.upgrade() {
+        crate::about::opened(&ui, link, result as isize > 32);
+    }
+}

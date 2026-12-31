@@ -3,7 +3,7 @@ use super::{socket_stats, Flow, MAX_FLOWS};
 use crate::collectors::{darwin, native};
 use std::{collections::HashMap, ffi::CStr, ptr, rc::Rc, sync::atomic::AtomicBool};
 
-pub(super) const COVERAGE: &str = "TCP/UDP 采样";
+pub(super) const COVERAGE: &str = "traffic.tcp_udp";
 const LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]

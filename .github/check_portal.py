@@ -1,4 +1,4 @@
-"""Exercise Linux appearance and screen lock on a private bus and Xvfb."""
+"""Exercise Linux appearance, tray localization and lock on a private bus and Xvfb."""
 import os
 from pathlib import Path
 import subprocess
@@ -16,6 +16,58 @@ INTERFACE = "org.freedesktop.portal.Settings"
 KEYS = ("org.freedesktop.appearance", "color-scheme")
 SCREENSAVER = "org.gnome.ScreenSaver"
 FILE_MANAGER = "org.freedesktop.FileManager1"
+WATCHER = "org.kde.StatusNotifierWatcher"
+MENU = "com.canonical.dbusmenu"
+
+
+class TrayWatcher(dbus.service.Object):
+    client = None
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
+    def Get(self, interface, key):
+        assert interface == WATCHER and key == "IsStatusNotifierHostRegistered"
+        return dbus.Boolean(True)
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        assert interface == WATCHER
+        return {"IsStatusNotifierHostRegistered": dbus.Boolean(True)}
+
+    @dbus.service.method(WATCHER, in_signature="s", out_signature="", sender_keyword="sender")
+    def RegisterStatusNotifierItem(self, path, sender=None):
+        assert path == "/StatusNotifierItem"
+        self.client = sender
+
+
+def check_tray(watcher, click, pump, config):
+    wait_for(lambda: pump() and watcher.client, "missing tray registration")
+    bus = watcher.connection
+    menu = dbus.Interface(bus.get_object(watcher.client, "/Menu"), MENU)
+    revisions = []
+    subscription = menu.connect_to_signal(
+        "LayoutUpdated", lambda revision, item: revisions.append((revision, item)))
+
+    def read(code):
+        rows = Path(f"locales/{code}.tsv").read_text(encoding="utf-8").splitlines()
+        labels = dict(row.split("\t", 1) for row in rows if row.startswith("tray."))
+        version, (_, _, items) = menu.GetLayout(0, -1, [])
+        assert [row[0] for row in items] == [1, 2, 3]
+        assert [row[1]["label"] for row in items] == [
+            labels["tray.toggle"], labels["tray.mini"], labels["tray.quit"]]
+        return version
+
+    try:
+        previous = read("en")
+        for i, code in enumerate(("zh-CN", "zh-TW", "ja", "ko", "es", "fr", "pt-BR", "en"), 1):
+            click(123, 90)
+            click(125, 133 + (i % 8) * 33)
+            wait_for(lambda: f'language = "{code}"' in config.read_text(), f"selection failed: {code}")
+            wait_for(lambda: pump() and len(revisions) >= i, f"tray did not refresh: {code}")
+            current = read(code)
+            assert current == previous + 1 and revisions[-1] == (current, 0)
+            previous = current
+    finally:
+        subscription.remove()
 
 
 class FileManager(dbus.service.Object):
@@ -63,7 +115,7 @@ class Settings(dbus.service.Object):
         pass
 
 
-def check(settings, saver, manager, folder, address):
+def check(settings, saver, manager, watcher, folder, address):
     folder.mkdir()
     config = folder / "config.toml"
     config.write_text('auto_check_updates = false\ntheme = "system"\n')
@@ -113,18 +165,21 @@ def check(settings, saver, manager, folder, address):
         wait_for(light, "desktop default did not restore day palette")
         change(1)
         wait_for(lambda: not light(), "second dark signal was ignored")
-        click(213, 19)
+        click(198, 19)
         wait_for(lambda: light() and 'theme = "light"' in config.read_text(), "manual override")
         change(2)
         change(1)
         time.sleep(0.2)
         assert light(), "manual selection overwritten by system preference"
-        click(269, 19)
-        click(105, 95)
+        click(247, 19)
+        click(105, 131)
         click(249, 138)
         wait_for(lambda: not light() and 'theme = "system"' in config.read_text(), "resume following")
         change(2)
         wait_for(light, "live portal change after override")
+        if not settings.legacy:
+            click(105, 90)  # Collapse Appearance to reveal the language picker.
+            check_tray(watcher, click, light, config)
         assert settings.reads == 1, "repeated portal queries"
         click(297, 19)
         assert app.wait(timeout=5) == 0
@@ -151,9 +206,11 @@ if __name__ == "__main__":
             saver = ScreenSaver(saver_name, "/org/gnome/ScreenSaver")
             manager_name = dbus.service.BusName(FILE_MANAGER, bus=bus)
             manager = FileManager(manager_name, "/org/freedesktop/FileManager1")
+            watcher_name = dbus.service.BusName(WATCHER, bus=bus)
+            watcher = TrayWatcher(watcher_name, "/StatusNotifierWatcher")
             for settings.legacy in [False, True]:
                 settings.reads = 0
-                check(settings, saver, manager,
+                check(settings, saver, manager, watcher,
                       root / ("legacy" if settings.legacy else "current"), address)
             bus.close()
-    print("Private bus checks passed for file manager, screen lock, theme updates and legacy Read.")
+    print("Private bus checks passed for eight tray locales, file manager, lock and theme updates.")

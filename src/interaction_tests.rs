@@ -58,6 +58,7 @@ impl Desktop {
         }))
         .unwrap();
         let ui = App::new().unwrap();
+        renderer::notes_font::register(ui.window());
         let session = initialize(
             &ui,
             dir.clone(),
@@ -203,20 +204,20 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     for (pad, settings) in [(false, false), (true, false), (true, true)] {
         d.ui.invoke_page(pad);
         if settings {
-            d.click(268., 18.);
+            d.click(247., 18.);
         }
         assert_eq!(d.ui.get_settings(), settings);
         assert!(d.ui.invoke_drag_at(176., 19.)); // The same empty strip on all three pages.
-        for x in [213., 239., 268., 297.] {
+        for x in [198., 222., 247., 272., 297.] {
             assert!(!d.ui.invoke_drag_at(x, 19.));
         }
     }
     d.click(36., 18.);
     assert!(!d.ui.get_pad() && !d.ui.get_settings());
-    d.click(268., 18.);
+    d.click(247., 18.);
     d.click(81., 18.);
     assert!(d.ui.get_pad() && !d.ui.get_settings());
-    d.click(268., 18.);
+    d.click(247., 18.);
     d.click(282., 54.);
     assert!(d.ui.get_pad() && !d.ui.get_settings());
     d.click(36., 18.);
@@ -227,23 +228,659 @@ fn hit_testing_toolbar_cards_and_return_navigation() {
     d.ui.invoke_activate("cpu".into());
     d.ui.invoke_activate("memory".into());
     assert_eq!(d.ui.get_drawer_key(), "memory");
-    d.click(268., 19.);
+    d.click(247., 19.);
     assert!(d.ui.get_settings());
     assert_eq!(d.ui.get_drawer_key(), "");
-    d.click(130., 143.);
+    d.click(130., 169.);
     d.click(128., 191.);
     assert_eq!(d.config().hidden, ["cpu", "gpu"]);
     d.click(282., 218.);
     assert_eq!(d.config().order[..2], ["memory", "cpu"]);
-    d.click(268., 19.);
+    d.click(247., 19.);
     assert_eq!(d.ui.get_cards().row_count(), 3);
+}
+
+#[test]
+fn language_menu_uses_real_keys_persists_and_preserves_the_live_session() {
+    let d = Desktop::new();
+    let locale = d.ui.global::<I18n>();
+    let cfg = d.config();
+    let series = d.session.monitor.borrow().charts.clone();
+    d.click(247., 19.);
+    d.draw();
+    d.click(163., 90.);
+    d.draw();
+    d.key(platform::Key::DownArrow);
+    d.key(platform::Key::Return);
+    assert_eq!(locale.get_language(), 1);
+    assert_eq!(String::from(d.config().language), "zh-CN");
+    assert!(d.ui.get_settings());
+    d.key(platform::Key::Return);
+    d.key(platform::Key::UpArrow);
+    d.key(platform::Key::Escape);
+    assert_eq!(locale.get_language(), 1);
+    for (i, code) in i18n::CODES.iter().enumerate().rev() {
+        d.click(162., 90.);
+        d.draw();
+        d.click(156., 133. + 33. * i as f32);
+        assert_eq!(String::from(d.config().language), *code);
+        assert_eq!(locale.get_language(), i as i32);
+        assert!(d.ui.get_settings());
+        assert_eq!(d.config().window_opacity, cfg.window_opacity);
+        assert_eq!(d.config().refresh_seconds, cfg.refresh_seconds);
+        assert_eq!(d.config().network.selected, cfg.network.selected);
+        for (img, previous) in d.session.monitor.borrow().charts.iter().zip(&series) {
+            assert_eq!(img, previous);
+        }
+    }
+}
+
+#[test]
+fn changing_language_in_an_older_profile_only_changes_the_language() {
+    let old = r#"
+        pinned = false
+        focus_minutes = 42
+        auto_check_updates = false
+        future_option = "Untranslated"
+        [preferences]
+        title = "日本語 {value}"
+        [network]
+        selected = "lo"
+        include = ["lo"]
+        custom_order = ["lo"]
+        [network.aliases]
+        lo = "Monitor"
+        [[probes]]
+        name = "CPU"
+        address = "127.0.0.1:7890"
+        interval_secs = 25
+        future_probe_option = 3
+        [[remote_hosts]]
+        name = "主機"
+        url = "127.0.0.1:19190"
+        paused = true
+        token_file = "fixture"
+        future_host_option = false
+        [remote_hosts.policy]
+        minutes = 60
+        quiet = true
+        custom_hours = [22, 7]
+        [remote_hosts.quota]
+        gb = 120
+        custom_label = "Plan A"
+    "#;
+    let mut cfg: Config = toml::from_str(old).unwrap();
+    cfg.normalize();
+    let d = Desktop::with_config(cfg);
+    let read = || {
+        let contents = std::fs::read_to_string(d.dir.join("config.toml")).unwrap();
+        toml::from_str::<toml::Table>(&contents).unwrap()
+    };
+    let mut expected = read();
+    assert_eq!(expected["language"].as_str(), Some("en"));
+    assert_eq!(expected["future_option"].as_str(), Some("Untranslated"));
+    assert_eq!(
+        expected["preferences"]["title"].as_str(),
+        Some("日本語 {value}")
+    );
+    assert_eq!(expected["network"]["custom_order"][0].as_str(), Some("lo"));
+    assert_eq!(
+        expected["probes"][0]["future_probe_option"].as_integer(),
+        Some(3)
+    );
+    assert_eq!(
+        expected["remote_hosts"][0]["future_host_option"].as_bool(),
+        Some(false)
+    );
+    let host = &expected["remote_hosts"][0];
+    assert_eq!(host["policy"]["minutes"].as_integer(), Some(60));
+    assert_eq!(host["policy"]["custom_hours"][1].as_integer(), Some(7));
+    assert_eq!(host["quota"]["gb"].as_integer(), Some(120));
+    assert_eq!(host["quota"]["custom_label"].as_str(), Some("Plan A"));
+    d.click(247., 19.);
+    for (index, code) in i18n::CODES.iter().enumerate().rev() {
+        d.ui.global::<I18n>().invoke_choose(index as i32);
+        expected.insert("language".into(), toml::Value::String((*code).into()));
+        assert_eq!(read(), expected);
+        assert_eq!(String::from(d.config().language), *code);
+        assert!(!d.dir.join("memos.json").exists());
+    }
+}
+
+#[test]
+fn every_locale_fits_navigation_dialog_actions_and_security_messages() {
+    use slint::private_unstable_api::re_exports::{euclid, FontRequest, LogicalLength, TextWrap};
+
+    let d = Desktop::new();
+    let locale = d.ui.global::<I18n>();
+    let theme = d.ui.global::<Theme>();
+    let renderer = WindowAdapter::renderer(&*d.window);
+    let mut failures = Vec::new();
+    // (font size, available width, wrapped height or zero for one line).
+    // A zero font size is a day-mode Hint with its physical pixel minimum.
+    // Use the same bitmap face selection and line breaker as the window.
+    let groups = [
+        (0., 60., 0., "nav.monitor"),
+        (0., 48., 0., "nav.memo"),
+        (12., 298., 0., "monitor.empty"),
+        (16., 74., 0., "nav.settings"),
+        (12., 39., 0., "settings.scale"),
+        (12., 50., 0., "settings.mask"),
+        (12., 45., 0., "common.back"),
+        (13., 75., 0., "settings.language"),
+        (13., 210., 0., "settings.appearance settings.monitor settings.network settings.mini settings.startup settings.privacy settings.updates"),
+        (0., 86., 0., "theme.light theme.dark theme.system"),
+        (12., 64., 0., "theme.accent theme.custom"),
+        (12., 87., 0., "opacity.dark opacity.light"),
+        (11., 43., 0., "opacity.clear opacity.mid opacity.strong"),
+        (0., 266., 0., "window.pass_restore opacity.unsupported"),
+        (12., 222., 0., "theme.contrast theme.fade window.always_on_top window.snap window.hide window.pass_once"),
+        (12., 127., 0., "settings.cards"),
+        (12., 83., 0., "settings.preset"),
+        (12., 46., 0., "common.all"),
+        (12., 182., 0., "settings.ram settings.disk settings.gpu settings.network_card settings.refresh"),
+        (12., 222., 0., "snapshots.last settings.alerts settings.background settings.pressure"),
+        (0., 266., 56., "snapshots.help settings.high_pressure settings.high_usage"),
+        (0., 266., 38., "settings.host_policy"),
+        (0., 266., 53., "settings.mini_help"),
+        (12., 50., 0., "settings.speed focus.title"),
+        (12., 64., 0., "settings.timer metric.ram"),
+        (12., 222., 0., "startup.login startup.tray startup.cpu clips.filter update.auto"),
+        (0., 266., 46., "startup.no_tray"),
+        (0., 266., 38., "clips.warning"),
+        (11., 78., 0., "backups.confirm_clear backups.clear"),
+        (12., 78., 0., "backups.replace backups.restore"),
+        (12., 66., 0., "common.cancel"),
+        (0., 266., 54., "backups.clear_hint backups.replace_hint backups.restore_hint"),
+        (13., 102., 0., "update.check"),
+        (13., 156., 0., "update.install"),
+        (13., 150., 0., "about.title"),
+        (0., 200., 0., "about.copyright"),
+        (0., 264., 0., "about.no_warranty"),
+        (0., 164., 0., "about.contents about.original"),
+        (12., 242., 0., "about.built"),
+        (13., 72., 0., "common.cancel common.save"),
+        (12., 73., 0., "common.apply common.cancel"),
+        (12., 130., 0., "about.copy_document"),
+        (12., 264., 38., "about.summary"),
+        (12., 245., 0., "about.repo about.issue about.license about.star about.third"),
+        (0., 258., 60., "about.failed"),
+        (12., 52., 0., "mini.done mini.again mini.rest"),
+        (13., 77., 0., "mini.break_end mini.focus_end"),
+        (12., 48., 0., "mini.reset"),
+        (12., 58., 0., "mini.restart common.ok"),
+        (12., 25., 0., "mini.minutes"),
+        (12., 78., 0., "memo.tasks memo.notes memo.clips"),
+        (12., 248., 0., "tasks.placeholder"),
+        (12., 84., 0., "tasks.clear"),
+        (0., 102., 0., "focus.stats"),
+        (13., 133., 0., "focus.week"),
+        (11., 40., 0., "time.today"),
+        (13., 62., 0., "common.back_arrow notes.new"),
+        (12., 80., 0., "notes.undo notes.edit notes.preview"),
+        (13., 298., 0., "notes.empty"),
+        (13., 48., 0., "common.copy"),
+        (12., 42., 0., "common.copy"),
+        (13., 71., 0., "common.cancel"),
+        (12., 206., 0., "search.hint"),
+        (12., 290., 0., "search.start search.empty"),
+        (11., 44., 0., "search.task search.note search.clip"),
+        (11., 108., 0., "clips.on_exit"),
+        (11., 90., 0., "clips.pause"),
+        (11., 61., 0., "clips.clear"),
+        (12., 298., 0., "clips.empty clips.paused"),
+        (11., 66., 0., "clips.star clips.starred"),
+        (11., 94., 0., "clips.plain"),
+        (11., 50., 0., "clips.task clips.note"),
+        (11., 82., 0., "rank.apps rank.processes"),
+        (11., 112., 0., "rank.root"),
+        (11., 146., 0., "search.apps search.processes"),
+        (10., 42., 0., "rank.by_app rank.by_pid"),
+        (10., 35., 0., "process.confirm"),
+        (11., 55., 0., "common.back_arrow"),
+        (11., 61., 0., "watch.pin watch.unpin"),
+        (11., 52., 0., "folder.up"),
+        (11., 47., 0., "folder.root"),
+        (11., 62., 0., "folder.copy"),
+        (11., 46., 0., "common.open"),
+        (11., 60., 0., "common.stop common.refresh"),
+        (11., 42., 0., "gpu.vram"),
+        (11., 82., 0., "gpu.clock"),
+        (12., 70., 0., "net.live"),
+        (12., 63., 0., "time.week"),
+        (12., 90., 0., "time.today time.month"),
+        (11., 112., 0., "traffic.rates traffic.uploads traffic.downloads"),
+        (11., 78., 0., "traffic.up traffic.down"),
+        (12., 274., 0., "traffic.unsupported traffic.none traffic.no_up traffic.no_down"),
+        (11., 268., 0., "traffic.scope traffic.proxy"),
+        (10., 148., 0., "traffic.partial"),
+        (13., 66., 0., "vps.name vps.address vps.agent vps.token link.public"),
+        (12., 208., 37., "vps.optional vps.hostname vps.private_route vps.keep vps.paste vps.port"),
+        (13., 147., 0., "vps.latency vps.resources"),
+        (13., 152., 0., "vps.new vps.edit"),
+        (13., 73., 0., "vps.add"),
+        (13., 77., 0., "setup.guide"),
+        (13., 272., 0., "setup.latency setup.platform setup.copy"),
+        (13., 129., 0., "vps.commands"),
+        (13., 106., 0., "vps.remove vps.delete"),
+        (16., 295., 0., "vps.first"),
+        (13., 295., 0., "vps.limit vps.extra"),
+        (13., 170., 0., "vps.how"),
+        (13., 272., 0., "vps.recent vps.connect"),
+        (11., 49., 0., "vps.disk"),
+        (11., 60., 0., "vps.private vps.proxy vps.tunnel vps.public"),
+        (11., 92., 33., "remote.address remote.agent remote.auth remote.failed remote.local_network \
+         remote.lost remote.private remote.refresh remote.response remote.timeout remote.token \
+         remote.unreachable diagnosis.connect_failed diagnosis.connect_timeout diagnosis.stale \
+         diagnosis.timeout diagnosis.wait"),
+        (11., 172., 0., "diagnosis.connect_timeout diagnosis.timeout diagnosis.stale"),
+        (13., 70., 0., "link.timeout link.silent link.invalid link.offline"),
+        (12., 62., 0., "link.timeout link.silent link.invalid link.offline"),
+        (13., 56., 0., "common.previous"),
+        (11., 53., 0., "vps.trends"),
+        (11., 58., 0., "vps.events vps.events_link"),
+        (11., 81., 0., "vps.traffic vps.hide_traffic"),
+        (12., 50., 0., "link.diagnose vps.events"),
+        (12., 73., 0., "vps.refresh chart.link"),
+        (12., 128., 0., "vps.copy_public vps.copy_private vps.edit vps.resume vps.pause vps.confirm vps.remove"),
+        (11., 45., 0., "link.private link.public"),
+        (12., 92., 0., "link.agent link.latency"),
+        (11., 57., 0., "link.resources"),
+        (11., 46., 0., "common.collapse metric.disk"),
+        (12., 64., 0., "event.recent"),
+        (13., 176., 0., "quota.title"),
+        (11., 60., 0., "quota.gb quota.reset"),
+        (12., 90., 0., "quota.both quota.upload quota.download quota.save quota.set quota.edit"),
+        (12., 83., 0., "quota.off"),
+        (12., 88., 0., "agent.how"),
+        (12., 175., 0., "agent.no_usage agent.totals_only"),
+        (12., 274., 0., "agent.wait agent.reconnect agent.no_adapter"),
+        (13., 192., 0., "policy.title"),
+        (13., 286., 0., "policy.delay"),
+        (13., 70., 0., "policy.log"),
+        (13., 290., 0., "policy.restore policy.quiet policy.resources policy.quota"),
+        (13., 258., 0., "diagnosis.address diagnosis.auth diagnosis.connect_failed \
+         diagnosis.connect_timeout diagnosis.cpu diagnosis.credentials diagnosis.disk \
+         diagnosis.elevated diagnosis.healthy diagnosis.hot diagnosis.load \
+         diagnosis.local_network diagnosis.paused diagnosis.pressure diagnosis.private \
+         diagnosis.public diagnosis.ram diagnosis.relay diagnosis.service diagnosis.silent \
+         diagnosis.slow diagnosis.stale diagnosis.timeout diagnosis.unreachable \
+         diagnosis.wait diagnosis.warm"),
+        (12., 272., 37., "diagnosis.address_reason diagnosis.auth_reason diagnosis.both_failed \
+         diagnosis.cpu_reason diagnosis.credentials_reason diagnosis.disk_free \
+         diagnosis.disk_used diagnosis.elevated_reason diagnosis.healthy_agent \
+         diagnosis.healthy_port diagnosis.hot_reason diagnosis.load_reason \
+         diagnosis.local_reason diagnosis.no_connection diagnosis.paused_reason \
+         diagnosis.pressure_reason diagnosis.private_reason diagnosis.public_reason \
+         diagnosis.ram_reason diagnosis.relay_reason diagnosis.service_reason \
+         diagnosis.silent_reason diagnosis.slow_reason diagnosis.stale_reason \
+         diagnosis.timeout_reason diagnosis.unreachable_reason diagnosis.wait_reason \
+         diagnosis.warm_reason"),
+        (12., 258., 42., "diagnosis.address_next diagnosis.auth_next diagnosis.check_agent \
+         diagnosis.check_host diagnosis.cpu_next diagnosis.credentials_next \
+         diagnosis.disk_next diagnosis.elevated_next diagnosis.hot_next diagnosis.load_next \
+         diagnosis.local_next diagnosis.paused_next diagnosis.pressure_next \
+         diagnosis.private_next diagnosis.public_next diagnosis.ram_next \
+         diagnosis.relay_next diagnosis.review diagnosis.service_next diagnosis.silent_next \
+         diagnosis.slow_next diagnosis.stale_next diagnosis.timeout_next \
+         diagnosis.unreachable_next diagnosis.wait_next diagnosis.wait_public \
+         diagnosis.warm_next"),
+        (13., 61., 0., "policy.button"),
+        (12., 284., 53., "policy.hint setup.secret"),
+        (12., 290., 40., "vps.no_reply vps.tap vps.methods host.permissions host.retry"),
+        (12., 275., 43., "host.public_required host.existing_service host.enter_address host.name_length host.port_range host.token_invalid host.token_required host.token_changed host.unmask remote.need_private"),
+        (11., 275., 37., "quota.help quota.invalid quota.day_range quota.direction host.permissions"),
+        (12., 276., 0., "agent.no_totals agent.no_daily agent.copy_vps agent.copy_local"),
+        (12., 65., 0., "repeat.once repeat.daily repeat.weekdays repeat.weekly"),
+        (12., 87., 0., "reminder.today reminder.tomorrow reminder.custom"),
+        (12., 150., 0., "reminder.date"),
+        (12., 101., 0., "reminder.time"),
+        (13., 110., 0., "reminder.remove reminder.save"),
+        (12., 268., 36., "reminder.local_time reminder.invalid reminder.future reminder.gone save.retry"),
+        (11., 133., 0., "reminder.later10 reminder.later60"),
+        (11., 268., 54., "focus.control focus.replace focus.finished focus.explain"),
+        (13., 102., 0., "focus.return"),
+        (13., 158., 0., "focus.confirm focus.another focus.start"),
+    ];
+    for (index, code) in i18n::CODES.iter().enumerate() {
+        for (size, width, height, keys) in groups {
+            for key in keys.split_whitespace() {
+                let mut text = locale.invoke_translate(index as i32, key.into());
+                assert!(!text.is_empty(), "{key}");
+                // The local traffic rows also have to fit the unsaved marker.
+                if size == 12. && matches!(key, "time.today" | "time.month") {
+                    text += " · ";
+                    text.push_str(
+                        &locale.invoke_translate(index as i32, "common.temporary".into()),
+                    );
+                }
+                if matches!(
+                    key,
+                    "policy.restore" | "policy.quiet" | "policy.resources" | "policy.quota"
+                ) {
+                    text += "   ·   ";
+                    text.push_str(&locale.invoke_translate(index as i32, "common.off".into()));
+                }
+                for scale in [0.85_f32, 1., 1.7, 2.] {
+                    let request = FontRequest {
+                        family: Some(theme.invoke_label_font(text.clone())),
+                        pixel_size: Some(LogicalLength::new(if size == 0. {
+                            12_f32.max(11. / scale)
+                        } else {
+                            size
+                        })),
+                        ..Default::default()
+                    };
+                    let limit = (height > 0.).then_some(LogicalLength::new(width));
+                    let measured = renderer.text_size(
+                        request,
+                        &text,
+                        limit,
+                        euclid::Scale::new(scale),
+                        if height > 0. {
+                            TextWrap::WordWrap
+                        } else {
+                            TextWrap::NoWrap
+                        },
+                    );
+                    if measured.width > width || height > 0. && measured.height > height {
+                        failures.push(format!(
+                            "{code} {key} {scale}x: {measured:?} in {width}×{height}"
+                        ));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn validation_errors_remain_translatable_across_language_changes() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    let invalid = || {
+        d.ui.invoke_configure_host(0, "".into(), "".into(), true, "".into(), "".into(), false)
+    };
+    let errors = [
+        invalid(),
+        d.ui.invoke_save_budget("0".into(), "1".into(), 0),
+        d.ui.invoke_set_reminder(0, "".into(), "".into(), 0),
+    ];
+    let locale = d.ui.global::<I18n>();
+    for lang in (0..i18n::CODES.len()).rev() {
+        locale.invoke_choose(lang as i32);
+        assert_eq!(invalid(), errors[0]);
+        for key in &errors {
+            let message = locale.invoke_translate(lang as i32, key.clone());
+            assert!(!message.is_empty());
+            assert_eq!(message, tr(key));
+            if lang > 0 {
+                assert_ne!(message, locale.invoke_translate(0, key.clone()));
+            }
+        }
+    }
+}
+
+#[test]
+fn task_rename_survives_timer_editing_and_language_selection_until_submitted() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_add("Initial".into());
+    d.advance(500);
+    d.draw();
+    let tasks = d.ui.get_tasks();
+    d.click(86., 146.);
+    d.key("Pending change");
+    d.click(272., 19.);
+    d.draw();
+    d.click(300., 18.);
+    d.key("7");
+    d.click(18., 18.);
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(100);
+    d.draw();
+    d.click(247., 19.);
+    d.draw();
+    d.key(platform::Key::DownArrow);
+    d.key(platform::Key::Return);
+    d.draw();
+    assert_eq!(String::from(d.config().language), "zh-CN");
+    assert_eq!(load(&d.dir).unwrap().1.tasks[0].text, "Initial");
+    assert!(d.ui.get_tasks() == tasks);
+    d.click(92., 19.);
+    d.draw();
+    assert!(!d.ui.get_settings() && d.ui.get_pad());
+    d.key(platform::Key::Return);
+    d.advance(500);
+    assert_eq!(load(&d.dir).unwrap().1.tasks[0].text, "Pending change");
+    // Normal focus loss inside the task list still cancels a rename.
+    d.click(86., 146.);
+    d.key("Discard");
+    d.click(90., 96.);
+    d.key("Second item");
+    d.key(platform::Key::Return);
+    d.advance(500);
+    let saved = load(&d.dir).unwrap().1;
+    assert_eq!(saved.tasks[0].text, "Pending change");
+    assert_eq!(saved.tasks[1].text, "Second item");
+}
+
+#[test]
+fn reminder_draft_preserves_date_time_and_repeat_when_switching_language() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_add("Calendar".into());
+    d.draw();
+    d.click(223., 145.);
+    d.draw();
+    d.click(248., 166.);
+    d.key("2040-05-23");
+    d.key(platform::Key::Return);
+    d.key("14:37");
+    d.click(258., 269.);
+    d.click(247., 19.);
+    d.draw();
+    d.key(platform::Key::DownArrow);
+    d.key(platform::Key::Return);
+    assert_eq!(String::from(d.config().language), "zh-CN");
+    assert!(load(&d.dir).unwrap().1.tasks[0].remind_at.is_none());
+    d.click(92., 19.);
+    d.draw();
+    d.click(272., 19.);
+    d.draw();
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(200);
+    d.draw();
+    d.click(247., 335.);
+    let draft = d.ui.invoke_reminder_draft(0, -1);
+    assert_eq!(draft.date, "2040-05-23");
+    assert_eq!(draft.time, "14:37");
+    assert_eq!(draft.recurrence, 3);
+    assert_eq!(load(&d.dir).unwrap().1.tasks[0].recurrence, 3);
+}
+
+#[test]
+fn note_and_search_resume_keyboard_input_on_return_from_settings_or_mini() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    d.draw();
+    d.key("Text");
+    d.click(247., 19.);
+    d.draw();
+    d.key(platform::Key::End);
+    d.key(platform::Key::Return);
+    assert_eq!(String::from(d.config().language), "pt-BR");
+    d.click(92., 19.);
+    d.draw();
+    d.key(" A");
+    assert_eq!(d.ui.get_note_body(), "Text A");
+    d.click(272., 19.);
+    d.draw();
+    d.key("Invisible");
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(200);
+    d.draw();
+    d.key(" B");
+    assert_eq!(d.ui.get_note_body(), "Text A B");
+    d.ui.invoke_open_search();
+    d.draw();
+    d.key("Text");
+    d.click(247., 19.);
+    d.draw();
+    d.key(platform::Key::Home);
+    d.key(platform::Key::Return);
+    d.ui.invoke_open_search();
+    d.advance(200);
+    d.draw();
+    d.key(" A");
+    assert_eq!(d.ui.get_search_query(), "Text A");
+    assert_eq!(d.ui.get_search_results().row_count(), 1);
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "Text A B");
+}
+
+#[test]
+fn translated_progress_and_editor_survive_opening_settings_and_mini() {
+    let d = Desktop::new();
+    d.ui.invoke_page(true);
+    d.ui.invoke_memo_tab(true);
+    d.ui.invoke_open_note(-1);
+    let draft = "日本語 {asset} · 한국어\nuntouched";
+    d.ui.set_note_body(draft.into());
+    d.ui.invoke_changed_text(draft.into());
+    d.ui.invoke_focus_action("toggle".into());
+    d.click(272., 19.);
+    assert!(d.ui.get_mini() && d.ui.get_focusing());
+    d.ui.invoke_desktop_action("mini".into());
+    assert_eq!(d.ui.get_note_body(), draft);
+    d.ui.invoke_open_settings();
+    let progress = update::Status::Transfer {
+        asset: "update.program",
+        total: 1048576,
+        percent: Some(42),
+    };
+    d.ui.set_updating(true);
+    d.session.installing_update.set(true);
+    d.session.show_update(&d.ui, progress.clone());
+    let before = d.ui.get_update_status();
+    for lang in 1..i18n::CODES.len() {
+        d.ui.global::<I18n>().invoke_choose(lang as i32);
+        assert!(d.ui.get_settings() && d.ui.get_updating());
+        assert_eq!(d.ui.get_update_status(), progress.text());
+        assert_ne!(d.ui.get_update_status(), before);
+        assert!(d.ui.get_update_status().contains("42%"));
+        assert!(d.ui.get_focusing() && d.session.focus_clock.running());
+        assert_eq!(d.ui.get_note_body(), draft);
+        assert!(d.ui.get_editing_note());
+    }
+    d.ui.set_installing(true);
+    d.ui.global::<I18n>().invoke_choose(0);
+    assert_eq!(String::from(d.config().language), "pt-BR");
+    d.ui.set_installing(false);
+    d.ui.global::<I18n>().invoke_choose(0);
+    d.ui.invoke_open_settings();
+    assert!(d.ui.get_pad() && d.ui.get_editing_note());
+    assert_eq!(d.ui.get_note_body(), draft);
+    assert_eq!(load(&d.dir).unwrap().1.notes[0].content, draft);
+}
+
+#[test]
+fn about_buttons_route_to_their_own_destinations_and_recover_from_failure() {
+    let d = Desktop::new();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let called = actions.clone();
+    let legal = d.ui.global::<Legal>();
+    // Stop at the platform boundary. Tests must never launch the real browser.
+    legal.on_open(move |target| called.borrow_mut().push(target));
+    d.click(247., 19.);
+    d.draw();
+    d.click(110., 397.);
+    d.draw();
+    assert_eq!(
+        d.ui.get_version(),
+        format!("v{}", env!("CARGO_PKG_VERSION"))
+    );
+    for y in [219., 252., 281., 373.] {
+        d.click(106., y);
+    }
+    assert_eq!(
+        *actions.borrow(),
+        [
+            Destination::Slint,
+            Destination::Repository,
+            Destination::Issues,
+            Destination::Star
+        ]
+    );
+    assert!(!d.ui.get_updating());
+    let link = env!("CARGO_PKG_REPOSITORY");
+    about::opened(&d.ui, link, false);
+    d.draw();
+    assert_eq!(legal.get_failed_link(), link);
+    d.click(58., 310.);
+    assert!(legal.get_failed_link().is_empty());
+    let results = legal.invoke_list("slint-build".into());
+    assert_eq!(results.row_count(), 1);
+    let entry = results.row_data(0).unwrap();
+    assert!(legal
+        .invoke_read(entry.id, 0)
+        .text
+        .contains("GENERAL PUBLIC LICENSE"));
+    assert!(legal.invoke_read(0, 1).count > 1);
+    d.click(110., 95.);
+    assert!(d.ui.get_settings());
+}
+
+#[test]
+fn mini_button_reuses_the_window_and_preserves_all_four_pages() {
+    let d = Desktop::new();
+    let pinned = d.ui.get_pinned();
+    for (page, action) in ["monitor", "memo", "vps", "settings"].iter().enumerate() {
+        match page {
+            0 => d.ui.invoke_page(false),
+            1 => d.ui.invoke_page(true),
+            2 => d.ui.invoke_open_vps(),
+            _ => d.ui.invoke_open_settings(),
+        }
+        let state = || {
+            (
+                d.ui.get_settings(),
+                d.ui.get_pad(),
+                d.ui.get_vps(),
+                d.ui.get_pinned(),
+            )
+        };
+        let before = state();
+        for percent in [85, 100] {
+            d.ui.invoke_change_scale(percent);
+            d.advance(500);
+            let size = d.ui.window().size();
+            for _ in 0..25 {
+                d.click(272., 19.);
+                assert!(d.ui.get_mini(), "{action}");
+                assert!(d.ui.window().is_visible());
+                assert_eq!(d.ui.get_pinned(), pinned);
+                assert_eq!(d.ui.get_frame_height(), 36.);
+                assert_eq!(d.ui.window().size().width, size.width);
+                d.ui.invoke_desktop_action("mini".into());
+                d.advance(200);
+                assert_eq!(state(), before);
+                assert_eq!(d.ui.window().size(), size);
+                assert!(d.ui.invoke_drag_at(170., 18.));
+                assert!(!d.ui.invoke_drag_at(272., 18.));
+            }
+        }
+    }
 }
 
 #[test]
 fn reordered_card_switches_and_move_to_top_are_independent() {
     let d = Desktop::with_gpu();
-    d.click(268., 19.);
-    d.click(130., 143.);
+    d.click(247., 19.);
+    d.click(130., 169.);
     d.click(282., 272.); // Network to the top, then CPU above it.
     d.click(282., 218.);
     let order = ["cpu", "network", "memory", "storage", "gpu"];
@@ -524,8 +1161,8 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
             .collect::<Vec<_>>()
     };
     assert_eq!(keys(), ["cpu", "memory", "storage", "network"]);
-    d.click(268., 19.);
-    d.click(130., 143.);
+    d.click(247., 19.);
+    d.click(130., 169.);
     assert_eq!(d.ui.get_visible_card_count(), 4);
     assert_eq!(keys(), CARDS);
     d.click(194., 164.); // CPU + memory
@@ -537,8 +1174,8 @@ fn local_card_presets_resize_the_panel_and_keep_custom_order() {
     assert_eq!(d.ui.get_frame_height(), 178.);
     assert!(!d.session.gpu.borrow().started());
 
-    d.click(268., 19.);
-    d.click(130., 143.);
+    d.click(247., 19.);
+    d.click(130., 169.);
     let switch = || {
         let (frame, width) = d.glass_frame(1., 100);
         frame[299 * width + 228..299 * width + 257]
@@ -591,8 +1228,8 @@ fn no_discrete_adapter_omits_gpu_everywhere_and_keeps_a_saved_opt_in() {
     assert!(!d.session.gpu_visible(&d.ui));
     d.ui.invoke_activate("gpu".into());
     assert_eq!(d.ui.get_drawer_key(), "");
-    d.click(268., 19.);
-    d.click(130., 143.);
+    d.click(247., 19.);
+    d.click(130., 169.);
     assert_eq!(keys(), four);
     assert_eq!(d.ui.get_visible_card_count(), 4);
     d.ui.invoke_toggle("gpu".into());
@@ -609,8 +1246,8 @@ fn no_discrete_adapter_omits_gpu_everywhere_and_keeps_a_saved_opt_in() {
     d.click(36., 19.);
     assert_eq!(keys(), ["memory", "cpu"]);
     assert_eq!(d.ui.get_frame_height(), 178.);
-    d.click(268., 19.);
-    d.click(130., 143.);
+    d.click(247., 19.);
+    d.click(130., 169.);
     d.click(265., 164.);
     assert_eq!(d.ui.get_visible_card_count(), 4);
     assert!(d.config().hidden.is_empty());
@@ -639,7 +1276,7 @@ fn all_cards_on_integrated_graphics_does_not_opt_in_to_a_future_gpu() {
     assert_eq!(d.config().hidden, ["gpu"]);
     assert_eq!(d.ui.get_visible_card_count(), 4);
     assert_eq!(d.ui.get_cards().row_count(), 4);
-    d.click(130., 143.);
+    d.click(130., 169.);
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         d.ui.invoke_change_theme(mode);
         for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
@@ -912,7 +1549,7 @@ fn theme_follows_desktop_until_manually_overridden_and_remembers_opacities() {
     d.ui.invoke_system_theme(true);
     assert!(!t.get_light());
     d.ui.invoke_opacity_change(0.74);
-    d.click(213., 19.);
+    d.click(198., 19.);
     assert!(t.get_light() && d.config().theme == ThemeMode::Light);
     assert_eq!(t.get_panel_opacity(), 0.96);
     assert!(d.ui.get_pinned());
@@ -927,12 +1564,12 @@ fn theme_follows_desktop_until_manually_overridden_and_remembers_opacities() {
     let cfg = d.config();
     assert_eq!(cfg.theme, ThemeMode::System);
     assert_eq!((cfg.window_opacity, cfg.light_window_opacity), (0.74, 0.89));
-    d.click(213., 19.);
+    d.click(198., 19.);
     d.ui.invoke_system_theme(false);
     d.ui.invoke_system_theme(true);
     assert!(!t.get_light() && d.config().theme == ThemeMode::Dark);
     d.ui.invoke_open_settings();
-    d.click(120., 95.);
+    d.click(120., 131.);
     d.click(246., 139.);
     assert!(d.ui.get_settings() && t.get_light());
     assert_eq!(d.config().theme, ThemeMode::System);
@@ -985,7 +1622,7 @@ fn custom_tint_preserves_user_rgb_and_adapts_for_contrast() {
 
     let d = Desktop::new();
     d.ui.invoke_open_settings();
-    d.click(120., 95.);
+    d.click(120., 131.);
     d.draw();
     d.click(114., 170.);
     d.key("ZZZ");
@@ -999,7 +1636,7 @@ fn custom_tint_preserves_user_rgb_and_adapts_for_contrast() {
     assert_eq!(d.config().custom_accent, "#E7409D");
     let theme = d.ui.global::<Theme>();
     let night = theme.get_accent();
-    d.click(213., 19.);
+    d.click(198., 19.);
     assert!(luminance(theme.get_accent()) < luminance(night));
     d.click(170., 170.);
     assert_eq!(d.config().accent, Accent::Blue);
@@ -1058,6 +1695,48 @@ fn leaving_window_does_not_dim_an_editor_alert_or_saved_preference() {
     d.ui.set_pointer_away(true);
     d.advance(610);
     assert!(!t.get_faded());
+}
+
+#[test]
+fn language_switch_preserves_cpu_reading_and_missing_sample_state() {
+    use collectors::summary::Summary;
+    let d = Desktop::new();
+    let session = &d.session;
+    session.clock.stop();
+    session.monitor.replace(Monitor::new(&d.ui));
+    let cfg = Config::default();
+    let start = Instant::now();
+    for (index, (cpu, label, level)) in [
+        (None, "--", 0),
+        (Some(47.6), "47.6%", 48),
+        (None, "--", 0),
+        (Some(3.2), "3.2%", 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        {
+            let mut monitor = session.monitor.borrow_mut();
+            monitor.record(
+                &cfg.network,
+                start + Duration::from_secs(index as u64),
+                Summary {
+                    cpu,
+                    ..Default::default()
+                },
+                1,
+            );
+            monitor.render(&d.ui, &cfg);
+        }
+        session.render_cards(&d.ui);
+        let reading = d.ui.get_values().row_data(0).unwrap();
+        assert_eq!(reading.primary, label);
+        assert_eq!(reading.level, level);
+        let peak = session.monitor.borrow().peak(false);
+        d.ui.global::<I18n>().invoke_choose((index + 1) as i32);
+        assert_eq!(d.ui.get_values().row_data(0).unwrap(), reading);
+        assert_eq!(session.monitor.borrow().peak(false), peak);
+    }
 }
 
 #[test]
@@ -1175,7 +1854,7 @@ fn day_and_night_toolbar_icons_and_reused_frames_match_at_each_scale() {
             let p = |n: f32| (n * scale).round() as usize;
             let mut ink = 0;
             for y in p(11.)..p(27.) {
-                for x in p(205.)..p(221.) {
+                for x in p(189.)..p(206.) {
                     let pixel = pixels[y * w + x];
                     if if mode == ThemeMode::Light {
                         pixel.r < 134
@@ -1250,8 +1929,12 @@ fn daylight_glass_tracks_the_slider_on_collapsed_metrics_only() {
                 assert!(a.abs_diff(expected) <= 3, "{a} at {y}, {opacity}, {scale}x");
             }
             if opacity == 0.50 {
-                for x in [58., 224.] {
-                    assert!(alpha(x, 19.).abs_diff(227) <= 3, "toolbar at {scale}x");
+                for x in [75., 235.] {
+                    assert!(
+                        alpha(x, 19.).abs_diff(227) <= 3,
+                        "toolbar at x={x} {scale}x, alpha {}",
+                        alpha(x, 19.)
+                    );
                 }
                 assert_daylight_text(
                     &frame,
@@ -1299,9 +1982,22 @@ fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
     d.ui.invoke_opacity_change(0.80);
     d.ui.invoke_open_settings();
     d.ui.set_autostart(true);
-    d.ui.set_update_status("已是最新版本".into());
+    d.ui.set_update_status("You're up to date".into());
     d.draw();
-    d.click(120., 383.);
+    for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
+        let (frame, w) = d.glass_frame(scale, percent);
+        assert_daylight_text(
+            &frame,
+            w,
+            scale,
+            &[
+                ("login", 185., 270., 283.),
+                ("privacy", 185., 270., 321.),
+                ("version", 185., 270., 359.),
+            ],
+        );
+    }
+    d.click(120., 359.);
     d.advance(300);
     for (scale, percent) in [(0.85, 85), (1., 100), (1.7, 85), (2., 100)] {
         let (frame, w) = d.glass_frame(scale, percent);
@@ -1330,11 +2026,9 @@ fn daylight_settings_stay_legible_over_a_dark_desktop_at_both_sizes() {
                 ("scale", 66., 117., 54.),
                 ("compact", 131., 171., 54.),
                 ("standard", 178., 219., 54.),
-                ("login", 185., 270., 95.),
-                ("privacy", 185., 270., 143.),
-                ("version", 185., 270., 191.),
-                ("update", 22., 110., 328.),
-                ("check", 26., 93., 383.),
+                ("version", 185., 270., 95.),
+                ("update", 22., 110., 205.),
+                ("check", 26., 93., 347.),
             ],
         );
     }
@@ -1384,10 +2078,10 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert!(d.ui.get_pinned() && d.config().always_on_top);
     assert_eq!(d.ui.global::<Theme>().get_panel_opacity(), 0.90);
     assert_eq!(d.session.clock.interval(), Duration::from_secs(1));
-    d.click(239., 19.);
+    d.click(222., 19.);
     assert!(!d.config().always_on_top);
     d.ui.invoke_open_settings();
-    d.click(130., 95.);
+    d.click(130., 131.);
     d.click(284., 295.);
     assert!(d.ui.get_pinned() && d.config().always_on_top);
     d.ui.invoke_opacity_change(0.72);
@@ -1440,7 +2134,7 @@ fn settings_callbacks_preview_and_persist_including_hidden_interfaces() {
     assert_eq!(d.ui.get_detail_values().row_data(offset).unwrap(), loopback);
     assert_eq!(
         d.ui.get_detail_labels().row_data(offset + 2).unwrap(),
-        "累计下载"
+        "Total received"
     );
     d.ui.invoke_opacity_change(0.50);
     d.ui.invoke_close_app();
@@ -1546,24 +2240,24 @@ fn notes_tab_hit_targets_drafts_feedback_and_navigation_flush() {
     d.key(platform::Key::Return);
     d.key("正文");
     assert_eq!(d.ui.get_note_body(), "标题\n正文");
-    assert_eq!(d.ui.get_note_status(), "保存中…");
+    assert_eq!(d.ui.get_note_status(), "Saving…");
     d.advance(399);
     assert!(!d.dir.join("memos.json").exists());
     d.advance(2);
-    assert!(d.ui.get_note_status().starts_with("已保存 "));
+    assert!(d.ui.get_note_status().starts_with("Saved "));
     d.click(40., 89.);
     assert_eq!(d.ui.get_notes().row_data(0).unwrap().preview, "正文");
 
     d.click(262., 143.);
     assert!(d.ui.get_notes().row_data(0).unwrap().pinned && !d.ui.get_editing_note());
     d.click(232., 143.);
-    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_copy_status(), "Can't copy");
     assert!(!d.ui.get_editing_note());
     d.advance(1500);
     assert!(d.ui.get_copy_status().is_empty());
     d.click(55., 140.);
     assert!(d.ui.get_editing_note() && d.ui.get_note_pinned());
-    assert!(d.ui.get_note_status().starts_with("更新于 "));
+    assert!(d.ui.get_note_status().starts_with("Updated "));
     d.ui.invoke_changed_text("切页前修改".into());
     d.click(47., 54.);
     assert!(!d.ui.get_notes_tab() && !d.ui.get_editing_note());
@@ -1601,7 +2295,7 @@ fn pinned_note_actions_apply_to_the_displayed_card_and_failed_saves_can_retry() 
     std::fs::create_dir(&path).unwrap(); // rename cannot replace a directory
     d.click(40., 89.);
     assert!(d.ui.get_editing_note());
-    assert_eq!(d.ui.get_note_status(), "保存失败");
+    assert_eq!(d.ui.get_note_status(), "Save failed");
     std::fs::remove_dir(&path).unwrap();
     d.click(40., 89.);
     assert!(!d.ui.get_editing_note());
@@ -2338,7 +3032,7 @@ fn process_confirmation_hits_the_row_and_resets_on_view_changes() {
     d.ui.invoke_terminate(0);
     d.ui.invoke_terminate(0);
     assert_eq!(d.ui.get_confirm_pid(), 0);
-    assert!(d.ui.get_feedback().contains("进程已退出"));
+    assert_eq!(d.ui.get_feedback(), tr("process.changed"));
     d.ui.invoke_terminate(0);
     d.ui.invoke_grouping(true);
     assert_eq!(d.ui.get_confirm_pid(), 0);
@@ -2418,6 +3112,46 @@ fn mini_focus_controls_are_outside_the_drag_region() {
     d.key(slint::platform::Key::Return);
     assert_eq!(d.config().focus_minutes, 37);
     assert_eq!(d.ui.get_focus_label(), "37:00");
+}
+
+#[test]
+fn vps_form_keeps_unsaved_fields_private_through_language_changes_and_mini() {
+    let d = Desktop::new();
+    let fixture = format!("fixture-{}", std::process::id());
+    d.click(137., 19.);
+    d.click(264., 55.);
+    d.click(223., 94.);
+    d.click(137., 141.);
+    d.key("Example {value}");
+    d.click(137., 180.);
+    d.key("127.0.0.1:1");
+    d.click(137., 225.);
+    d.key(fixture.as_str());
+    d.click(272., 19.);
+    d.draw();
+    assert!(d.ui.get_mini() && d.ui.get_vps_setup());
+    d.key("invisible");
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(200);
+    d.draw();
+    d.click(247., 19.);
+    d.draw();
+    for index in 1..i18n::CODES.len() {
+        d.ui.global::<I18n>().invoke_choose(index as i32);
+        assert!(d.ui.get_vps_setup());
+        assert!(d.config().remote_hosts.is_empty());
+        let config = std::fs::read_to_string(d.dir.join("config.toml")).unwrap();
+        assert!(!config.contains(&fixture) && !config.contains("Example {value}"));
+    }
+    d.click(137., 19.);
+    d.draw();
+    d.click(276., 55.);
+    assert!(!d.ui.get_vps_setup());
+    let config = d.config();
+    assert_eq!(config.remote_hosts.len(), 1);
+    assert_eq!(config.remote_hosts[0].name, "Example {value}");
+    assert_eq!(config.remote_hosts[0].url, "http://127.0.0.1:1");
+    d.check_private_key(&fixture);
 }
 
 #[test]
@@ -2546,6 +3280,7 @@ fn vps_response_and_route_labels_fit_the_compact_and_retina_window() {
     }))
     .unwrap();
     let ui = App::new().unwrap();
+    i18n::Language::default().initialize(&ui);
     let theme = ui.global::<Theme>();
     let font = theme.get_ui_font();
     theme.on_label_font(move |_| font.clone());
@@ -2712,7 +3447,7 @@ fn vps_comparison_is_payload_free_and_independent_of_the_private_agent() {
     verify_tcp_only(&public);
     d.click(282., 93.);
     d.click(225., 121.);
-    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_copy_status(), "Can't copy");
     assert_eq!(d.ui.get_host_menu(), 0);
 
     // Replace only the comparison address. Keep the last good agent readings
@@ -3005,7 +3740,7 @@ fn search_from_another_page_locates_all_three_types_without_writing_history() {
     assert_eq!(results.row_data(1).unwrap().kind, HitType::Note);
     assert_eq!(results.row_data(2).unwrap().kind, HitType::Clip);
     d.click(120., 187.);
-    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_copy_status(), "Can't copy");
     assert!(d.ui.get_search_open());
     d.click(120., 146.);
     assert!(d.ui.get_editing_note() && !d.ui.get_search_open());
@@ -3113,7 +3848,7 @@ fn local_speed_and_week_share_one_drawer_and_hide_sensitive_labels() {
     let info = d.ui.get_app_traffic();
     assert_eq!(info.period, TrafficPeriod::Week);
     assert_eq!(info.week.days.row_count(), 7);
-    assert_eq!(info.week.days.row_data(0).unwrap().label, "今日");
+    assert_eq!(info.week.days.row_data(0).unwrap().label, "Today");
     assert!(info.speeds.row_count() == 0 && info.uploads.row_count() == 0);
     assert_eq!(d.ui.get_frame_height(), 570.);
     d.click(114., 312.);
@@ -3300,10 +4035,16 @@ fn screen_mask_keeps_edits_and_blocks_clipboard_search_and_remote_identity() {
     d.ui.invoke_toggle_mask();
     d.draw();
     assert!(d.ui.get_masked());
+    d.ui.invoke_open_settings();
+    assert!(d.ui.get_note_status().starts_with("Saved "));
+    d.ui.global::<I18n>().invoke_choose(1);
+    d.ui.invoke_open_settings();
     d.ui.invoke_toggle_mask();
     d.draw();
     assert!(d.ui.get_editing_note());
     assert_eq!(d.ui.get_note_body(), "My draft");
+    assert!(d.ui.get_note_status().starts_with("已保存 "));
+    d.ui.global::<I18n>().invoke_choose(0);
     d.ui.invoke_open_vps();
     assert_eq!(load(&d.dir).unwrap().1.notes[0].content, "My draft");
     assert_eq!(
@@ -3375,7 +4116,7 @@ fn legacy_agent_help_is_scoped_to_traffic_and_never_records_its_commands() {
     assert_eq!(d.ui.get_frame_height(), 572.);
     d.draw();
     d.click(160., 270.);
-    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_copy_status(), "Can't copy");
     d.advance(1501);
     d.click(45., 115.);
     assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
@@ -3403,12 +4144,101 @@ fn legacy_agent_help_is_scoped_to_traffic_and_never_records_its_commands() {
     d.ui.invoke_host_action(1, "upgrade".into());
     assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
     d.ui.invoke_toggle_mask();
-    for command in [remote::SETUP, remote::UPGRADE, remote::LOCAL_UPGRADE] {
+    let setup = remote::guide_command(false);
+    let upgrade = remote::guide_command(true);
+    for command in [setup.as_str(), upgrade.as_str(), remote::LOCAL_UPGRADE] {
+        assert!(remote::is_guide_command(command));
         d.session.record_clipboard(&d.ui, command);
     }
     assert_eq!(d.ui.get_clips().row_count(), 0);
-    assert!(remote::UPGRADE.starts_with("bash -s -- upgrade "));
-    assert!(remote::SETUP.starts_with("bash -s -- install "));
+    assert!(upgrade.starts_with("bash -s -- upgrade "));
+    assert!(setup.starts_with("bash -s -- install "));
+    assert!(setup.contains(include_str!("remote/setup.sh")));
+}
+
+#[test]
+fn vps_guide_changes_only_the_literal_message_block() {
+    let d = Desktop::new();
+    let marker = "done <<'PULSEPAD_MESSAGES'\n";
+    let (prefix, rest) = include_str!("remote/setup.sh").split_once(marker).unwrap();
+    let (original, suffix) = rest.split_once("PULSEPAD_MESSAGES\n").unwrap();
+    for index in (0..i18n::CODES.len()).rev() {
+        d.ui.global::<I18n>().invoke_choose(index as i32);
+        for (upgrade, action) in [(false, "install"), (true, "upgrade")] {
+            let command = remote::guide_command(upgrade);
+            let (head, rest) = command.split_once(marker).unwrap();
+            let (messages, tail) = rest.split_once("PULSEPAD_MESSAGES\n").unwrap();
+            assert_eq!(
+                head,
+                format!("bash -s -- {action} <<'PULSEPAD_SETUP'\n{prefix}")
+            );
+            assert_eq!(tail, format!("{suffix}\nPULSEPAD_SETUP\n"));
+            assert_eq!(messages.lines().count(), original.lines().count());
+            for (entry, english) in messages.lines().zip(original.lines()) {
+                let key = english.split_once('\t').unwrap().0;
+                assert_eq!(
+                    entry.split_once('\t'),
+                    Some((key, tr(&format!("service.{key}"))))
+                );
+            }
+            assert!(remote::is_guide_command(&command));
+        }
+    }
+}
+
+#[test]
+fn vps_budget_draft_survives_mini_and_live_language_changes_until_saved() {
+    let d = Desktop::new();
+    d.ui.invoke_open_vps();
+    let key = format!("fixture-{}", std::process::id());
+    assert_eq!(
+        d.ui.invoke_configure_host(
+            0,
+            "Example".into(),
+            "127.0.0.1:1".into(),
+            true,
+            key.clone().into(),
+            "".into(),
+            false
+        ),
+        ""
+    );
+    d.ui.invoke_select_host(1);
+    d.click(252., 84.);
+    d.click(262., 163.);
+    d.draw();
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Budget);
+    d.click(135., 155.);
+    d.key("175");
+    d.click(155., 196.);
+    d.click(272., 19.);
+    d.draw();
+    assert!(d.ui.get_mini());
+    assert_eq!(
+        d.ui.invoke_save_budget("99".into(), "1".into(), 0),
+        "host.return_usage"
+    );
+    d.key("9");
+    d.ui.invoke_desktop_action("mini".into());
+    d.advance(200);
+    d.draw();
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Budget);
+    d.click(247., 19.);
+    d.draw();
+    d.key(platform::Key::DownArrow);
+    d.key(platform::Key::Return);
+    assert_eq!(String::from(d.config().language), "zh-CN");
+    assert!(d.config().remote_hosts[0].quota.is_none());
+    d.click(134., 19.);
+    d.draw();
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Budget);
+    assert_eq!(d.ui.get_frame_height(), 572.);
+    d.click(262., 268.);
+    assert_eq!(d.ui.get_traffic_mode(), TrafficView::Totals);
+    let budget = d.ui.get_hosts().row_data(0).unwrap().budget;
+    assert_eq!((budget.gb, budget.reset, budget.direction), (175, 1, 1));
+    assert!(d.config().remote_hosts[0].quota.is_some());
+    d.check_private_key(&key);
 }
 
 #[test]
@@ -3496,12 +4326,25 @@ fn mini_jump_and_snapshot_preferences_respect_privacy() {
     d.ui.invoke_preference(0);
     assert!(d.config().snapshots);
     for i in 0..7 {
-        d.ui.invoke_snapshot_ready(format!("sample {i}").into());
+        d.ui.invoke_snapshot_ready(SnapshotInfo {
+            stamp: format!("sample {i}").into(),
+            reason: "snapshot.cpu".into(),
+            value: "98".into(),
+            ..Default::default()
+        });
     }
     assert_eq!(d.ui.get_snapshots().row_count(), 5);
     d.session.toggle_mask(&d.ui);
-    d.ui.invoke_snapshot_ready("masked".into());
-    assert_eq!(d.ui.get_snapshots().row_data(0).unwrap(), "sample 6");
+    d.ui.invoke_snapshot_ready(SnapshotInfo {
+        stamp: "masked".into(),
+        ..Default::default()
+    });
+    assert!(d
+        .ui
+        .get_snapshots()
+        .row_data(0)
+        .unwrap()
+        .starts_with("sample 6   CPU 98%"));
     d.ui.invoke_preference(0);
     assert_eq!(d.ui.get_snapshots().row_count(), 0);
 }
@@ -3550,7 +4393,7 @@ fn note_preview_week_and_private_history_are_reachable_and_restore_only_after_co
     assert!(load(&d.dir).unwrap().1.notes.is_empty());
     d.ui.invoke_open_settings();
     d.draw();
-    d.click(130., 335.);
+    d.click(130., 321.);
     d.draw();
     assert_eq!(d.ui.get_history_entries().row_count(), 1);
     d.click(247., 220.);
@@ -3598,12 +4441,12 @@ fn keyboard_clipboard_navigation_filter_and_privacy_are_coherent() {
     d.key(platform::Key::UpArrow);
     assert_eq!(d.ui.get_clip_cursor(), 10);
     d.key(platform::Key::Return);
-    assert_eq!(d.ui.get_copy_status(), "剪贴板不可用");
+    assert_eq!(d.ui.get_copy_status(), "Can't copy");
     d.session.record_clipboard(&d.ui, "another");
     assert_eq!(d.ui.get_clip_cursor(), -1);
     d.ui.invoke_clipboard_action(-1, "privacy".into());
     d.ui.invoke_clipboard_action(0, "copy".into());
-    assert_eq!(d.ui.get_copy_status(), "已请求复制");
+    assert_eq!(d.ui.get_copy_status(), "Copy requested");
     d.ui.invoke_toggle_mask();
     d.key(platform::Key::DownArrow);
     assert_eq!(d.ui.get_clip_cursor(), -1);
@@ -3756,7 +4599,7 @@ fn opacity_presets_are_independent_and_fallback_keeps_the_saved_value() {
     let d = Desktop::new();
     d.ui.set_supports_alpha(true);
     d.ui.invoke_open_settings();
-    d.click(120., 95.);
+    d.click(120., 131.);
     let theme = d.ui.global::<Theme>();
     d.click(134., 194.);
     assert_eq!(theme.get_panel_opacity(), 0.62);
@@ -3855,7 +4698,7 @@ fn storage_navigates_cached_entries_and_stop_does_not_write_nested_history() {
     d.session.pause_view(&d.ui);
     d.session.refresh(&d.ui, Refresh::View);
     assert!(!d.ui.get_loading(), "resume must respect a manual stop");
-    assert!(d.ui.get_detail_status().contains("已停止"));
+    assert!(d.ui.get_detail_status().contains("Stopped"));
     d.key(platform::Key::Escape);
     assert!(inspect.get_directory().is_empty());
     assert_eq!(d.ui.get_detail_labels().row_data(0), Some(label.label));
@@ -3954,7 +4797,7 @@ fn failed_restart_rolls_back_outside_the_gui_loop_and_unblocks_input() {
         d.ui.invoke_update_ready();
     }
     assert!(!d.ui.get_installing() && !d.ui.get_updating());
-    assert!(d.ui.get_update_status().contains("更换"));
+    assert!(d.ui.get_update_status().contains("changed"));
     assert_eq!(std::fs::read(&exe).unwrap(), b"old");
 }
 

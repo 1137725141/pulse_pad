@@ -6,6 +6,7 @@ use super::{
     routes::Route,
     HostConfig, LIMIT,
 };
+use crate::i18n::tr;
 use crate::{
     collectors::traffic::{amount, date},
     config, memo, HostEvent,
@@ -49,9 +50,13 @@ pub(super) enum Event {
 
 pub(super) fn duration(seconds: u64) -> String {
     if seconds < 60 {
-        format!("{seconds} 秒")
+        msg!("time.seconds", seconds = seconds)
     } else {
-        format!("{} 分 {} 秒", seconds / 60, seconds % 60)
+        msg!(
+            "time.min_sec",
+            minutes = seconds / 60,
+            seconds = seconds % 60
+        )
     }
 }
 
@@ -73,63 +78,73 @@ impl Event {
 
     pub(super) fn notice(self) -> Option<String> {
         Some(match self {
-            Self::Cpu => "CPU 持续 1 分钟超过 90%".into(),
-            Self::Disk => "磁盘使用超过 90%".into(),
+            Self::Cpu => tr("event.cpu").into(),
+            Self::Disk => tr("event.disk").into(),
             Self::Forecast { projected, limit } => {
-                format!("本期流量预计 {}，可能超过 {limit} GB", amount(projected))
+                msg!("event.forecast", used = amount(projected), limit = limit)
             }
             Self::Budget { tier, used, limit } => {
-                format!("流量已达额度的 {tier}% · {} / {limit} GB", amount(used))
+                msg!(
+                    "event.quota",
+                    tier = tier,
+                    used = amount(used),
+                    limit = limit
+                )
             }
             _ => return None,
         })
     }
 
     fn row(self, at: u64, today: Option<u32>) -> HostEvent {
+        let budget_title;
         let (title, detail, level) = match self {
-            Self::Auth => ("鉴权失败", "线路可达，请更新主机令牌".into(), 1),
-            Self::Service => ("采集服务异常", "线路可达，请检查采集服务".into(), 1),
-            Self::Offline => ("监控连接中断", "连续 3 次连接失败".into(), 2),
-            Self::Restored(s) => ("监控连接已恢复", format!("中断 {}", duration(s)), 0),
-            Self::Cpu => ("CPU 高负载", "连续 1 分钟超过 90%".into(), 1),
-            Self::CpuOk => ("CPU 负载已恢复", "CPU 使用率降至 85% 以下".into(), 0),
-            Self::Disk => ("磁盘空间不足", "根分区使用率超过 90%".into(), 1),
-            Self::DiskOk => ("磁盘空间已恢复", "根分区使用率降至 85% 以下".into(), 0),
+            Self::Auth => (tr("event.auth"), tr("event.token").into(), 1),
+            Self::Service => (tr("diagnosis.service"), tr("event.agent").into(), 1),
+            Self::Offline => (tr("event.down"), tr("event.three").into(), 2),
+            Self::Restored(s) => (
+                tr("event.up"),
+                msg!("event.duration", elapsed = duration(s)),
+                0,
+            ),
+            Self::Cpu => (tr("event.high_cpu"), tr("event.minute").into(), 1),
+            Self::CpuOk => (tr("event.low_cpu"), tr("event.cpu_below").into(), 0),
+            Self::Disk => (tr("event.low_disk"), tr("event.root_high").into(), 1),
+            Self::DiskOk => (tr("event.disk_normal"), tr("event.root_low").into(), 0),
             Self::Route {
                 direct,
                 before,
                 after,
             } => (
                 match direct {
-                    Some(true) => "中继切换为直连",
-                    Some(false) => "直连切换为中继",
-                    None => "中继线路变更",
+                    Some(true) => tr("event.direct"),
+                    Some(false) => tr("event.relay"),
+                    None => tr("event.route"),
                 },
-                format!("内网建连  {before} → {after} ms"),
+                msg!("event.ping", before = before, after = after),
                 3,
             ),
             Self::Forecast { projected, limit } => (
-                "预计流量可能超额",
-                format!("本期约 {} / {limit} GB", amount(projected)),
+                tr("event.may_exceed"),
+                msg!("event.estimate", used = amount(projected), limit = limit),
                 1,
             ),
             Self::Budget { tier, used, limit } => (
-                if tier >= 95 {
-                    "流量额度已达 95%"
-                } else {
-                    "流量额度已达 80%"
+                {
+                    budget_title = msg!("event.percent", tier = tier);
+                    budget_title.as_str()
                 },
-                format!("已用 {} / {limit} GB", amount(used)),
+                msg!("event.used", used = amount(used), limit = limit),
                 if tier >= 95 { 2 } else { 1 },
             ),
         };
-        let prefix = if today == date(at) { "" } else { "昨 " };
+        let stamp = memo::timestamp(at.saturating_mul(1000), false);
+        let stamp = if today == date(at) {
+            stamp
+        } else {
+            msg!("time.last_day", time = stamp)
+        };
         HostEvent {
-            stamp: format!(
-                "{prefix}{}",
-                memo::timestamp(at.saturating_mul(1000), false)
-            )
-            .into(),
+            stamp: stamp.into(),
             title: title.into(),
             detail: detail.into(),
             level,
@@ -344,17 +359,17 @@ impl Journal {
             }
         }
         if totals.requests == 0 {
-            return "等待采样".into();
+            return tr("diagnosis.wait").into();
         }
         let rate = 100. * totals.successes as f64 / totals.requests as f64;
         let mut rank = (totals.timings * 95).div_ceil(100);
-        let mut latency = "均值 —\nP95 —".to_string();
+        let mut latency = tr("quality.none").to_string();
         for (bin, count) in totals.bins {
             if rank > 0 && rank <= count {
-                latency = format!(
-                    "均值 {} ms\nP95 ≤ {} ms",
-                    totals.sum / totals.timings as u64,
-                    bin * 5
+                latency = msg!(
+                    "quality.latency",
+                    mean = totals.sum / totals.timings as u64,
+                    p95 = bin * 5
                 );
                 break;
             }
@@ -374,9 +389,14 @@ impl Journal {
         } else {
             format!("{}h{:02}m", longest / 3600, longest / 60 % 60)
         };
-        format!(
-            "成功 {rate:.1}%  ·  {} 次\n{latency}\n中断 {} 次  最长 {longest}\n覆盖 {span}",
-            totals.requests, totals.outages
+        msg!(
+            "quality.stats",
+            rate = format_args!("{rate:.1}"),
+            count = totals.requests,
+            latency = latency,
+            drops = totals.outages,
+            longest = longest,
+            span = span
         )
     }
 
@@ -414,7 +434,7 @@ impl Journal {
                 (
                     Self::key(c),
                     (
-                        c.quota,
+                        c.quota(),
                         c.public_endpoint().ok().flatten().map(|a| public_key(&a)),
                     ),
                 )
@@ -612,9 +632,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn config() -> HostConfig {
-        let mut cfg: HostConfig = toml::from_str("name = 'Example'\nurl = '127.0.0.1:1'").unwrap();
+        let mut cfg: HostConfig = toml::from_str(
+            "name = 'Example'\nurl = '127.0.0.1:1'\n[quota]\ngb = 100\nfuture_field = 'private'",
+        )
+        .unwrap();
         cfg.inline_key = Some(format!("fixture-{}", std::process::id()));
-        cfg.quota = Quota::parse("100", "1", 0).unwrap();
         cfg
     }
 
@@ -712,8 +734,8 @@ mod tests {
         drop(j);
         let j = Journal::open(d.path(), &[c]);
         let q = j.quality(&key, 102, false);
-        assert!(q.contains("95.2%") && q.contains("95 ms") && q.contains("1 次"));
-        assert_eq!(j.quality(&key, 86400, false), "等待采样");
+        assert!(q.contains("95.2%") && q.contains("95 ms") && q.contains("Drops 1"));
+        assert_eq!(j.quality(&key, 86400, false), "Waiting for data");
     }
     #[test]
     fn comparison_has_independent_observed_time_and_resets_on_target_change() {
@@ -751,7 +773,7 @@ mod tests {
         );
         let q = j.quality(&key, 700, true);
         assert!(
-            q.contains("50.0%") && q.contains("覆盖 20s") && q.contains("1 次  最长 15s"),
+            q.contains("50.0%") && q.contains("Span 20s") && q.contains("Drops 1 · Max 15s"),
             "{q}"
         );
         drop(j);
@@ -759,7 +781,7 @@ mod tests {
         assert_eq!(q, j.quality(&key, 700, true));
         c.public_address = Some("localhost:43".into());
         j.reconcile(&[c]);
-        assert_eq!(j.quality(&key, 701, true), "等待采样");
+        assert_eq!(j.quality(&key, 701, true), "Waiting for data");
         assert!(j.quality(&key, 701, false).contains("35 ms"));
         let text = std::fs::read_to_string(d.path().join("vps-history.json")).unwrap();
         assert!(!text.contains("localhost"));
@@ -770,7 +792,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = config();
         let key = Journal::key(&c);
-        let q = c.quota.unwrap();
+        let q = c.quota().unwrap();
         let t = memo::now() / 1000;
         for (i, (date, gb, expected)) in [
             (20260405, 20, true),
@@ -798,7 +820,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conf = config();
         let key = Journal::key(&conf);
-        let q = conf.quota.unwrap();
+        let q = conf.quota().unwrap();
         let file = dir.path().join("vps-history.json");
         let now = memo::now() / 1000;
         let mut log = Journal::open(dir.path(), std::slice::from_ref(&conf));
@@ -817,6 +839,7 @@ mod tests {
         for secret in [&conf.name, &conf.url, conf.inline_key.as_ref().unwrap()] {
             assert!(!raw.contains(secret));
         }
+        assert!(!raw.contains("future_field") && !raw.contains("private"));
         #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o077,
@@ -862,7 +885,8 @@ mod tests {
         log.observe(&key, now, &mut vec![Event::Cpu, Event::CpuOk], None);
         let rows = log.rows(&key, now);
         assert_eq!(rows.len(), 3);
-        assert!(rows[0].title.contains("恢复") && rows[2].detail.contains("1 分"));
+        assert_eq!(rows[0].title, tr("event.low_cpu"));
+        assert_eq!(rows[2].detail, "Offline for 1m 20s");
         assert!(log.rows("unrelated", now).is_empty());
         assert!(log.rows(&key, now + WINDOW).is_empty());
         log.observe(&key, now, &mut vec![Event::Disk; 300], None);

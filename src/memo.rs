@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 pub mod backups;
 pub mod preview;
 pub mod reminder;
@@ -90,7 +91,7 @@ pub fn timestamp(ms: u64, list: bool) -> String {
         && local_date(now())
             .is_some_and(|today| (today.tm_year, today.tm_yday) != (t.tm_year, t.tm_yday))
     {
-        format!("{:02}-{:02}", t.tm_mon + 1, t.tm_mday)
+        crate::i18n::short_date((t.tm_mon + 1) as u32, t.tm_mday as u32)
     } else {
         format!("{:02}:{:02}", t.tm_hour, t.tm_min)
     }
@@ -104,7 +105,7 @@ impl NoteItem {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         (
-            lines.next().unwrap_or("未命名笔记"),
+            lines.next().unwrap_or(tr("notes.untitled")),
             lines.next().unwrap_or(""),
         )
     }
@@ -302,7 +303,7 @@ mod tests {
         m.new_note("  ".into(), true, 100);
         assert_ne!(m.notes[0].id, m.notes[2].id);
         assert_eq!(m.notes[0].summary(), ("标题", "正文"));
-        assert_eq!(m.notes[2].summary(), ("未命名笔记", ""));
+        assert_eq!(m.notes[2].summary(), ("Untitled note", ""));
         assert_eq!(m.note_order(), [2, 1, 0]);
         m.notes[0].updated_at = 300;
         assert_eq!(m.note_order(), [2, 0, 1]);

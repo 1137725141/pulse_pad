@@ -6,6 +6,12 @@
 
 [Windows](#windows) · [Ubuntu](#ubuntu) · [Apple Silicon](#apple-silicon) · [测试](#离线测试) · [性能数据](#如何读性能数据) · [长测](#可选的-8-小时稳定性检测)
 
+## v1.12.0 更新记录
+
+- 首次启动、旧配置缺少语言和语言代码无效时使用英文。设置第一项可即时切换八种语言。翻译格式、字体子集及截图检查见[国际化维护指南](i18n.md)。
+- 顶栏新增 **−** 进入 Mini，支持从任意完整页面切换。保留双击空白处切换和单击读数查看详情。
+- 设置底部新增「关于 PulsePad」，可离线阅读 GPL、按包搜索第三方声明。项目授权为 GPL-3.0-only。分发前核对[许可审计与对应源码](licensing.md)。
+
 ## 构建隐私与公开提交
 
 分发前请使用 Python 3.10 及以上版本运行[构建脚本](../scripts/build_release.py)。它保留编译参数，重映射源码、依赖、主目录及工具链路径，随后扫描可执行文件。直接调用 Cargo 生成的程序可能包含本机路径。macOS 和 Windows 打包脚本会再次检查成品。扫描未通过时禁止分发。
@@ -84,7 +90,7 @@ scripts/package_macos_app.sh
 下面的安装回归仅使用临时目录和模拟服务。窗口回归在独立的虚拟显示器内运行，桌面门户使用专用测试总线。
 
 ```sh
-sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi dbus-daemon jwm xcompmgr fonts-dejavu-core
+sudo apt install xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi python3-fonttools python3-pil dbus-daemon jwm xcompmgr fonts-dejavu-core
 python3 .github/check_vps_setup.py
 (
   set -eu
@@ -119,7 +125,7 @@ Mac 先检查透明度、两档尺寸和缩放后展开 CPU 的瞬时占用，�
 
 ## 如何读性能数据
 
-下表来自 [v1.9.0 发布提交的 Desktop CI](https://github.com/1137725141/pulse_pad/actions/runs/50861140894)。常驻模式每组独立启动并预热 10 秒，随后至少测量 61 秒。内存取该进程从启动起的峰值，单位为十进制 MB。CPU 是测量期间相对单个逻辑核心的平均使用率。
+下表保留了 v1.9.0 发布提交的 Desktop CI 实测记录。原运行日志已无法公开访问，测量流程可查阅[该版本的工作流定义](https://github.com/1137725141/pulse_pad/blob/v1.9.0/.github/workflows/ci.yml)。常驻模式每组独立启动并预热 10 秒，随后至少测量 61 秒。内存取该进程从启动起的峰值，单位为十进制 MB。CPU 是测量期间相对单个逻辑核心的平均使用率。
 
 每格为**单核平均 CPU / 内存峰值**。Ubuntu 取 VmHWM，macOS 取物理内存占用峰值。
 
@@ -159,6 +165,6 @@ xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" \
 
 推送至 main 或提交 PR 时，[Desktop CI](../.github/workflows/ci.yml) 在 Ubuntu、Apple Silicon 和 Windows x64 上分别测试并构建，Mac 额外验证打包签名及应用更新回滚。8 小时长测独立运行。
 
-[发布工作流](../.github/workflows/release.yml) 核对版本并合并三个平台的 SHA-256 清单。`pulse_pad` 与 `pulse_pad-linux-x86_64` 内容相同，前者保留给旧版 Linux 更新器。Mac 安装包和更新程序来自同一次签名。提交、脱敏检查与发版要求见 [AGENTS.md](../AGENTS.md)。
+[发布工作流](../.github/workflows/release.yml) 核对标签、构建提交及编译器版本，检查许可审计状态，并用空 Cargo 缓存重建源码包。五个程序下载项、同版本源码包与许可包共用一份 SHA-256 清单。`pulse_pad` 与 `pulse_pad-linux-x86_64` 内容相同，前者保留给旧版 Linux 更新器。Mac 安装包和更新程序来自同一次签名。提交、脱敏检查与发版要求见 [AGENTS.md](../AGENTS.md)。
 
 [返回首页](../README.md) · [桌面指南](guide.md) · [VPS 指南](vps.md)

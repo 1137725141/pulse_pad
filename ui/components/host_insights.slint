@@ -1,4 +1,5 @@
-import { ListView } from "std-widgets.slint";
+import { I18n } from "../i18n.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { WeekList } from "traffic_breakdown.slint";
 import { Theme, Action, Chip, HostEvent, Budget, ServerRow, WeekUsage, AgentTraffic, TrafficView } from "../theme.slint";
 
@@ -16,16 +17,16 @@ export component History inherits Rectangle {
     callback dismiss();
     height: 141px; border-radius: 10px; background: Theme.card;
     Label {
-        x: 12px; y: 4px; width: 64px; height: 24px; text: "最近事件"; color: Theme.text;
+        x: 12px; y: 4px; width: 64px; height: 24px; text: I18n.t("event.recent"); color: Theme.text;
     }
     Label {
         x: 78px; y: 4px; width: 160px; height: 24px; font-size: 11px; color: Theme.muted;
-        text: "24 小时  ·  " + root.events.length + " 条" + (root.saved ? "" : "  ·  临时");
+        text: I18n.f("event.total", root.events.length) + (root.saved ? "" : "  ·  " + I18n.t("common.temporary"));
     }
-    Tool { x: 244px; y: 3px; width: 46px; label: "收起"; type-size: 11px; triggered => { root.dismiss(); } }
+    Tool { x: 244px; y: 3px; width: 46px; label: I18n.t("common.collapse"); type-size: 11px; triggered => { root.dismiss(); } }
     if root.events.length == 0: Label {
         x: 0px; y: 30px; width: root.width; height: 96px; horizontal-alignment: center;
-        text: "过去 24 小时暂无记录"; color: Theme.muted;
+        text: I18n.t("event.empty"); color: Theme.muted;
     }
     list := ListView {
         x: 7px; y: 28px; height: 108px; width: parent.width - 13px;
@@ -51,7 +52,7 @@ component NumberField inherits Rectangle {
     border-width: 1px; border-color: edit.has-focus ? Theme.accent : Theme.divider;
     Label { x: 8px; width: 60px; height: parent.height; text: root.title; font-size: 11px; }
     edit := TextInput {
-        x: 62px; height: parent.height; width: parent.width - 72px; color: Theme.text;
+        x: 72px; height: parent.height; width: parent.width - 82px; color: Theme.text;
         text <=> root.value; input-type: number; single-line: true; accessible-label: root.title;
         font-family: Theme.numbers; font-size: 14px; horizontal-alignment: right; vertical-alignment: center;
         accepted => { root.submit(); }
@@ -72,23 +73,23 @@ component BudgetEdit inherits Rectangle {
         day.value = max(1, root.budget.reset);
         root.direction = root.budget.direction;
     }
-    Label { x: 13px; y: 6px; width: 176px; height: 24px; text: "每月流量额度"; color: Theme.text; font-size: 13px; }
-    Tool { x: 239px; y: 5px; width: 52px; label: "取消"; ink: Theme.label; triggered => { root.cancel(); } }
-    gb := NumberField { x: 11px; y: 39px; width: 156px; title: "额度 GB"; submit => { root.apply(); } }
-    day := NumberField { x: 174px; y: 39px; width: 115px; title: "重置日"; submit => { root.apply(); } }
-    for option[i] in ["双向合计", "仅上传", "仅下载"]: Tool {
+    Label { x: 13px; y: 6px; width: 176px; height: 24px; text: I18n.t("quota.title"); color: Theme.text; font-size: 13px; }
+    Tool { x: 214px; y: 5px; width: 77px; label: I18n.t("common.cancel"); ink: Theme.label; triggered => { root.cancel(); } }
+    gb := NumberField { x: 11px; y: 39px; width: 156px; title: I18n.t("quota.gb"); submit => { root.apply(); } }
+    day := NumberField { x: 174px; y: 39px; width: 115px; title: I18n.t("quota.reset"); submit => { root.apply(); } }
+    for option[i] in [I18n.t("quota.both"), I18n.t("quota.upload"), I18n.t("quota.download")]: Tool {
         x: 11px + 94px * i; y: 83px; width: 90px; height: 29px; selected: i == root.direction;
         label: option; ink: Theme.label; background: self.selected ? Theme.accent.with-alpha(0.16) : self.hovered ? Theme.hover : Theme.field;
         triggered => { root.direction = i; root.problem = ""; }
     }
     Label {
-        x: 13px; y: 117px; width: 275px; height: 25px; font-size: 11px;
-        text: root.problem != "" ? root.problem : "80% 和 95% 各提醒一次  ·  短月按月末重置";
+        x: 13px; y: 114px; width: 275px; height: 37px; font-size: 11px; wrap: word-wrap; overflow: clip;
+        text: root.problem != "" ? I18n.t(root.problem) : I18n.t("quota.help");
         color: root.problem != "" ? Theme.amber : Theme.label;
     }
-    if root.budget.gb > 0: Tool { x: 8px; y: 153px; height: 31px; width: 83px; label: "关闭额度"; ink: Theme.red;
+    if root.budget.gb > 0: Tool { x: 8px; y: 153px; height: 31px; width: 83px; label: I18n.t("quota.off"); ink: Theme.red;
         triggered => { root.problem = root.save("0","1",0); } }
-    Tool { x: 196px; y: 153px; width: 93px; height: 31px; label: "保存额度";
+    Tool { x: 196px; y: 153px; width: 93px; height: 31px; label: I18n.t("quota.save");
         background: self.hovered ? Theme.hover : Theme.accent.with-alpha(0.15); triggered => { root.apply(); } }
 }
 
@@ -102,25 +103,35 @@ component UpgradeHelp inherits Rectangle {
     private property <bool> requested;
     callback action(string);
     init => { root.using-build = root.checkout; }
-    Tool { x: 6px; y: 4px; width: 58px; label: "‹ 返回"; triggered => { root.action("totals"); } }
-    Label { x: 70px; y: 4px; width: 160px; height: 25px; text: "更新 VPS 采集端"; color: Theme.text; horizontal-alignment: center; }
-    Label { x: 12px; y: 31px; width: 276px; height: 20px;
-        text: root.missing-totals ? "VPS 上的程序未上报运行时间和流量。" : "VPS 上的程序未上报每日流量。"; }
-    for item[i] in ["正式版", "本地构建"]: Chip {
+    Tool { x: 6px; y: 4px; width: 58px; label: I18n.t("common.previous"); triggered => { root.action("totals"); } }
+    Label { x: 70px; y: 4px; width: 160px; height: 25px; text: I18n.t("agent.update"); color: Theme.text; horizontal-alignment: center; }
+    Label { x: 12px; y: 30px; width: 276px; height: 25px;
+        text: root.missing-totals ? I18n.t("agent.no_totals") : I18n.t("agent.no_daily"); }
+    for item[i] in [I18n.t("agent.release"), I18n.t("agent.local_build")]: Chip {
         x: 12px + i * 141px; y: 57px; width: 135px; height: 25px; label: item;
         active: root.using-build == (i == 1);
         triggered => { root.using-build = i == 1; root.requested = false; }
     }
-    Label { x: 12px; y: 89px; width: 276px; height: 20px; color: Theme.text;
-        text: root.using-build ? "在 Ubuntu 电脑的源码目录粘贴命令" : "用原安装账号登录 VPS，粘贴命令"; }
-    Label { x: 12px; y: 110px; width: 276px; height: 20px;
-        text: root.using-build ? "输入原账号和 SSH 地址，上传本地构建。" : "从 GitHub 下载，保留原配置与令牌。"; }
-    Label { x: 12px; y: 131px; width: 276px; height: 20px; font-size: 11px;
-        text: root.using-build ? "需已编译 Linux x86_64 版 · 保留原令牌" :
-            root.checkout ? "v1.5.0 尚不支持流量，请等新版或用本地构建。" : "适用于接入指南安装的 Ubuntu x86_64 服务";
-        color: !root.using-build && root.checkout ? Theme.amber : Theme.muted; }
+    instructions := ScrollView {
+        x: 12px; y: 87px; width: 276px; height: 66px;
+        viewport-width: self.visible-width; viewport-height: requirement.y + requirement.height;
+        command := Label {
+            y: 0px; width: instructions.visible-width; height: self.preferred-height;
+            wrap: word-wrap; overflow: clip; color: Theme.text;
+            text: root.using-build ? I18n.t("agent.paste_local") + "\n" + I18n.t("agent.upload") :
+                I18n.t("agent.paste_vps") + "\n" + I18n.t("agent.github");
+            changed text => { instructions.viewport-y = 0px; }
+        }
+        requirement := Label {
+            y: command.height + 3px; width: instructions.visible-width; height: self.preferred-height;
+            wrap: word-wrap; overflow: clip; font-size: 11px;
+            text: root.using-build ? I18n.t("agent.requires") :
+                root.checkout ? I18n.t("agent.old") : I18n.t("agent.platform");
+            color: !root.using-build && root.checkout ? Theme.amber : Theme.muted;
+        }
+    }
     Chip { x: 12px; y: 158px; width: 276px; height: 29px; active: true;
-        label: root.requested && root.copied != "" ? root.copied : root.using-build ? "复制本机命令" : "复制 VPS 更新命令";
+        label: root.requested && root.copied != "" ? root.copied : root.using-build ? I18n.t("agent.copy_local") : I18n.t("agent.copy_vps");
         triggered => { root.requested = true; root.action(root.using-build ? "copy-local-upgrade" : "copy-upgrade"); } }
 }
 
@@ -143,25 +154,25 @@ export component HostTraffic inherits Rectangle {
         root.from-week = root.mode == TrafficView.week;
         root.action("upgrade");
     }
-    private property <string> empty: root.server.traffic == AgentTraffic.waiting ? "正在等待首次采样…" :
-        root.server.traffic == AgentTraffic.unavailable ? "暂未连接，恢复后自动刷新" :
-        root.server.traffic == AgentTraffic.missing ? "采集端未上报流量" :
-        root.server.traffic == AgentTraffic.totals ? "采集端仅提供今日和本月流量" : "暂无可统计的网卡";
+    private property <string> empty: root.server.traffic == AgentTraffic.waiting ? I18n.t("agent.wait") :
+        root.server.traffic == AgentTraffic.unavailable ? I18n.t("agent.reconnect") :
+        root.server.traffic == AgentTraffic.missing ? I18n.t("agent.no_usage") :
+        root.server.traffic == AgentTraffic.totals ? I18n.t("agent.totals_only") : I18n.t("agent.no_adapter");
     if root.mode == TrafficView.totals: Rectangle {
         if root.server.today == "": Label {
             x: 12px; y: 0px; height: 47px; width: root.needs-help ? 175px : 276px; font-size: 12px;
             text: root.empty;
         }
         if root.needs-help && root.server.today == "": Chip {
-            x: 200px; y: 10px; width: 88px; height: 26px; label: "如何更新";
+            x: 200px; y: 10px; width: 88px; height: 26px; label: I18n.t("agent.how");
             triggered => { root.open-help(); }
         }
         if root.server.today != "": Rectangle {
             for today[i] in [true, false]: Rectangle {
                 x: 12px; y: 4px + 20px * i; width: 276px; height: 20px;
                 Label { x: 0px; width: 94px; height: parent.height; font-size: 11px;
-                    text: (today ? "今日" : "本月") + (root.server.saved ? "" : " · 临时"); }
-                Label { x: 86px; width: 190px; height: parent.height; horizontal-alignment: right;
+                    text: (today ? I18n.t("time.today") : I18n.t("time.month")) + (root.server.saved ? "" : " · " + I18n.t("common.temporary")); }
+                Label { x: 95px; width: parent.width - self.x; height: parent.height; horizontal-alignment: right;
                     text: today ? root.server.today : root.server.month; font-family: Theme.numbers; font-size: 12px; color: Theme.text; }
             }
         }
@@ -178,20 +189,20 @@ export component HostTraffic inherits Rectangle {
                 text: root.budget.forecast; color: root.budget.over ? Theme.amber : Theme.label; font-size: 11px; }
             Label { x: 0px; y: 34px; width: parent.width; height: 22px; text: root.budget.note; font-size: 11px; }
         }
-        Tool { x: 5px; y: root.height - 29px; width: 67px; label: "近 7 天"; triggered => { root.action("week"); } }
+        Tool { x: 5px; y: root.height - 29px; width: 67px; label: I18n.t("time.week"); triggered => { root.action("week"); } }
         if root.needs-help && root.server.today != "": Tool {
-            x: 98px; y: root.height - 29px; width: 94px; label: "如何更新"; triggered => { root.open-help(); }
+            x: 98px; y: root.height - 29px; width: 94px; label: I18n.t("agent.how"); triggered => { root.open-help(); }
         }
-        Tool { x: 203px; y: root.height - 29px; width: 90px; label: root.budget.gb > 0 ? "修改额度" : "设置月额度"; triggered => { root.action("budget"); } }
+        Tool { x: 203px; y: root.height - 29px; width: 90px; label: root.budget.gb > 0 ? I18n.t("quota.edit") : I18n.t("quota.set"); triggered => { root.action("budget"); } }
     }
     if root.mode == TrafficView.week: Rectangle {
-        Tool { x: 6px; y: 5px; width: 58px; label: "‹ 返回"; triggered => { root.action("totals"); } }
-        Label { x: 80px; y: 5px; width: 208px; height: 25px; text: "近 7 天  ·  主机本地时间"; horizontal-alignment: right; }
+        Tool { x: 6px; y: 5px; width: 58px; label: I18n.t("common.previous"); triggered => { root.action("totals"); } }
+        Label { x: 80px; y: 5px; width: 208px; height: 25px; text: I18n.t("time.host_week"); horizontal-alignment: right; }
         if root.week.days.length > 0: WeekList { x: 10px; y: 31px; width: 280px; week: root.week; }
         if root.week.days.length == 0: Label { x: 12px; y: root.needs-help ? 78px : 98px; width: 276px; height: 28px;
             text: root.empty; horizontal-alignment: center; }
         if root.week.days.length == 0 && root.needs-help: Chip {
-            x: 96px; y: 116px; width: 108px; height: 28px; label: "如何更新"; triggered => { root.open-help(); }
+            x: 96px; y: 116px; width: 108px; height: 28px; label: I18n.t("agent.how"); triggered => { root.open-help(); }
         }
     }
     if root.mode == TrafficView.budget: BudgetEdit {

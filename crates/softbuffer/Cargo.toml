@@ -3,6 +3,8 @@ name = "softbuffer"
 version = "0.4.6"
 edition = "2021"
 publish = false
+# Local adapter contributions and the selected upstream terms (see README).
+license = "GPL-3.0-only AND MIT"
 
 [features]
 default = []

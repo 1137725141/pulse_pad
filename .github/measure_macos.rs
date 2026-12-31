@@ -225,9 +225,49 @@ fn appearance(ui: &App) -> Measurement {
                 ui.invoke_toggle_fade();
                 ui.invoke_opacity_change(0.5);
             }
-            _ => {
+            25 => {
                 glass_geometry(&ui, 100, 0.5);
                 checkpoint("daylight glass at minimum opacity");
+                ui.invoke_open_settings();
+            }
+            26..=33 => {
+                let language = (step - 25) % 8;
+                assert!(ui.get_settings());
+                assert_eq!(
+                    ui.window().size(),
+                    window_geometry::frame_pixels(428., standard_scale)
+                );
+                ui.global::<I18n>().invoke_choose(language);
+                assert_eq!(ui.global::<I18n>().get_language(), language);
+                checkpoint(i18n::CODES[language as usize]);
+            }
+            34 => {
+                use slint::platform::{PointerEventButton, WindowEvent};
+                let position = slint::LogicalPosition::new(272., 19.);
+                let button = PointerEventButton::Left;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            35 => {
+                assert!(ui.get_mini() && ui.get_settings());
+                assert_eq!(
+                    ui.window().size(),
+                    window_geometry::frame_pixels(36., standard_scale)
+                );
+                checkpoint("Mini toolbar button");
+                ui.invoke_desktop_action("mini".into());
+            }
+            _ => {
+                assert!(!ui.get_mini() && ui.get_settings());
+                assert_eq!(
+                    ui.window().size(),
+                    window_geometry::frame_pixels(428., standard_scale)
+                );
+                checkpoint("settings restored");
                 count.set(1);
                 ui.invoke_close_app();
             }

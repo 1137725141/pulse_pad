@@ -1,3 +1,4 @@
+import { I18n } from "../i18n.slint";
 import { Theme, Action, DetailRow, AppTraffic, TrafficPeriod, WeekUsage } from "../theme.slint";
 
 export component WeekList inherits Rectangle {
@@ -16,18 +17,18 @@ export component WeekList inherits Rectangle {
         for upload[j] in [true, false]: Text {
             x: parent.width - 190px + j * 94px; width: 90px; height: parent.height;
             text: upload ? day.up : day.down; horizontal-alignment: right; vertical-alignment: center;
-            font-family: Theme.numbers; color: upload ? Theme.upload : Theme.download; font-size: 11px;
+            font-family: Theme.value-font(self.text); color: upload ? Theme.upload : Theme.download; font-size: 11px;
         }
     }
     Text {
-        x: 4px; y: 0px; height: 23px; text: root.week.coverage == 7 ? "七日合计" : "已记录 " + root.week.coverage + " 天";
+        x: 4px; y: 0px; height: 23px; text: root.week.coverage == 7 ? I18n.t("traffic.seven") : I18n.f("traffic.coverage", root.week.coverage);
         font-size: 11px; font-family: Theme.label-font(self.text); color: Theme.text; vertical-alignment: center;
     }
     for upload[i] in [true, false]: Text {
         x: parent.width - 190px + i * 94px; y: 0px; width: 90px; height: 23px;
         text: (upload ? "↑ " : "↓ ") + (root.week.coverage == 0 ? "—" : upload ? root.week.up : root.week.down);
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
-        font-family: Theme.numbers; color: upload ? Theme.upload : Theme.download; font-size: 11px;
+        font-family: Theme.value-font(self.text); color: upload ? Theme.upload : Theme.download; font-size: 11px;
     }
 }
 
@@ -37,10 +38,10 @@ component LiveList inherits Rectangle {
     private property <string> selected;
     property <bool> upload: root.info.period == TrafficPeriod.live-up;
     Text {
-        x: 4px; y: 0px; height: 24px; text: "应用网速  /  TOP 5";
+        x: 4px; y: 0px; height: 24px; text: I18n.t("traffic.rates");
         font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.text; vertical-alignment: center;
     }
-    for label[i] in ["↑ 上传", "↓ 下载"]: Action {
+    for label[i] in [I18n.t("traffic.up"), I18n.t("traffic.down")]: Action {
         x: parent.width - 158px + i * 79px; y: 0px; width: 78px; height: 21px;
         selected: (i == 0) == root.upload; family: Theme.label-font(self.label); type-size: 11px;
         ink: i == 0 ? Theme.upload : Theme.download;
@@ -48,7 +49,7 @@ component LiveList inherits Rectangle {
     }
     if root.info.speeds.length == 0: Text {
         x: 0px; y: 24px; width: parent.width; height: 106px;
-        text: root.info.caption == "采样不可用" ? "当前系统无法读取应用网速" : "暂无可识别的活跃应用";
+        text: root.info.unavailable ? I18n.t("traffic.unsupported") : I18n.t("traffic.none");
         font-family: Theme.label-font(self.text); font-size: 12px; color: Theme.label;
         vertical-alignment: center; horizontal-alignment: center;
     }
@@ -56,11 +57,11 @@ component LiveList inherits Rectangle {
     property <bool> explain;
     Text {
         x: 4px; y: 137px; width: parent.width - 8px; height: 28px;
-        text: root.explain ? "仅含可识别连接，代理可能单独计入" : root.info.caption + " · 近 5 秒均速  ·  统计范围 ›";
+        text: root.explain ? I18n.t("traffic.scope") : I18n.f("traffic.avg", root.info.caption);
         font-family: Theme.label-font(self.text); font-size: 11px; color: Theme.label; vertical-alignment: center;
     }
     TouchArea { x: 3px; y: 137px; width: parent.width - 6px; height: 28px; mouse-cursor: pointer;
-        clicked => { root.explain = !root.explain; } accessible-role: button; accessible-label: "查看网速统计范围"; }
+        clicked => { root.explain = !root.explain; } accessible-role: button; accessible-label: I18n.t("traffic.scope_action"); }
     for row[i] in root.info.speeds: Rectangle {
         x: 0px; y: 24px + i * 22px; height: 20px; width: parent.width;
         background: hit.has-hover || root.selected == row.label ? Theme.hover : transparent; border-radius: 5px;
@@ -79,7 +80,7 @@ component LiveList inherits Rectangle {
         }
         hit := TouchArea {
             enabled: row.today != ""; mouse-cursor: pointer; accessible-role: button;
-            accessible-label: row.label + " 累计流量";
+            accessible-label: I18n.f("traffic.total", row.label);
             accessible-action-default => { root.selected = root.selected == row.label ? "" : row.label; }
             clicked => { root.selected = root.selected == row.label ? "" : row.label; }
         }
@@ -88,7 +89,7 @@ component LiveList inherits Rectangle {
             border-radius: 5px; background: Theme.popup;
             for today[k] in [true, false]: Text {
                 x: 5px; y: k * 18px; width: parent.width - 10px; height: 18px;
-                text: today ? "今日    " + row.today : "本月    " + row.month;
+                text: today ? I18n.t("time.today") + "   " + row.today : I18n.t("time.month") + "   " + row.month;
                 color: Theme.label; font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
             }
         }
@@ -104,30 +105,30 @@ component FlowList inherits Rectangle {
     height: Theme.flow-height(root.rows.length);
     Text {
         x: 3px; y: 0px; height: 22px; color: root.accent;
-        font-family: Theme.captions; font-size: 11px; vertical-alignment: center;
-        text: root.upload ? "↑  应用上传  /  TOP 5" : "↓  应用下载  /  TOP 5";
+        font-family: Theme.label-font(self.text); font-size: 11px; vertical-alignment: center;
+        text: root.upload ? I18n.t("traffic.uploads") : I18n.t("traffic.downloads");
     }
     if !root.upload: Text {
         x: 123px; y: 0px; width: parent.width - 126px; height: 22px; color: Theme.label;
-        text: "部分连接  ·  统计范围 ›"; font-family: Theme.label-font(self.text); font-size: 10px;
+        text: I18n.t("traffic.partial"); font-family: Theme.label-font(self.text); font-size: 10px;
         horizontal-alignment: right; vertical-alignment: center;
     }
     if !root.upload && root.explain: Rectangle {
         x: 0px; y: 0px; width: parent.width; height: 22px; background: Theme.field; border-radius: 5px;
-        Text { width: parent.width; height: parent.height; text: "代理可能单列，应用合计与网卡总量会有差异";
+        Text { width: parent.width; height: parent.height; text: I18n.t("traffic.proxy");
             horizontal-alignment: center; vertical-alignment: center; font-size: 11px; color: Theme.text;
             font-family: Theme.label-font(self.text); }
     }
     if !root.upload: TouchArea {height: 22px; mouse-cursor: pointer; clicked => {root.explain = !root.explain;}}
     if root.caption != "": Text {
         x: 123px; y: 0px; width: parent.width - 126px; height: 22px; color: Theme.label;
-        text: root.caption; font-family: Theme.captions; font-size: 10px;
+        text: root.caption; font-family: Theme.label-font(self.text); font-size: 10px;
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
     }
     if root.rows.length == 0: Text {
         x: 3px; y: 22px; height: 18px; color: Theme.muted; font-size: 11px;
-        font-family: Theme.captions; vertical-alignment: center;
-        text: root.upload ? "暂无应用上传流量" : "暂无应用下载流量";
+        font-family: Theme.label-font(self.text); vertical-alignment: center;
+        text: root.upload ? I18n.t("traffic.no_up") : I18n.t("traffic.no_down");
     }
     for row[i] in root.rows: Rectangle {
         x: 0px; y: 22px + i * Theme.process-row-pitch; height: Theme.process-row-pitch; width: parent.width;
@@ -154,6 +155,7 @@ export component TrafficBreakdown inherits Rectangle {
     callback select-period(TrafficPeriod);
     for period[i] in [TrafficPeriod.today, TrafficPeriod.month]: Rectangle {
         property <bool> selected: root.info.period == period;
+        property <length> amount-width: (self.width - label.x - label.width - 13px) / 2;
         x: 0px; y: i * Theme.period-pitch; width: parent.width; height: Theme.period-pitch;
         border-radius: 6px;
         background: choice.pressed ? Theme.edge : self.selected ? Theme.field : choice.has-hover ? Theme.row-hover : transparent;
@@ -163,25 +165,25 @@ export component TrafficBreakdown inherits Rectangle {
             colorize: parent.selected ? Theme.accent : Theme.muted;
         }
         label := Text {
-            x: 17px; width: 74px; height: parent.height; color: Theme.text;
-            text: (i == 0 ? "今日" : "本月") + (root.info.saved ? "" : " · 临时");
-            font-size: 12px; font-family: Theme.captions; vertical-alignment: center;
+            x: 17px; width: root.info.saved ? 74px : 90px; height: parent.height; color: Theme.text;
+            text: (i == 0 ? I18n.t("time.today") : I18n.t("time.month")) + (root.info.saved ? "" : " · " + I18n.t("common.temporary"));
+            font-size: 12px; font-family: Theme.label-font(self.text); vertical-alignment: center;
         }
         Text {
-            x: parent.width - 185px; width: 87px; height: parent.height; color: Theme.upload;
+            x: label.x + label.width + 3px; width: parent.amount-width; height: parent.height; color: Theme.upload;
             text: "↑ " + (i == 0 ? root.info.today-up : root.info.month-up);
-            font-size: 11px; font-family: Theme.numbers; overflow: elide;
+            font-size: 11px; font-family: Theme.value-font(self.text); overflow: elide;
             vertical-alignment: center; horizontal-alignment: right;
         }
         Text {
-            x: parent.width - 90px; width: 87px; height: parent.height; color: Theme.download;
+            x: parent.width - self.width - 3px; width: parent.amount-width; height: parent.height; color: Theme.download;
             text: "↓ " + (i == 0 ? root.info.today-down : root.info.month-down);
-            font-size: 11px; font-family: Theme.numbers; overflow: elide;
+            font-size: 11px; font-family: Theme.value-font(self.text); overflow: elide;
             vertical-alignment: center; horizontal-alignment: right;
         }
         choice := TouchArea {
             enabled: !root.info.totals-only;
-            mouse-cursor: pointer; accessible-role: button; accessible-label: label.text + "应用流量";
+            mouse-cursor: pointer; accessible-role: button; accessible-label: I18n.f("traffic.by_app", label.text);
             accessible-action-default => { root.select-period(period); }
             clicked => { root.select-period(period); }
         }

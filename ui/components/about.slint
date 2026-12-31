@@ -1,0 +1,169 @@
+import { I18n } from "../i18n.slint";
+import { Theme, Action, Hint } from "../theme.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
+
+export enum Destination { repository, issues, slint, star }
+export struct LegalEntry { title: string, id: int }
+export struct LegalPage { text: string, count: int }
+export global Legal {
+    in-out property <string> failed-link;
+    in-out property <bool> opening;
+    callback open(Destination);
+    callback copy(int);
+    pure callback read(int, int) -> LegalPage;
+    pure callback list(string) -> [LegalEntry];
+}
+
+component Row inherits Rectangle {
+    in property <string> label;
+    in property <bool> external;
+    in property <bool> star;
+    callback go();
+    height: 30px;
+    border-radius: 7px;
+    background: hit.pressed ? Theme.edge : hit.has-hover ? Theme.hover : root.star ? Theme.selection : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.go(); }
+    Text {
+        x: 9px; width: parent.width - 34px; height: parent.height;
+        text: root.star ? "☆  " + root.label : root.label;
+        font-family: Theme.label-font(self.text);
+        font-size: 12px; color: root.star ? Theme.selected-ink : Theme.text; vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 28px; width: 24px; height: parent.height;
+        text: root.external ? "↗" : "›"; font-size: root.external ? 14px : 17px;
+        font-family: Theme.label-font(self.text); color: Theme.label;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.go(); } }
+}
+
+component Directory inherits Rectangle {
+    callback choose(int);
+    private property <[LegalEntry]> entries: Legal.list(filter.text);
+    Rectangle {
+        y: 1px; height: 27px; border-radius: 7px; background: Theme.field;
+        border-color: filter.has-focus ? Theme.accent : Theme.divider; border-width: 1px;
+        if filter.text == "": Hint { x: 9px; height: parent.height; text: I18n.t("search.name"); }
+        Rectangle {
+            x: 9px; width: parent.width - 18px; clip: true;
+            filter := TextInput {
+                single-line: true; width: parent.width; height: parent.height; vertical-alignment: center;
+                color: Theme.text; font-family: Theme.label-font(self.text); font-size: 13px;
+                accessible-label: I18n.t("search.name");
+                edited => { list.viewport-y = 0px; }
+                accepted => { if root.entries.length > 0 { root.choose(root.entries[0].id); } }
+            }
+        }
+    }
+    if filter.text == "": Row {
+        y: 30px; label: I18n.t("about.third"); go => { root.choose(1); }
+    }
+    if filter.text == "": Row {
+        y: 60px; label: "PulsePad · Noto Sans CJK SC · OFL 1.1"; go => { root.choose(2); }
+    }
+    list := ListView {
+        y: filter.text == "" ? 92px : 32px; width: parent.width; height: parent.height - self.y;
+        for entry in root.entries: Row {
+            label: entry.title; width: list.visible-width; go => { root.choose(entry.id); }
+        }
+    }
+    if root.entries.length == 0: Hint { text: I18n.t("search.empty"); horizontal-alignment: center; }
+}
+
+component Reader inherits Rectangle {
+    in property <int> document;
+    in property <bool> masked;
+    private property <int> page;
+    private property <LegalPage> data: Legal.read(root.document, root.page);
+    function jump(to: int) {
+        root.page = clamp(to, 0, root.data.count - 1);
+        paper.viewport-y = 0px;
+    }
+    paper := ScrollView {
+        y: 0px; height: parent.height - 36px; width: parent.width;
+        viewport-width: self.visible-width; viewport-height: body.preferred-height + 12px;
+        body := Text {
+            x: 5px; y: 4px; width: paper.visible-width - 12px;
+            text: root.data.text; font-family: Theme.label-font(self.text);
+            font-size: 13px; color: Theme.text; vertical-alignment: top; wrap: word-wrap;
+        }
+    }
+    Rectangle {
+        y: parent.height - 32px; height: 32px;
+        Action { x: 0px; width: 35px; height: 29px; label: "←"; description: I18n.t("about.previous");
+            available: root.page > 0; triggered => { root.jump(root.page - 1); } }
+        Hint { x: 36px; width: 58px; height: 30px; text: (root.page + 1) + " / " + root.data.count;
+            horizontal-alignment: center; }
+        Action { x: 95px; width: 35px; height: 29px; label: "→"; description: I18n.t("about.next");
+            available: root.page + 1 < root.data.count; triggered => { root.jump(root.page + 1); } }
+        if !root.masked: Action { x: parent.width - 131px; width: 130px; height: 29px;
+            label: I18n.t("about.copy_document"); type-size: 12px; ink: Theme.accent;
+            triggered => { Legal.copy(root.document); } }
+    }
+}
+
+export component AboutPanel inherits Rectangle {
+    in property <string> version;
+    in property <bool> masked;
+    // -1 is the overview, -2 the component index, nonnegative values are documents.
+    private property <int> document: -1;
+    init => { Legal.failed-link = ""; }
+    if root.document == -1 && Legal.failed-link == "": Rectangle {
+        x: 8px; width: parent.width - 16px;
+        Image {
+            x: 6px; y: 9px; width: 44px; height: 44px;
+            source: @image-url("../../assets/pulse_pad.svg");
+        }
+        Text { x: 58px; y: 8px; height: 23px; text: "PulsePad";
+            font-family: Theme.numbers; color: Theme.text; font-size: 17px; vertical-alignment: center; }
+        Hint { x: 145px; y: 8px; height: 23px; text: root.version; color: Theme.label; }
+        Hint { x: 58px; y: 30px; width: parent.width - 64px; height: 21px; text: I18n.t("about.copyright"); }
+        Text { x: 9px; y: 55px; width: parent.width - 18px; height: 38px;
+            text: I18n.t("about.summary"); color: Theme.text; font-family: Theme.label-font(self.text);
+            wrap: word-wrap; vertical-alignment: center; font-size: 12px; }
+        Action { x: 0px; y: 92px; width: parent.width; height: 24px;
+            label: I18n.t("about.built") + "  ↗"; type-size: 12px; ink: Theme.accent;
+            triggered => { Legal.open(Destination.slint); } }
+        Rectangle { x: 9px; y: 118px; width: parent.width - 18px; height: 1px; background: Theme.divider; }
+        Row { y: 121px; label: I18n.t("about.repo"); external: true; go => { Legal.open(Destination.repository); } }
+        Row { y: 151px; label: I18n.t("about.issue"); external: true; go => { Legal.open(Destination.issues); } }
+        Row { y: 181px; label: I18n.t("about.license"); go => { root.document = 0; } }
+        Row { y: 211px; label: I18n.t("about.third"); go => { root.document = -2; } }
+        Row { y: 242px; label: I18n.t("about.star"); external: true; star: true; go => { Legal.open(Destination.star); } }
+        Hint { y: 273px; height: 22px; text: I18n.t("about.no_warranty"); horizontal-alignment: center; }
+    }
+    if Legal.failed-link != "": Rectangle {
+        x: 12px; width: parent.width - 24px;
+        Hint { y: 42px; height: 60px; width: parent.width; wrap: word-wrap;
+            text: I18n.t("about.failed"); color: Theme.amber; }
+        Text { y: 106px; height: 60px; width: parent.width; text: Legal.failed-link;
+            color: Theme.text; wrap: char-wrap; font-size: 12px; }
+        Action { x: 0px; y: 180px; width: 110px; height: 28px; label: I18n.t("common.back");
+            triggered => { Legal.failed-link = ""; } }
+        if !root.masked: Action { x: parent.width - 114px; y: 180px; width: 114px; height: 28px;
+            label: I18n.t("common.copy"); selected: true; triggered => { Legal.copy(-1); } }
+    }
+    if root.document != -1 && Legal.failed-link == "": Rectangle {
+        x: 8px; width: parent.width - 16px;
+        Action {
+            x: 0px; y: 3px; height: 27px; width: 88px; label: I18n.t("common.back_arrow");
+            type-size: 12px; ink: Theme.accent;
+            triggered => { root.document = root.document > 0 ? -2 : -1; }
+        }
+        Hint { x: 92px; y: 3px; width: parent.width - 102px; height: 27px;
+            text: root.document == 0 ? "GPL-3.0-only" : root.document < 0 ? I18n.t("about.contents") : I18n.t("about.original");
+            horizontal-alignment: right; }
+        if root.document == -2: Directory {
+            y: 33px; width: parent.width; height: parent.height - 38px;
+            choose(id) => { root.document = id; }
+        }
+        if root.document >= 0: Reader {
+            y: 33px; width: parent.width; height: parent.height - 38px;
+            document: root.document; masked: root.masked;
+        }
+    }
+}

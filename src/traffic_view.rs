@@ -1,4 +1,5 @@
 //! Presentation of local application rates and machine-wide day totals.
+use crate::i18n::tr;
 use crate::{
     collectors::traffic::{amount, Bytes, Daily},
     model, App, AppTraffic, DayRow, DetailRow, Monitor, Session, SpeedRow, TrafficPeriod,
@@ -68,9 +69,9 @@ pub(super) fn week(days: &[Daily], old: &WeekUsage) -> WeekUsage {
         .enumerate()
         .map(|(i, d)| {
             let label = if i == 0 {
-                "今日".into()
+                tr("time.today").into()
             } else {
-                format!("{:02}/{:02}", d.date / 100 % 100, d.date % 100)
+                crate::i18n::short_date(d.date / 100 % 100, d.date % 100)
             };
             let fraction = d
                 .bytes
@@ -110,7 +111,7 @@ impl Session {
         let current = ui.get_app_traffic();
         let label = |i: usize, name: String| {
             if ui.get_masked() {
-                format!("App {:02}", i + 1)
+                msg!("card.masked_app", id = format_args!("{:02}", i + 1))
             } else {
                 name
             }
@@ -157,13 +158,14 @@ impl Session {
                     .collect();
                 info.speeds = reuse(&current.speeds, rows);
                 info.caption = if cfg!(target_os = "linux") {
-                    "TCP 采样"
+                    tr("traffic.tcp")
                 } else {
-                    "TCP/UDP 采样"
+                    tr("traffic.tcp_udp")
                 }
                 .into();
             } else {
-                info.caption = "采样不可用".into();
+                info.unavailable = true;
+                info.caption = tr("traffic.unavailable").into();
             }
         } else if period.applications() {
             let ranks = tracker.rankings(period == TrafficPeriod::Month);

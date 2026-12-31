@@ -1,0 +1,861 @@
+about.built	Rust와 Slint로 제작
+about.contents	목차
+about.copy_document	전체 복사
+about.copyright	© PulsePad 기여자
+about.failed	브라우저를 열 수 없습니다. 아래 링크를 복사하세요.
+about.issue	문제 신고
+about.license	오픈 소스 라이선스
+about.next	다음 페이지
+about.no_warranty	재배포 허용 · 보증 없음
+about.original	라이선스 원문
+about.previous	이전 페이지
+about.repo	GitHub 저장소
+about.star	GitHub에서 별표 주기
+about.summary	가벼운 시스템 모니터 및 생산성 도구
+about.third	타사 고지 사항
+about.title	PulsePad 정보
+agent.copy_local	로컬 명령 복사
+agent.copy_vps	VPS 업데이트 명령 복사
+agent.github	GitHub에서 다운로드. 설정과 토큰은 유지됩니다.
+agent.how	업데이트 방법
+agent.local_build	로컬 빌드
+agent.no_adapter	집계할 인터페이스 없음
+agent.no_daily	일일 트래픽 정보가 없습니다.
+agent.no_totals	가동 시간과 트래픽 정보가 없습니다.
+agent.no_usage	트래픽 미보고
+agent.old	v1.5.0 미지원. 새 버전이나 로컬 빌드 사용.
+agent.paste_local	Ubuntu 소스 폴더에서 명령을 붙여넣으세요
+agent.paste_vps	기존 설치 계정으로 VPS에 붙여넣으세요
+agent.platform	이 가이드로 설치한 Ubuntu x86_64용
+agent.reconnect	재연결 시 자동 새로 고침
+agent.release	정식 버전
+agent.requires	Linux x86_64 빌드 필요 · 기존 토큰 유지
+agent.totals_only	오늘 및 이번 달만
+agent.update	VPS 에이전트 업데이트
+agent.upload	기존 계정과 SSH 주소를 입력해 업로드하세요
+agent.wait	첫 측정 대기 중…
+alert.disk	시스템 디스크 여유 공간 10% 미만
+alert.memory	심각한 메모리 압력이 지속됩니다
+alert.recovered	{elapsed} 만에 모니터링 연결 복구
+alert.temperature	CPU 온도가 계속 높습니다
+alert.unreachable	모니터링 연결이 {minutes}분 이상 끊김
+alert.usage	메모리 사용량이 계속 90%를 넘습니다
+backups.clear	백업 삭제
+backups.clear_error	삭제 실패. 다시 확인하세요.
+backups.clear_hint	백업만 삭제하며 현재 내용은 유지합니다.
+backups.cleared	백업 삭제됨
+backups.confirm_clear	삭제 확인
+backups.empty	편집 시 로컬 백업 최대 5개 보관
+backups.failed	백업 저장 실패
+backups.focus	연결된 집중 타이머를 먼저 중지하세요
+backups.read_error	백업을 읽을 수 없음
+backups.replace	덮어쓰기
+backups.replace_hint	먼저 백업한 뒤 모든 할 일과 노트를 덮어씁니다.
+backups.restore	복원
+backups.restore_error	복원 실패. 백업을 확인하세요.
+backups.restore_hint	복원 시 클립보드 즐겨찾기와 주간 집중 통계 유지
+backups.restored	할 일 및 노트 복원됨
+backups.title	할 일 및 노트 백업
+battery.ac	전원 연결
+battery.charging	충전 중
+battery.cycles	사이클 {c}회
+battery.discharging	배터리 사용
+battery.estimate	약 {hours}시간 {minutes}분 {state}
+battery.health	성능 {health}%
+battery.label	배터리 · {value}
+battery.left	남음
+battery.toggle	배터리 상세 정보 전환
+battery.until	완충까지
+battery.watts	전력 {power} W
+card.masked_app	앱 {id}
+card.memory	메모리
+card.network	네트워크
+card.storage	저장소 /
+chart.diagnosis	상태 진단
+chart.empty	이 기간의 데이터가 없습니다\n측정 후 자동으로 갱신됩니다
+chart.gaps	누락은 공백
+chart.link	지연 추이
+chart.resources	리소스
+city.hkg	홍콩
+city.hz	항저우
+city.sel	서울
+city.sin	싱가포르
+city.syd	시드니
+city.tok	도쿄
+city.tpe	타이베이
+clips.after	{value}분 후 삭제
+clips.clear	비우기
+clips.copied	복사됨
+clips.empty	복사한 텍스트가 종료할 때까지 표시됩니다
+clips.error	복사 불가
+clips.expiry	클릭해 임시 기록 보관 기간 변경
+clips.favorite	이 기기의 즐겨찾기에 저장
+clips.filter	인증 코드와 키로 보이는 내용 제외
+clips.note	노트로
+clips.on_exit	종료 시 삭제
+clips.pause	10분 중지
+clips.paused	중지됨 · 새 내용을 기록하지 않습니다
+clips.plain	텍스트 복사
+clips.removed	즐겨찾기에서 삭제됨
+clips.requested	복사 요청됨
+clips.resume	재개 · {value}분
+clips.saved	즐겨찾기에 저장됨
+clips.star	☆ 저장
+clips.starred	★ 저장됨
+clips.task	할 일로
+clips.to_note	노트로 저장됨
+clips.to_task	할 일에 추가됨
+clips.unstar	즐겨찾기 해제
+clips.warning	완벽하지 않습니다. 민감한 내용은 복사 전 중지하세요.
+common.add	추가
+common.all	모두
+common.apply	적용
+common.back	뒤로
+common.back_arrow	← 뒤로
+common.cancel	취소
+common.collapse	접기
+common.copy	복사
+common.hide	{value} 숨기기
+common.off	꺼짐
+common.ok	확인
+common.on	켜짐
+common.open	열기
+common.previous	‹ 뒤로
+common.refresh	새로고침
+common.save	저장
+common.stop	중지
+common.temporary	임시
+common.unavailable	사용 불가
+common.unreadable	읽을 수 없음
+common.view	{value} 보기
+cpu.core	코어 {value}
+diagnosis.address	잘못된 에이전트 주소
+diagnosis.address_next	호스트 편집에서 주소와 포트를 확인하세요.
+diagnosis.address_reason	아직 대상에 연결되지 않았습니다.
+diagnosis.auth	에이전트 인증 거부
+diagnosis.auth_next	양쪽 토큰이 일치하는지 확인하세요.
+diagnosis.auth_reason	서비스가 응답했지만 리소스 데이터가 없습니다.
+diagnosis.both_failed	두 경로 모두 결과가 없어 원인을 알 수 없습니다.
+diagnosis.check_agent	로컬망, 사설망, 에이전트와 최근 이벤트를 확인하세요.
+diagnosis.check_host	대상 주소, 포트와 서비스 상태를 확인하세요.
+diagnosis.connect_failed	연결 실패
+diagnosis.connect_timeout	연결 시간 초과
+diagnosis.cpu	현재 CPU 부하 높음
+diagnosis.cpu_next	추이와 CPU 순위에서 부하가 지속되는지 확인하세요.
+diagnosis.cpu_reason	CPU가 90%를 넘었습니다. 일시적 작업일 수 있습니다.
+diagnosis.credentials	유효한 인증 정보 없음
+diagnosis.credentials_next	호스트 토큰을 편집하거나 로컬 토큰 파일을 확인하세요.
+diagnosis.credentials_reason	호스트 인증 정보를 읽을 수 없습니다.
+diagnosis.disk	디스크 공간 부족
+diagnosis.disk_free	루트 파티션의 여유 공간이 10% 미만입니다.
+diagnosis.disk_next	저장소에서 큰 폴더를 확인하세요.
+diagnosis.disk_used	루트 파티션 사용량이 90%를 넘었습니다.
+diagnosis.elevated	메모리 압력 상승
+diagnosis.elevated_next	메모리 기록과 사용 가능한 PSI, 스왑을 비교하세요.
+diagnosis.elevated_reason	압력이 올랐지만 심각한 단계는 아닙니다.
+diagnosis.healthy	최근 측정 정상
+diagnosis.healthy_agent	연결됨. 리소스 요약을 받았습니다.
+diagnosis.healthy_port	연결됨. 이 서비스 포트만 모니터링합니다.
+diagnosis.hot	CPU 온도 높음
+diagnosis.hot_next	지속적인 부하와 냉각 상태를 확인하세요.
+diagnosis.hot_reason	에이전트가 88°C 초과를 보고했습니다.
+diagnosis.load	CPU 부하 지속
+diagnosis.load_next	CPU 순위와 리소스 추이를 비교하세요.
+diagnosis.load_reason	부하 알림 이후에도 CPU가 90%를 넘습니다.
+diagnosis.local_network	로컬 네트워크 사용 불가
+diagnosis.local_next	로컬 연결을 복구한 뒤 호스트를 확인하세요.
+diagnosis.local_reason	사용 가능한 인터페이스가 없어 중단 시간 측정을 멈췄습니다.
+diagnosis.no_connection	연결 실패만으로 호스트 종료를 판단할 수 없습니다.
+diagnosis.paused	모니터링 일시 정지
+diagnosis.paused_next	다시 시작하고 새 측정을 기다리세요.
+diagnosis.paused_reason	일시 정지 중에는 상태를 판단하지 않습니다.
+diagnosis.pressure	메모리 압력 심각
+diagnosis.pressure_next	메모리 순위와 스왑, 기록을 함께 확인하세요.
+diagnosis.pressure_reason	에이전트가 높은 메모리 압력을 보고했습니다.
+diagnosis.private	사설 주소 필요
+diagnosis.private_next	에이전트 사설 주소를 쓰세요. 공개 포트는 지연 시간 측정용입니다.
+diagnosis.private_reason	주소가 허용된 사설망에 속하지 않습니다.
+diagnosis.public	공개 연결 실패
+diagnosis.public_next	공개 서비스 포트와 네트워크 경로를 확인하세요.
+diagnosis.public_reason	리소스는 수신했지만 공개 연결 확인에 실패했습니다.
+diagnosis.ram	메모리 사용량 높음
+diagnosis.ram_next	메모리 추이와 순위를 보세요. 사용률만으로 대기는 알 수 없습니다.
+diagnosis.ram_reason	압력 측정값이 없어 사용률로 알립니다.
+diagnosis.relay	릴레이로 연결됨
+diagnosis.relay_next	최근 지연을 보세요. 릴레이가 호스트 장애를 뜻하지는 않습니다.
+diagnosis.relay_reason	릴레이를 거쳐 경로가 길어질 수 있습니다.
+diagnosis.review	지연 기록에서 변동과 실패를 확인하세요.
+diagnosis.service	에이전트 서비스 오류
+diagnosis.service_next	서비스 포트, 에이전트 버전과 로그를 확인하세요.
+diagnosis.service_reason	포트는 연결됐지만 유효한 리소스 요약이 없습니다.
+diagnosis.silent	연결됨, 첫 바이트 없음
+diagnosis.silent_next	먼저 데이터를 보내는 기존 서비스를 선택하세요.
+diagnosis.silent_reason	프록시나 터널에서는 연결 시간이 응답 속도와 다를 수 있습니다.
+diagnosis.slow	현재 지연 시간 높음
+diagnosis.slow_next	5분 추이와 24시간 통계를 확인하세요.
+diagnosis.slow_reason	연결됨. 한 번의 측정으로 원인을 알 수 없습니다.
+diagnosis.stale	오래된 데이터
+diagnosis.stale_next	시계와 에이전트를 확인하고 새 측정을 기다리세요.
+diagnosis.stale_reason	지난 측정이 오래됐거나 양쪽 시계가 다릅니다.
+diagnosis.timeout	서비스 응답 시간 초과
+diagnosis.timeout_next	에이전트 상태와 부하를 확인하고 지연 추이를 보세요.
+diagnosis.timeout_reason	TCP는 연결됐지만 전체 응답이 늦었습니다.
+diagnosis.unreachable	사설망 연결 불가
+diagnosis.unreachable_next	양쪽 사설망 연결과 에이전트 서비스를 확인하세요.
+diagnosis.unreachable_reason	최근 공개 포트는 응답했지만 에이전트 연결은 실패했습니다.
+diagnosis.wait	측정 대기 중
+diagnosis.wait_next	첫 요청이 끝나면 자동으로 업데이트됩니다.
+diagnosis.wait_public	최근 공개 측정이 없습니다. 개요에서 갱신을 기다리세요.
+diagnosis.wait_reason	아직 경로 측정값이 없습니다.
+diagnosis.warm	에이전트 준비 중
+diagnosis.warm_next	다음 자동 측정을 기다리세요.
+diagnosis.warm_reason	연결됨. 전체 요약을 기다리는 중입니다.
+disk.deltas	여유 · 오늘 {today}   7일 {week}
+event.agent	연결 가능. 에이전트를 확인하세요
+event.auth	인증 실패
+event.cpu	CPU 90% 초과 1분 지속
+event.cpu_below	CPU 85% 미만으로 하락
+event.direct	릴레이에서 직접 연결로
+event.disk	디스크 사용률 90% 초과
+event.disk_normal	디스크 여유 공간 회복
+event.down	모니터링 연결 끊김
+event.duration	중단 {elapsed}
+event.empty	지난 24시간 동안 이벤트가 없습니다
+event.estimate	이번 기간 약 {used} / {limit} GB
+event.forecast	이번 기간 예상량 {used}, {limit} GB 초과 가능
+event.high_cpu	CPU 부하 높음
+event.low_cpu	CPU 부하 정상화
+event.low_disk	디스크 공간 부족
+event.may_exceed	데이터 한도 초과 예상
+event.minute	1분간 90% 초과
+event.percent	데이터 한도 {tier}% 사용
+event.ping	내부망  {before} → {after} ms
+event.quota	한도 {tier}% 사용 · {used} / {limit} GB
+event.recent	최근 이벤트
+event.relay	직접 연결에서 릴레이로
+event.root_high	루트 사용률 90% 초과
+event.root_low	루트 사용률 85% 미만
+event.route	릴레이 변경
+event.three	3회 연속 연결 실패
+event.token	연결 가능. 호스트 토큰을 갱신하세요
+event.total	24시간 · {value}건
+event.up	모니터링 연결 복구
+event.used	사용 {used} / {limit} GB
+focus.active	집중 중
+focus.another	새 세션
+focus.break_over	휴식이 끝났습니다. 다시 집중해 보세요
+focus.complete	오늘 {rounds}회 · {time}분\n완료한 세션만 집계
+focus.confirm	다시 시작 확인
+focus.control	Mini에서 일시 정지, 재개, 중지가 가능합니다.
+focus.day	{value}일
+focus.explain	Mini에서 시작하고 끝난 뒤 완료 여부를 정하세요.
+focus.finished	시간 종료. Mini에서 완료 또는 휴식을 선택하세요.
+focus.length	이번 집중 시간
+focus.recent	최근 7일 집중 통계
+focus.replace	진행 중인 타이머를 끝내려면 다시 누르세요.
+focus.return	타이머로
+focus.rounds.one	총 {count}회
+focus.rounds.other	총 {count}회
+focus.short	{rounds}회 · {time}분 ›
+focus.start	집중 시작
+focus.stats	집중 통계 ›
+focus.time_up	집중 시간이 끝났습니다. 잠시 쉬세요
+focus.title	집중
+focus.today	오늘 {rounds}회 · {time}분 ›
+focus.totals	이 할 일 {task}분 · 오늘 총 {today}분
+focus.week	7일 집중 통계
+folder.copy	경로 복사
+folder.copy_desc	현재 폴더 경로 복사
+folder.empty	읽을 수 있는 폴더 없음
+folder.invalid	경로에 텍스트가 아닌 문자가 있습니다
+folder.open_desc	파일 관리자에서 현재 폴더 열기
+folder.open_failed	파일 관리자를 열 수 없습니다
+folder.root	루트
+folder.root_scan	루트 폴더 집계 중…
+folder.scanning	폴더 집계 중…
+folder.stopped	중지됨. 새로 고침으로 재시도.
+folder.up	← 상위
+gpu.clock	코어 클럭
+gpu.device	외장 GPU · {value}
+gpu.discrete	외장 GPU
+gpu.driver_error	NVIDIA 드라이버 정보를 읽을 수 없습니다
+gpu.idle	GPU 사용 프로세스 없음
+gpu.incomplete	일부 프로세스 정보 없음
+gpu.model_only	이 GPU는 모델만 표시할 수 있습니다
+gpu.next	다음 GPU
+gpu.no_processes	프로세스 정보 없음
+gpu.not_loaded	NVIDIA 드라이버 미로드 또는 접근 불가
+gpu.nvml	NVIDIA NVML을 로드할 수 없습니다
+gpu.offline	실시간 정보 없음
+gpu.permission	NVIDIA GPU 읽기 권한이 없습니다
+gpu.processes	사용 중인 프로세스
+gpu.some	일부 프로세스
+gpu.version	NVIDIA 드라이버와 NVML 버전 불일치
+gpu.vram	VRAM
+host.enter_address	호스트 주소를 입력하세요. 포트는 선택 사항입니다
+host.existing_service	에이전트 포트 외에 기존 공개 서비스 포트를 쓰세요
+host.exists	이미 추가한 주소입니다
+host.limit	호스트는 3대까지 추가할 수 있습니다
+host.name_length	이름은 최대 32자입니다
+host.permissions	저장 실패. 폴더 권한을 확인하세요
+host.port_range	포트는 1~65535 사이로 지정하세요
+host.public_required	공인 호스트 이름 또는 IP와 포트를 입력하세요
+host.retry	목록으로 돌아가 다시 시도하세요
+host.return_usage	데이터 사용량 설정으로 돌아가세요
+host.select	호스트를 선택하세요
+host.select_agent	에이전트가 있는 호스트를 선택하세요
+host.token_changed	주소가 바뀌었습니다. 토큰을 다시 입력하세요
+host.token_invalid	토큰에 공백이 없어야 합니다
+host.token_required	토큰을 입력하거나 지연 시간만 선택하세요
+host.unmask	먼저 개인정보 가리기를 끄세요
+link.agent	수집 경로
+link.coverage	{value}회 · 누락은 공백
+link.diagnose	진단
+link.invalid	설정 확인
+link.latency	지연 시간
+link.next	다음 경로 변경 보기
+link.offline	오프라인
+link.overview	개요
+link.primary	기본 경로
+link.private	내부
+link.public	외부
+link.resources	리소스
+link.short	‹ 5분 추이로
+link.silent	응답 없음
+link.timeout	시간 초과
+link.wait	지연 시간 측정 중…
+mask.app	앱 {value}
+mask.directory	폴더 {value}
+mask.process	프로세스 {value}
+memo.clips	클립보드
+memo.notes	노트
+memo.search	메모 전체 검색
+memo.tasks	할 일
+metric.disk	디스크
+metric.peak	최대 {value}
+metric.ram	메모리
+mini.again	한 번 더
+mini.break_end	휴식 끝
+mini.break_time	5분 휴식
+mini.cancel	설정 취소
+mini.done	완료
+mini.duration	사용자 지정 시간, 1~99분
+mini.edit	집중 시간 설정
+mini.end	타이머 종료
+mini.finish	할 일 완료
+mini.focus	집중 타이머
+mini.focus_end	집중 완료
+mini.minutes	분
+mini.pause	집중 일시 정지 · {value}
+mini.repeat	다시 집중하기
+mini.reset	초기화
+mini.rest	휴식
+mini.restart	재시작
+mini.resume	집중 재개 · {value}
+mini.start	집중 시작 · {value}
+mini.stop	타이머 중지
+monitor.empty	설정에서 표시할 카드를 선택하세요
+monitor.empty_data	아직 데이터 없음
+monitor.next	다음 측정 대기 중…
+monitor.sampling	측정 중…
+nav.close	닫기
+nav.dark	다크 모드로 전환
+nav.drag	끌어서 이동 · 두 번 클릭해 Mini 전환
+nav.light	라이트 모드로 전환
+nav.memo	메모
+nav.mini	Mini 모드로 전환
+nav.monitor	모니터
+nav.pin	항상 위에 고정
+nav.restore	Mini 모드 종료
+nav.settings	설정
+nav.unpin	항상 위 해제
+net.details	네트워크 정보
+net.interface	인터페이스
+net.live	실시간
+net.none	연결 없음
+net.offline	{name} (오프라인)
+net.received	총 다운로드
+net.sent	총 업로드
+net.unsaved	{label} · 임시
+net.uptime	가동 {value}
+notes.body	노트 내용
+notes.chars.one	{count}자
+notes.chars.other	{count}자
+notes.delete	노트 삭제
+notes.edit	편집
+notes.empty	명령어, 아이디어, 짧은 글을 기록해 보세요
+notes.hint	첫 줄이 제목이 됩니다. 아이디어나 명령어를 적어 보세요…
+notes.markdown	Markdown 미리 보기
+notes.new	+ 새 노트
+notes.no_preview	미리 볼 내용 없음
+notes.pin	노트 고정
+notes.pinned	고정
+notes.preview	미리 보기
+notes.saved	{time} 저장됨
+notes.total.one	노트 {count}개
+notes.total.other	노트 {count}개
+notes.truncated	미리보기를 줄였습니다. 편집에서 전체를 확인하세요.
+notes.undo	삭제 취소
+notes.untitled	제목 없는 노트
+notes.updated	{time} 수정
+opacity.clear	투명
+opacity.dark	어두운 불투명도
+opacity.light	밝은 불투명도
+opacity.mid	보통
+opacity.strong	진하게
+opacity.title	창 불투명도
+opacity.unsupported	투명 효과를 지원하지 않아 설정만 저장했습니다
+policy.button	경고
+policy.delay	연결이 끊긴 뒤 알림까지
+policy.hint	기록만은 끊김과 복구에만 적용됩니다. 저장 후 반영.
+policy.log	기록만
+policy.quiet	방해 금지 · 22:00–07:00
+policy.quota	트래픽 한도 및 예측 알림
+policy.resources	CPU 및 디스크 알림
+policy.restore	안정적으로 복구되면 알림
+policy.title	호스트 알림
+pressure.critical	압력 심각
+pressure.high	압력 상승
+privacy.desc	내용을 숨기고 클립보드 기록을 중지했습니다
+privacy.disable	가리기 해제
+privacy.hidden	가려짐
+privacy.mask	정보 가리기
+privacy.notification	새 알림 · 내용 숨김
+privacy.shortcut	개인정보 보호 · Ctrl 또는 Command + Shift + P
+privacy.title	개인정보 보호 중
+process.changed	프로세스가 종료되었거나 바뀌었습니다
+process.confirm	종료?
+process.copy	이름 복사
+process.denied	프로세스를 종료할 권한이 없습니다
+process.end	프로세스 종료
+process.exited	이미 종료된 프로세스입니다
+process.failure	프로세스 종료 실패
+process.no_window	닫을 창이 없습니다
+process.protected	보호된 프로세스입니다
+process.sent	종료 요청 전송됨
+process.unknown	알 수 없는 프로세스
+quality.latency	평균 {mean} ms\nP95 ≤ {p95} ms
+quality.none	평균 —\nP95 —
+quality.stats	성공 {rate}% · {count}회\n{latency}\n끊김 {drops}회 최장 {longest}\n범위 {span}
+quota.both	송수신
+quota.day_range	초기화 날짜는 1~31로 입력하세요
+quota.direction	집계 방향을 선택하세요
+quota.down	다운로드
+quota.download	다운로드만
+quota.edit	한도 변경
+quota.estimate	예상 {state} {amount} · 하루 {per_day}
+quota.forecast_over	초과
+quota.forecast_total	합계
+quota.gb	한도 GB
+quota.help	80%와 95%에 한 번씩 알림. 짧은 달은 말일에 갱신.
+quota.invalid	0~1000000 사이의 정수를 입력하세요
+quota.left	남음
+quota.month_start	{state} {amount} · 매월 1일 초기화
+quota.monthly	월 {amount} GB
+quota.need_daily	초기화 날짜를 바꾸려면 일별 기록이 필요합니다
+quota.off	한도 끄기
+quota.over	초과
+quota.partial	일부 기록 없음 · {days}일 후 초기화
+quota.renews	{state} {amount} · {days}일 후 초기화
+quota.reset	갱신일
+quota.save	한도 저장
+quota.set	한도 설정
+quota.title	월간 데이터 한도
+quota.total	합계
+quota.up	업로드
+quota.upload	업로드만
+quota.wait	하루 {per_day} · 3일치 기록 후 예측
+quota.wait_data	데이터 사용량 대기 중
+rank.apps	상위 앱 10개
+rank.by_app	앱
+rank.by_pid	PID
+rank.processes	상위 PID 10개
+rank.root	루트 / 상위 5
+reminder.custom	직접 지정
+reminder.date	날짜 · YYYY-MM-DD
+reminder.due	할 일 {count}개 기한 도래 · {first}
+reminder.enter_date	알림 날짜
+reminder.enter_time	알림 시간
+reminder.future	미래 시간을 선택하세요
+reminder.gone	이미 완료하거나 삭제한 할 일입니다
+reminder.invalid	올바른 날짜와 시간을 입력하세요
+reminder.later10	10분 후 다시 알림
+reminder.later60	1시간 후 다시 알림
+reminder.local_time	현지 시간 기준. 놓친 알림은 다시 실행할 때 표시.
+reminder.notification	할 일 알림 · {first}
+reminder.now	할 일 알림
+reminder.remove	알림 삭제
+reminder.save	알림 저장
+reminder.set	알림 설정됨
+reminder.time	시간 · 24시간
+reminder.title	알림
+reminder.today	오늘
+reminder.tomorrow	내일
+remote.address	주소 확인
+remote.agent	에이전트 확인
+remote.auth	잘못된 토큰
+remote.failed	연결 불가
+remote.local_network	로컬망 끊김
+remote.lost	연결 끊김
+remote.need_private	에이전트의 Tailscale 사설 주소를 입력하세요
+remote.private	사설 IP 필요
+remote.refresh	새로 고침 중
+remote.response	잘못된 응답
+remote.timeout	요청 시간 초과
+remote.token	토큰 확인
+remote.unreachable	사설망 끊김
+repeat.daily	매일
+repeat.once	한 번
+repeat.weekdays	평일
+repeat.weekly	매주
+route.direct	직접
+route.peer	피어 릴레이
+route.relay	릴레이
+save.failed	저장 실패
+save.retry	저장 실패. 다시 시도하세요.
+save.saving	저장 중…
+search.apps	앱 이름 검색
+search.clip	복사
+search.close	검색 닫기
+search.empty	검색 결과 없음
+search.hint	할 일, 노트, 클립보드 검색…
+search.name	이름 검색
+search.no_names	일치하는 이름 없음
+search.note	노트
+search.processes	프로세스 이름 검색
+search.start	검색어 입력 후 Enter로 첫 결과 열기
+search.task	할 일
+service.account	본인 계정으로 로그인한 후 실행하세요.
+service.address	에이전트
+service.backup	기존 프로그램을 백업할 수 없습니다.
+service.backup_manual	백업을 직접 복원하세요
+service.busy	19190 포트가 사용 중입니다. 이전 에이전트가 실행 중이면 해당 터미널에서 Ctrl+C로 중지하고 다시 설치하세요.
+service.check	Tailscale 및 systemd 확인 중…
+service.compat	일별 트래픽 지원 및 시스템 호환성 확인 중…
+service.confirm	자동 시작 및 사설 주소 수신 확인 중…
+service.conflict	다른 서비스 설정이 있어 덮어쓰지 않았습니다. 기존 서비스와 Tailscale 주소를 확인하세요.
+service.custom	사용자 지정 서비스 설정이 있어 업데이트를 취소했습니다.
+service.denied	linger를 켤 수 없습니다. 관리자에게 문의하세요.
+service.disabled	자동 시작을 확인할 수 없습니다.
+service.download	다운로드 중(연결 제한 10초, 최대 3분)
+service.enable	백그라운드 실행, 자동 시작 및 복구 설정 중…
+service.existing	설치된 에이전트를 유지합니다. 업데이트 방법은 트래픽 통계에서 확인하세요.
+service.exists	대상 파일이 이미 있어 덮어쓰지 않았습니다.
+service.fetch	다운로드 실패. VPS에서 GitHub로 연결할 수 있는지 확인하고 다시 시도하세요.
+service.hash	로컬 빌드 SHA-256 확인 중…
+service.hash_missing	로컬 빌드 체크섬이 없습니다.
+service.incompatible	실행할 수 없거나 일별 트래픽을 지원하지 않는 버전입니다. 기존 서비스를 유지합니다. 호환 빌드를 사용하거나 업데이트를 기다리세요.
+service.installed	설치가 완료되었습니다. 주소와 토큰을 저장한 뒤 SSH를 종료하세요. 에이전트는 계속 실행됩니다.
+service.key	기존 토큰 파일을 확인하세요. 토큰은 유지됩니다.
+service.key_lost	서비스 토큰이 없습니다. 먼저 복원하세요.
+service.key_mode	기존 토큰 파일 권한을 먼저 600으로 설정하세요.
+service.linger	SSH 연결이 끊긴 후에도 서비스가 실행되도록 linger를 켭니다.
+service.listener	지정한 사설 주소에서 서비스를 먼저 복구한 후 업데이트하세요.
+service.login	먼저 Tailscale에 로그인하세요.
+service.mismatch	SHA-256 확인에 실패하여 기존 프로그램을 유지했습니다.
+service.missing	기존 에이전트가 없어 업데이트를 취소했습니다.
+service.need	먼저 설치하세요
+service.no_ip	이 호스트의 Tailscale IPv4 주소를 찾을 수 없어 중단했습니다.
+service.no_service	가이드로 설치한 서비스를 찾을 수 없습니다. 설치한 계정과 서비스 상태를 확인하세요.
+service.not_ready	서비스 준비를 확인할 수 없습니다. 확인 명령
+service.permissions	설치된 에이전트와 권한을 확인하세요.
+service.port	에이전트 포트를 확인할 수 없습니다.
+service.private	토큰(공유 금지)
+service.read_key	개인 터미널에서 토큰을 확인하는 명령
+service.reload	서비스 설정이 적용되지 않았습니다. 업데이트 전에 서비스를 확인하세요.
+service.restart	에이전트 업데이트 및 재시작 중…
+service.restored	이전 프로그램을 복원했습니다. 서비스를 다시 시작합니다.
+service.rollback	새 서비스가 준비되지 않아 되돌리는 중입니다.
+service.same	동일한 에이전트가 설치되어 있어 교체할 필요가 없습니다.
+service.same_name	같은 이름의 서비스가 있어 덮어쓰지 않았습니다.
+service.status	서비스 상태를 확인하세요
+service.system	Ubuntu x86_64가 필요합니다.
+service.systemd	systemd에 접근할 수 없습니다. 일반 SSH 세션으로 로그인하세요.
+service.unknown	알 수 없는 작업입니다.
+service.updated	업데이트 완료. 토큰과 서비스 설정이 유지되었습니다. PulsePad로 돌아가 트래픽을 확인하세요.
+service.updating	업데이트 중입니다. 나중에 다시 시도하세요.
+service.verify	기존 서비스를 확인할 수 없습니다.
+settings.alerts	이상 경고
+settings.alerts_off	경고 끔
+settings.alerts_on	경고 켬
+settings.appearance	모양 및 창
+settings.auto_interface	활성 인터페이스 자동 선택
+settings.background	VPS 백그라운드 모니터링 · 30초
+settings.cards	모니터 카드
+settings.disk	저장소 /
+settings.gpu	외장 GPU
+settings.high_pressure	심각한 압력이 10초간 지속되면 알림. 압력 정보가 없으면 10초간 사용량 90% 초과 시 알림.
+settings.high_usage	10초간 사용량 90% 초과 시 알림.
+settings.history	백업
+settings.host_policy	VPS 편집에서 호스트별 알림을 설정하세요
+settings.interface	네트워크 인터페이스
+settings.language	언어
+settings.language_menu	언어 선택
+settings.login	로그인 시
+settings.manual	수동
+settings.mask	가림
+settings.masked_shortcut	정보 가리기 · Ctrl/Cmd+Shift+P
+settings.metrics	표시 항목
+settings.mini	Mini 모드
+settings.mini_help	− 또는 상단 빈 곳을 두 번 클릭해 전환합니다. 지표를 클릭하면 자세히 볼 수 있습니다.
+settings.monitor	모니터링
+settings.move	{value} 맨 위로
+settings.network	네트워크 및 경고
+settings.network_card	네트워크
+settings.preset	CPU + RAM
+settings.preset_only	CPU와 메모리만 표시
+settings.presets	레이아웃
+settings.pressure	메모리 압력 기준 우선
+settings.privacy	메모 및 개인정보
+settings.ram	메모리
+settings.refresh	새로 고침 간격
+settings.scale	배율
+settings.show_all	모든 카드 표시
+settings.snapshots	스냅샷 켬
+settings.speed	속도
+settings.startup	시작 및 트레이
+settings.timer	타이머
+settings.updates	버전 및 업데이트
+settings.visible	표시
+setup.autostart	백그라운드 · 자동 시작 · 자동 복구
+setup.copy	서비스 설치 명령 복사
+setup.fill	에이전트 주소와 토큰 입력. 외부 주소는 선택.
+setup.guide	연결 안내
+setup.join	PC와 VPS를 같은 Tailscale 망에 연결하세요
+setup.latency	지연만 · TCP 연결 또는 첫 바이트
+setup.paste	VPS 터미널에 붙여넣어 사설 IP를 찾으세요
+setup.platform	리소스 · Ubuntu x86_64
+setup.secret	설치 후 SSH 종료 가능. 토큰은 공유 금지.
+setup.service	SSH 등 기존 서비스 사용. 설치 불필요.
+snapshot.cpu	CPU {cpu}% · 10초 지속
+snapshot.metrics	CPU {cpu} · 메모리 {memory} · 디스크 {disk}
+snapshot.ram	메모리 압력 심각 · 10초 지속
+snapshot.ranking	{metric} 순위
+snapshot.space	여유 공간 {delta} · 지난 1분
+snapshot.summary	요약만 기록
+snapshot.swap	Swap +{delta} MiB · 지난 1분
+snapshots.help	높은 부하, 메모리 압박, 여유 공간 급감 시 기록. 창이 보이고 가림이 꺼진 경우에만 사용하며 디스크에 저장하지 않습니다.
+snapshots.last	이상 스냅샷 · 최근 5건
+snapshots.live	실시간 순위로
+snapshots.view	이상 기록 · {value}
+startup.cpu	트레이에 CPU 사용률 표시
+startup.error	자동 시작 설정 실패 ({value})
+startup.login	로그인 시 시작
+startup.no_tray	트레이 미지원 시 창을 닫으면 종료됩니다
+startup.tray	닫을 때 트레이로 보내기
+stats.cursor	평균 {mean}%    최고 {peak}%
+stats.delta	변화 {change}%p
+stats.empty	이 구간에 유효한 측정값 없음
+stats.note	최고 {stamp} · {minutes}분 측정
+stats.samples.one	측정 {count}회
+stats.samples.other	측정 {count}회
+stats.single	측정 1회
+stats.summary	평균 {mean}%   최고 {peak}%   {change}
+storage.free	여유 {value}
+swap.off	Swap 비활성
+swap.unknown	Swap 정보 없음
+tasks.add	할 일 추가
+tasks.clear	완료 삭제
+tasks.clock	알림 및 집중
+tasks.clock_for	알림 및 집중 · {value}
+tasks.delete	할 일 삭제
+tasks.edit	할 일 편집
+tasks.empty	위에 첫 할 일을 추가해 보세요
+tasks.left	{value}개 남음
+tasks.pin	할 일 고정
+tasks.placeholder	할 일 입력 후 Enter로 저장…
+theme.accent	강조색
+theme.blue	오션 블루
+theme.choose	강조색 직접 지정
+theme.color	색상
+theme.contrast	고대비
+theme.custom	사용자 지정
+theme.dark	다크
+theme.fade	포인터를 치우면 흐리게
+theme.hex	16진수 RGB 값
+theme.light	라이트
+theme.orange	호박색
+theme.system	시스템
+theme.teal	청록색
+theme.violet	라벤더
+time.ago	{value} 전
+time.days_hours	{days}일 {hours}시간
+time.host_week	최근 7일 · 호스트 시간
+time.hours_minutes	{hours}시간 {minutes}분
+time.last_day	어제 {time}
+time.min	{value}분
+time.min_sec	{minutes}분 {seconds}초
+time.minutes_ago	{value}분 전
+time.month	이번 달
+time.now	지금
+time.seconds	{seconds}초
+time.seconds_ago	{value}초 전
+time.short_date	{month}.{day}
+time.today	오늘
+time.week	최근 7일
+traffic.avg	{value} · 5초 평균 · 집계 범위 ›
+traffic.by_app	앱 트래픽 · {value}
+traffic.coverage	{value}일 기록
+traffic.down	↓ 다운로드
+traffic.downloads	↓ 다운로드 상위 5
+traffic.no_down	앱 다운로드 기록 없음
+traffic.no_up	앱 업로드 기록 없음
+traffic.none	확인된 활성 앱이 없습니다
+traffic.partial	일부 연결 · 범위 ›
+traffic.proxy	프록시가 별도로 집계되어 합계가 다를 수 있습니다
+traffic.rates	앱 속도 상위 5개
+traffic.scope	식별된 연결만 집계. 프록시는 별도 표시될 수 있음.
+traffic.scope_action	속도 집계 범위 보기
+traffic.seven	7일 합계
+traffic.since	{stamp}부터
+traffic.tcp	TCP 측정
+traffic.tcp_udp	TCP/UDP 측정
+traffic.total	{value} 누적 트래픽
+traffic.unavailable	측정 불가
+traffic.unsupported	이 시스템에서는 앱별 속도를 알 수 없습니다
+traffic.up	↑ 업로드
+traffic.uploads	↑ 업로드 상위 5
+tray.mini	Mini 모드
+tray.quit	종료
+tray.toggle	표시 / 숨기기
+trend.first_byte	첫 바이트
+trend.summary	평균 {mean}  변동 {jitter}  실패 {fails}회
+update.app_folder	앱 폴더를 찾을 수 없습니다
+update.auto	시작 시 업데이트 확인
+update.bad_list	체크섬 목록이 잘못됐거나 너무 큽니다
+update.bundle	앱 번들을 찾을 수 없습니다
+update.busy	다른 업데이트가 진행 중입니다
+update.changed	버전이 바뀌었습니다. 다시 확인하세요
+update.check	업데이트 확인
+update.checking	확인 중…
+update.connection	연결 실패. 네트워크, 프록시 및 인증서를 확인하세요
+update.downloading	{asset} 다운로드 중…
+update.duplicate	중복 릴리스 파일 {asset}
+update.early	업데이트가 일찍 종료됨 ({status})
+update.failure	업데이트 실패. 설정에서 원인을 확인하세요.
+update.fetch	다운로드 및 검증 중…
+update.found	업데이트 있음
+update.get_list	체크섬 가져오는 중…
+update.hash_duplicate	체크섬이 잘못되었거나 중복됩니다
+update.hash_format	잘못된 체크섬 형식
+update.hash_missing	{wanted} 체크섬이 없습니다
+update.hashing	{asset} SHA-256 확인 중…
+update.incomplete	다운로드 미완료. 다시 시도하세요
+update.install	업데이트 후 재시작
+update.interrupted	다운로드가 중단됐습니다. 네트워크를 확인하고 다시 시도하세요
+update.invalid	잘못된 릴리스 정보
+update.invalid_version	잘못된 버전 번호
+update.io_error	파일 작업 실패 ({error})
+update.large	업데이트 파일이 너무 큽니다
+update.latest	최신 버전입니다
+update.launch	새 버전 시작 중…
+update.list_format	잘못된 체크섬 목록 형식
+update.list_unique	SHA256SUMS.txt 파일이 하나만 있어야 합니다
+update.location	설치 폴더를 찾을 수 없습니다
+update.member	잘못된 앱 리소스 {member}
+update.mismatch	SHA-256 검증 실패
+update.missing	이 릴리스에 현재 플랫폼용 업데이트가 없습니다
+update.platform	이 플랫폼용 업데이트 없음
+update.private	GitHub · 가려짐
+update.program	업데이트
+update.progress	{asset} 다운로드 중{percent} · {size} MiB
+update.read	릴리스 정보를 읽을 수 없습니다
+update.replaced	프로그램이 바뀌었습니다. 다시 시작하세요
+update.replacing	검증된 업데이트 설치 중…
+update.repo	GitHub owner/repo를 입력하세요
+update.repository	잘못된 저장소 주소
+update.resources	앱 리소스
+update.restored	시작 실패. 이전 버전을 복원했습니다 ({error})
+update.rollback	복원 실패 ({error}). 이전 버전 위치 {path}
+update.save_error	데이터 저장 실패로 업데이트를 취소했습니다
+update.signature_id	PulsePad 서명 ID를 확인할 수 없습니다
+update.signature_mismatch	앱 서명과 버전 리소스가 일치하지 않습니다
+update.start_error	업데이트를 시작할 수 없습니다 ({error})
+update.start_timeout	새 버전 시작 시간 초과
+update.timeout	연결 또는 읽기 시간 초과
+update.unchanged	업데이트 시작 실패. 기존 버전을 유지했습니다.
+update.verify	앱 서명 확인 중…
+update.version	새 버전 {version} 사용 가능
+update.window	새 버전 창 확인 중…
+update.window_error	새 버전 창을 열지 못했습니다 ({status})
+vps.actions	호스트 작업
+vps.add	+ 추가
+vps.address	주소
+vps.agent	수집
+vps.commands	안내 및 명령 ›
+vps.confirm	삭제할까요?
+vps.connect	에이전트를 연결해 리소스 및 프로세스 보기 ›
+vps.copy_private	내부 주소 복사
+vps.copy_public	외부 주소 복사
+vps.delete	삭제 확인
+vps.disk	디스크
+vps.edit	호스트 편집
+vps.events	이벤트
+vps.events_link	이벤트 ›
+vps.extra	에이전트로 리소스와 상위 10개 프로세스 확인
+vps.first	첫 호스트 추가
+vps.hide_traffic	트래픽 닫기
+vps.hostname	호스트명 또는 IP:포트
+vps.hosts	호스트 · {value} / 3
+vps.how	에이전트 연결 방법 ›
+vps.keep	주소가 같으면 비워 두세요
+vps.latency	지연만
+vps.limit	주소로 최대 3대의 TCP 지연 측정
+vps.local_secret	사설망으로 수집. 토큰은 이 기기에 저장.
+vps.methods	응답은 첫 바이트까지 · 연결은 TCP 핸드셰이크만
+vps.name	이름
+vps.new	호스트 추가
+vps.no_reply	응답 없음 · SSH처럼 먼저 응답하는 서비스 필요
+vps.optional	선택 · 기본값은 주소
+vps.paste	에이전트 토큰 붙여넣기
+vps.pause	모니터링 중지
+vps.paused	일시 정지
+vps.port	선택 · 기존 서비스 주소:포트
+vps.private	내부망
+vps.private_route	Tailscale IP · 기본 포트 19190
+vps.proxy	프록시
+vps.proxy_byte	프록시: 첫 바이트까지 측정. 에이전트 불필요.
+vps.proxy_ssh	프록시 사용 시 공용 SSH 주소 및 포트 입력.
+vps.public	외부 TCP
+vps.public_trend	외부망 지연 추이 보기
+vps.recent	최근 이벤트 보기 ›
+vps.refresh	지금 새로 고침
+vps.region	{value} 릴레이
+vps.remove	호스트 삭제
+vps.remove_secret	지연만 선택하면 저장한 토큰이 삭제됩니다.
+vps.resources	리소스
+vps.resume	재개
+vps.sampled	{value} 전 측정
+vps.tap	지연 클릭 시 추이 · 더 보기에서 진단
+vps.token	토큰
+vps.traffic	트래픽 ›
+vps.trend	지연 추이 보기
+vps.trends	추이
+vps.tunnel	터널
+vps.updated	{value} 전 갱신
+vps.uptime	가동 {value}
+vps.use_ssh	SSH 등 기존 서비스 포트 사용. 기본값 19190.
+vps.wait	측정 대기…
+vps.wait_data	데이터 대기
+watch.last	최근 60초 · {value}
+watch.limit	최대 3개입니다. 먼저 하나를 해제하세요
+watch.oldest	{identity} · 최장 {life}
+watch.persist	앱을 고정하면 재시작 후에도 추적
+watch.pin	+ 고정
+watch.pins	고정됨 · {value} / 3
+watch.processes.one	프로세스 {count}개
+watch.processes.other	프로세스 {count}개
+watch.runtime	{identity} · 실행 {life}
+watch.session	이 세션에서만 프로세스 추적
+watch.stopped	중지 또는 읽기 불가
+watch.unpin	고정 해제
+window.always_on_top	항상 위에 표시
+window.closed	창이 닫혔습니다
+window.hide	좌우 가장자리에서 자동 숨김
+window.pass	클릭 통과
+window.pass_once	클릭 통과 · 이번에만
+window.pass_restore	다시 실행해 해제 · Ctrl/Cmd+Shift+X
+window.passing	클릭 통과 켜짐
+window.restored	마우스 제어 복원됨
+window.snap	화면 가장자리에 맞추기
+window.unsupported	지원 안 됨

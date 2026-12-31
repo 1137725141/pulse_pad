@@ -1,5 +1,6 @@
 //! Block-level, plain text Markdown. We never interpret HTML, links or images.
 //! Parse only when the reader is opened. The editor always owns the entire note.
+use crate::i18n::tr;
 use crate::PreviewLine;
 
 const MAX_ROWS: usize = 192;
@@ -24,7 +25,7 @@ pub fn render(text: &str) -> Vec<PreviewLine> {
         if lines.len() == MAX_ROWS || raw.chars().take(remaining + 1).count() > remaining {
             lines.push(PreviewLine {
                 style: 3,
-                body: "预览已截断，返回编辑可看全文".into(),
+                body: tr("notes.truncated").into(),
             });
             break;
         }
@@ -67,6 +68,8 @@ mod tests {
         assert_eq!(view[4].body, "  # raw");
         assert_eq!(view[5].body, "<b>text</b>");
         assert!(render(&"数据\n".repeat(1024)).len() <= MAX_ROWS + 1);
-        assert!(render(&"文".repeat(MAX_CHARS + 1))[0].body.contains("截断"));
+        assert!(render(&"文".repeat(MAX_CHARS + 1))[0]
+            .body
+            .contains("shortened"));
     }
 }

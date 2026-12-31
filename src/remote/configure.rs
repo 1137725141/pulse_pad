@@ -1,4 +1,5 @@
 use super::{Host, HostConfig};
+use crate::i18n::tr;
 use crate::{agent::credential, App, Session};
 use std::{
     io::{self, Write},
@@ -17,27 +18,42 @@ pub(crate) struct HostForm<'a> {
     pub public_address: &'a str,
 }
 
-// Keep installer and updater as separate, explicit user actions. Neither
-// clipboard command is constructed from a host, URL or credential.
-macro_rules! guide_command {
-    ($mode:literal) => {
-        concat!(
-            "bash -s -- ",
-            $mode,
-            " <<'PULSEPAD_SETUP'\n",
-            include_str!("setup.sh"),
-            "\nPULSEPAD_SETUP\n"
-        )
-    };
-}
-pub(crate) const SETUP: &str = guide_command!("install");
-pub(crate) const UPGRADE: &str = guide_command!("upgrade");
+const INSTALL: &str = "bash -s -- install <<'PULSEPAD_SETUP'\n";
+const UPGRADE: &str = "bash -s -- upgrade <<'PULSEPAD_SETUP'\n";
 pub(crate) const LOCAL_UPGRADE: &str = "bash scripts/update_vps_agent.sh";
+
+pub(crate) fn is_guide_command(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with(INSTALL) || text.starts_with(UPGRADE) || text == LOCAL_UPGRADE
+}
+
+// Only replace data in the quoted here document. Identifiers, commands,
+// service definitions, endpoint and variable expansions are fixed by the script.
+pub(crate) fn guide_command(upgrade: bool) -> String {
+    let script = include_str!("setup.sh");
+    let (before, data) = script.split_once("done <<'PULSEPAD_MESSAGES'\n").unwrap();
+    let (english, after) = data.split_once("PULSEPAD_MESSAGES\n").unwrap();
+    let mut command = String::with_capacity(script.len() + 512);
+    command.push_str(if upgrade { UPGRADE } else { INSTALL });
+    command.push_str(before);
+    command.push_str("done <<'PULSEPAD_MESSAGES'\n");
+    for line in english.lines() {
+        let (name, _) = line.split_once('\t').unwrap();
+        command.push_str(name);
+        command.push('\t');
+        command.push_str(tr(&format!("service.{name}")));
+        command.push('\n');
+    }
+    command.push_str("PULSEPAD_MESSAGES\n");
+    command.push_str(after);
+    command.push_str("\nPULSEPAD_SETUP\n");
+    command
+}
 
 pub(super) fn endpoint(value: &str) -> Result<(String, String), &'static str> {
     let raw = value.trim().trim_end_matches('/');
     let (scheme, authority) = raw.split_once("://").unwrap_or(("http", raw));
-    let invalid = "请填写主机地址，可附端口";
+    let invalid = "host.enter_address";
     if !matches!(scheme, "http" | "https")
         || authority.is_empty()
         || authority.contains(['@', '/', '?', '#', '\\'])
@@ -72,7 +88,7 @@ pub(super) fn endpoint(value: &str) -> Result<(String, String), &'static str> {
             .strip_prefix(':')
             .and_then(|p| p.parse::<u16>().ok())
             .filter(|p| *p > 0)
-            .ok_or("端口范围为 1 到 65535")?,
+            .ok_or("host.port_range")?,
     };
     let address = format!("{}:{port}", host.to_ascii_lowercase());
     Ok((format!("{scheme}://{address}"), address))
@@ -98,7 +114,7 @@ impl HostConfig {
         if input.is_empty() {
             return Ok(None);
         }
-        let invalid = "公网请填写主机名或 IP，需附端口";
+        let invalid = "host.public_required";
         if input.contains('/')
             || !input
                 .rsplit_once(':')
@@ -108,7 +124,7 @@ impl HostConfig {
         }
         let (_, address) = endpoint(input).map_err(|_| invalid)?;
         if address.ends_with(":19190") || address == endpoint(&self.url)?.1 {
-            return Err("请使用已有公网服务，不要填采集端口");
+            return Err("host.existing_service");
         }
         Ok(Some(address))
     }
@@ -150,7 +166,7 @@ impl HostConfig {
         let (url, address) = endpoint(input)?;
         let name = name.trim();
         if name.chars().count() > 32 || name.chars().any(char::is_control) {
-            return Err("名称最多 32 个字符");
+            return Err("host.name_length");
         }
         let mut cfg = Self {
             name: if name.is_empty() {
@@ -165,25 +181,30 @@ impl HostConfig {
             quota: None,
             policy: Default::default(),
             paused: old.is_some_and(|c| c.paused),
+            extensions: toml::Table::new(),
             poll_interval_secs: old.map_or_else(super::default_interval, |v| v.poll_interval_secs),
         };
+        if let Some(previous) = old.filter(|c| {
+            c.metrics() == metrics && endpoint(&c.url).is_ok_and(|(url, _)| url == cfg.url)
+        }) {
+            cfg.extensions.clone_from(&previous.extensions);
+            if metrics {
+                cfg.quota.clone_from(&previous.quota);
+            }
+        }
         if metrics {
-            cfg.quota = old
-                .filter(|c| c.metrics() && endpoint(&c.url).is_ok_and(|(url, _)| url == cfg.url))
-                .and_then(|c| c.quota);
             super::transport::validate_target(&cfg.url, !public_address.trim().is_empty())?;
             if !secret_input.trim().is_empty() {
-                cfg.inline_key = Some(
-                    credential(None, Some(secret_input)).map_err(|_| "请检查令牌，不能包含空格")?,
-                );
+                cfg.inline_key =
+                    Some(credential(None, Some(secret_input)).map_err(|_| "host.token_invalid")?);
             } else if let Some(prev) = old.filter(|c| c.metrics()) {
                 if !endpoint(&prev.url).is_ok_and(|(url, _)| url == cfg.url) {
-                    return Err("地址已更改，请重新填写令牌");
+                    return Err("host.token_changed");
                 }
                 cfg.inline_key.clone_from(&prev.inline_key);
                 cfg.token_file.clone_from(&prev.token_file);
             } else {
-                return Err("请填写令牌，或选择仅延迟");
+                return Err("host.token_required");
             }
         }
         cfg.public_address = cfg.public_endpoint()?;
@@ -199,13 +220,18 @@ impl Session {
         day: &str,
         direction: i32,
     ) -> Result<(), &'static str> {
-        let i = self.selected.get().checked_sub(1).ok_or("请选择资源主机")?;
+        let i = self
+            .selected
+            .get()
+            .checked_sub(1)
+            .ok_or("host.select_agent")?;
         if !ui.get_vps()
             || ui.get_settings()
+            || ui.get_mini()
             || !ui.get_show_traffic()
             || ui.get_traffic_mode() != crate::TrafficView::Budget
         {
-            return Err("请返回流量设置");
+            return Err("host.return_usage");
         }
         let quota = super::Quota::parse(gb, day, direction)?;
         let old = {
@@ -214,12 +240,20 @@ impl Session {
                 .remote_hosts
                 .get_mut(i)
                 .filter(|c| c.metrics() && !c.paused)
-                .ok_or("请选择资源主机")?;
-            std::mem::replace(&mut c.quota, quota)
+                .ok_or("host.select_agent")?;
+            let updated = quota.map(|value| super::HostSection {
+                value,
+                extensions: c
+                    .quota
+                    .as_ref()
+                    .map(|q| q.extensions.clone())
+                    .unwrap_or_default(),
+            });
+            std::mem::replace(&mut c.quota, updated)
         };
         if !self.save_config(ui) {
             self.cfg.borrow_mut().remote_hosts[i].quota = old;
-            return Err("保存失败，请检查目录权限");
+            return Err("host.permissions");
         }
         self.journal
             .borrow_mut()
@@ -238,22 +272,22 @@ impl Session {
         delete: bool,
     ) -> Result<(), &'static str> {
         if ui.get_masked() {
-            return Err("请先关闭隐私遮罩");
+            return Err("host.unmask");
         }
         let i = index as usize;
         let mut next = self.cfg.borrow().remote_hosts.clone();
         let mut staged = None;
         if !ui.get_vps() || self.selected.get() != 0 || i > next.len().min(LIMIT) {
-            return Err("请返回列表重试");
+            return Err("host.retry");
         }
         if delete {
             if i == 0 {
-                return Err("请选择主机");
+                return Err("host.select");
             }
             next.remove(i - 1);
         } else {
             if i == 0 && next.len() >= LIMIT {
-                return Err("最多添加三台主机");
+                return Err("host.limit");
             }
             let old = i.checked_sub(1).and_then(|idx| next.get(idx));
             let mut new = HostConfig::edit(
@@ -264,23 +298,24 @@ impl Session {
                 form.secret_input,
                 form.public_address,
             )?;
-            new.policy = old.map_or_else(Default::default, |c| c.policy);
+            new.policy = old.map_or_else(Default::default, |c| c.policy.clone());
             if ui.get_policy_delay() >= 0 {
-                new.policy.minutes = ui.get_policy_delay() as u64;
-                new.policy.recovery = ui.get_policy_recovery();
-                new.policy.quiet = ui.get_policy_quiet();
-                new.policy.resources = ui.get_policy_resources();
-                new.policy.traffic = ui.get_policy_traffic();
+                let policy = &mut new.policy.value;
+                policy.minutes = ui.get_policy_delay() as u64;
+                policy.recovery = ui.get_policy_recovery();
+                policy.quiet = ui.get_policy_quiet();
+                policy.resources = ui.get_policy_resources();
+                policy.traffic = ui.get_policy_traffic();
             }
             if next.iter().enumerate().any(|(idx, c)| {
                 idx + 1 != i && endpoint(&c.url).is_ok_and(|(url, _)| url == new.url)
             }) {
-                return Err("这个地址已经添加");
+                return Err("host.exists");
             }
             if form.metrics && !form.secret_input.trim().is_empty() {
                 staged = Some(
                     new.stage_entered_key(&self.dir)
-                        .map_err(|_| "保存失败，请检查目录权限")?,
+                        .map_err(|_| "host.permissions")?,
                 );
             }
             if i == 0 {
@@ -306,7 +341,7 @@ impl Session {
         }
         if !saved {
             self.cfg.borrow_mut().remote_hosts = before;
-            return Err("保存失败，请检查目录权限");
+            return Err("host.permissions");
         }
         // Changing only the comparison link must not discard agent history.
         let cfg = self.cfg.borrow();
@@ -417,6 +452,7 @@ mod tests {
             public_address: None,
             token_file: Some("fixture".into()),
             inline_key: None,
+            extensions: toml::Table::new(),
             paused: false,
             quota: None,
             policy: Default::default(),

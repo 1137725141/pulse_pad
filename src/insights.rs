@@ -1,9 +1,10 @@
 //! Local history. Disk baselines are private, process snapshots never leave memory.
+use crate::i18n::tr;
 use crate::{
     collectors::{native::Processes, traffic},
     config,
     desktop_state::Alarm,
-    memo, App, Session,
+    memo, App, Session, SnapshotInfo,
 };
 use serde::{Deserialize, Serialize};
 use slint::ComponentHandle;
@@ -80,10 +81,10 @@ impl Disk {
                 .and_then(|d| self.days.get(&d))
                 .map_or_else(|| "—".into(), |v| delta(free, *v))
         };
-        format!(
-            "可用   今日 {}    7 天 {}",
-            change(now),
-            change(prior as u64)
+        msg!(
+            "disk.deltas",
+            today = change(now),
+            week = change(prior as u64)
         )
     }
     pub fn compare(&mut self, rows: &mut [(String, f64)]) {
@@ -105,7 +106,7 @@ pub struct Snapshots {
     disk_since: Option<Instant>,
     pending: Option<Arc<AtomicBool>>,
     last: Option<Instant>,
-    pub items: Vec<String>,
+    pub items: Vec<SnapshotInfo>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Detail {
@@ -119,11 +120,46 @@ fn at(ms: u64) -> String {
     })
 }
 impl Snapshots {
+    pub fn display(&self, ui: &App) {
+        let rows = self
+            .items
+            .iter()
+            .map(|item| {
+                let reason = match item.reason.as_str() {
+                    "snapshot.cpu" => msg!("snapshot.cpu", cpu = item.value),
+                    "snapshot.swap" => msg!("snapshot.swap", delta = item.value),
+                    "snapshot.space" => msg!("snapshot.space", delta = item.value),
+                    _ => tr("snapshot.ram").to_owned(),
+                };
+                let details = if item.sample_time.is_empty() {
+                    let summary = msg!(
+                        "snapshot.metrics",
+                        cpu = item.cpu,
+                        memory = item.memory,
+                        disk = item.disk
+                    );
+                    format!("{summary}\n{}", tr("snapshot.summary"))
+                } else {
+                    let metric = if item.by_cpu { "CPU" } else { tr("metric.ram") };
+                    let title = msg!("snapshot.ranking", metric = metric);
+                    let rows = if item.rows.is_empty() {
+                        tr("common.unavailable")
+                    } else {
+                        item.rows.as_str()
+                    };
+                    format!("{}   {title}\n{rows}", item.sample_time)
+                };
+                format!("{}   {reason}\n{details}", item.stamp).into()
+            })
+            .collect();
+        ui.set_snapshots(crate::model(rows));
+    }
+
     fn detect(
         &mut self,
         now: Instant,
         sample: &crate::collectors::summary::Summary,
-    ) -> Vec<(Detail, String)> {
+    ) -> Vec<(Detail, &'static str, String)> {
         if self
             .last
             .is_some_and(|old| now.duration_since(old) > Duration::from_secs(6))
@@ -134,13 +170,13 @@ impl Snapshots {
         let mut items = Vec::new();
         let cpu = sample.cpu.unwrap_or_default();
         if self.trigger.sample(cpu > 90., cpu < 80., 10, now) {
-            items.push((Detail::Cpu, format!("CPU {cpu:.0}%  ·  持续 10 秒")));
+            items.push((Detail::Cpu, "snapshot.cpu", format!("{cpu:.0}")));
         }
         let critical = sample
             .memory
             .is_some_and(|m| m.pressure == crate::collectors::memory::Pressure::Critical);
         if self.pressure.sample(critical, !critical, 10, now) {
-            items.push((Detail::Memory, "内存压力紧绷  ·  持续 10 秒".into()));
+            items.push((Detail::Memory, "snapshot.ram", String::new()));
         }
         let swap = sample
             .memory
@@ -165,7 +201,8 @@ impl Snapshots {
                 self.swap_since = Some(now);
                 items.push((
                     Detail::Summary,
-                    format!("Swap +{} MiB  ·  近 1 分钟", delta / 1048576),
+                    "snapshot.swap",
+                    (delta / 1048576).to_string(),
                 ));
             }
         }
@@ -175,10 +212,7 @@ impl Snapshots {
         {
             if change <= -crate::collectors::memory::GIB && cooled(self.disk_since) {
                 self.disk_since = Some(now);
-                items.push((
-                    Detail::Summary,
-                    format!("可用空间 {}  ·  近 1 分钟", delta(change, 0.)),
-                ));
+                items.push((Detail::Summary, "snapshot.space", delta(change, 0.)));
             }
         }
         self.samples.push_back((now, swap, disk));
@@ -221,17 +255,23 @@ impl Session {
             return;
         }
         let percent = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.0}%"));
-        let context = format!(
-            "CPU {}  ·  内存 {}  ·  磁盘 {}",
-            percent(sample.cpu),
-            percent(sample.memory.map(|m| m.percent())),
-            percent(sample.storage.map(|d| d.used_percent))
-        );
+        let cpu = percent(sample.cpu);
+        let memory = percent(sample.memory.map(|m| m.percent()));
+        let disk = percent(sample.storage.map(|d| d.used_percent));
         let stamp = at(sample.sampled_at.saturating_mul(1000));
         drop(monitor);
         drop(snapshots);
-        for (kind, reason) in events {
-            let headline = format!("{stamp}   {reason}");
+        for (kind, reason, value) in events {
+            let incident = SnapshotInfo {
+                stamp: stamp.as_str().into(),
+                reason: reason.into(),
+                value: value.into(),
+                cpu: cpu.as_str().into(),
+                memory: memory.as_str().into(),
+                disk: disk.as_str().into(),
+                by_cpu: kind == Detail::Cpu,
+                ..Default::default()
+            };
             let mut snapshots = self.snapshots.borrow_mut();
             // Never overlap two optional process walks. For simultaneous
             // incidents keep the other readings as summary-only entries.
@@ -242,14 +282,14 @@ impl Session {
                     .is_some_and(|p| !p.load(Ordering::Acquire))
             {
                 drop(snapshots);
-                ui.invoke_snapshot_ready(format!("{headline}\n{context}\n仅记录摘要").into());
+                ui.invoke_snapshot_ready(incident);
                 continue;
             }
             let cancel = Arc::new(AtomicBool::new(false));
             snapshots.pending = Some(cancel.clone());
             drop(snapshots);
             let weak = ui.as_weak();
-            let failed = headline.clone();
+            let failed = incident.clone();
             let completion = cancel.clone();
             if std::thread::Builder::new()
                 .name("pulse-snapshot".into())
@@ -269,35 +309,32 @@ impl Session {
                         return;
                     }
                     let rows = proc.sample(cpu, true, cancelled).unwrap_or_default();
-                    let mut text = format!(
-                        "{headline}\n{}   {}排行",
-                        at(memo::now()),
-                        if cpu { "CPU" } else { "内存" }
-                    );
-                    if rows.is_empty() {
-                        text.push_str("暂不可用");
-                    }
+                    let mut text = Vec::with_capacity(3);
                     for (name, usage) in rows.into_iter().take(3) {
                         let value = if cpu {
                             format!("{usage:.1}%")
                         } else {
                             format!("{:.0} MiB", usage / 1048576.)
                         };
-                        text.push_str(&format!(
-                            "\n{}    {value}",
+                        text.push(format!(
+                            "{}    {value}",
                             name.chars().take(23).collect::<String>()
                         ));
                     }
                     let _ = weak.upgrade_in_event_loop(move |ui| {
                         if !cancel.swap(true, Ordering::AcqRel) {
-                            ui.invoke_snapshot_ready(text.into());
+                            ui.invoke_snapshot_ready(SnapshotInfo {
+                                sample_time: at(memo::now()).into(),
+                                rows: text.join("\n").into(),
+                                ..incident
+                            });
                         }
                     });
                 })
                 .is_err()
             {
                 completion.store(true, Ordering::Release);
-                ui.invoke_snapshot_ready(format!("{failed}\n{context}").into());
+                ui.invoke_snapshot_ready(failed);
             }
         }
     }
@@ -361,6 +398,6 @@ mod tests {
         h.compare(&mut rows);
         assert!(rows[0].0.contains("+1 MiB"));
         assert_eq!(rows[1].0, "b");
-        assert!(h.label(t + 7 * 86400, 0.).contains("7 天 -1 MiB"));
+        assert!(h.label(t + 7 * 86400, 0.).contains("7d -1 MiB"));
     }
 }

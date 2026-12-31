@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::repository::slug;
 use semver::Version;
 use serde::Deserialize;
@@ -52,7 +53,58 @@ pub enum Staged {
     Bundle(macos::Bundle),
 }
 
-type Result<T> = std::result::Result<T, String>;
+type Result<T> = std::result::Result<T, Status>;
+
+// Carry data across the worker boundary. Formatting at the UI avoids mixed
+// languages when the user changes preferences during a download.
+#[derive(Clone, Debug)]
+pub enum Status {
+    Label(&'static str),
+    Field(&'static str, &'static str, String),
+    Http(u16),
+    Rollback(String, String),
+    Download(&'static str),
+    Transfer {
+        asset: &'static str,
+        total: u64,
+        percent: Option<u64>,
+    },
+    Hash(&'static str),
+}
+
+impl From<&'static str> for Status {
+    fn from(key: &'static str) -> Self {
+        Self::Label(key)
+    }
+}
+
+impl Status {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Label(key) => tr(key).into(),
+            Self::Field(key, field, value) => {
+                crate::i18n::format_message(tr(key), &[(field, value)])
+            }
+            Self::Rollback(error, path) => msg!("update.rollback", error = error, path = path),
+            Self::Http(code) => format!("GitHub HTTP {code}"),
+            Self::Download(asset) => msg!("update.downloading", asset = tr(asset)),
+            Self::Hash(asset) => msg!("update.hashing", asset = tr(asset)),
+            Self::Transfer {
+                asset,
+                total,
+                percent,
+            } => {
+                let percent = percent.map(|n| format!("  {n}%")).unwrap_or_default();
+                msg!(
+                    "update.progress",
+                    asset = tr(asset),
+                    percent = percent,
+                    size = format_args!("{:.1}", *total as f64 / 1048576.)
+                )
+            }
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Asset {
@@ -66,7 +118,7 @@ struct Release {
 
 fn newer(tag: &str, current: &str) -> Result<bool> {
     let parse = |s: &str| {
-        Version::parse(s.strip_prefix('v').unwrap_or(s)).map_err(|_| "无效的版本号".to_owned())
+        Version::parse(s.strip_prefix('v').unwrap_or(s)).map_err(|_| "update.invalid_version")
     };
     Ok(parse(tag)?.cmp_precedence(&parse(current)?).is_gt())
 }
@@ -94,18 +146,18 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<ureq::Body> {
         )
         .call()
         .map_err(|e| match e {
-            ureq::Error::StatusCode(n) => format!("GitHub HTTP {n}"),
-            ureq::Error::Timeout(_) => "连接或读取超时".into(),
-            _ => "连接失败，请检查网络、代理与证书".into(),
+            ureq::Error::StatusCode(n) => Status::Http(n),
+            ureq::Error::Timeout(_) => "update.timeout".into(),
+            _ => "update.connection".into(),
         })?;
     if reply.status().as_u16() != 200 {
-        return Err(format!("GitHub HTTP {}", reply.status()));
+        return Err(Status::Http(reply.status().as_u16()));
     }
     Ok(reply.into_body())
 }
 
 pub fn check(repo: &str) -> Result<Option<Available>> {
-    let repo = slug(repo).ok_or("请填写 GitHub 的 owner/repo")?;
+    let repo = slug(repo).ok_or("update.repo")?;
     let mut body = get(
         &agent(),
         &format!("https://api.github.com/repos/{repo}/releases/latest"),
@@ -114,12 +166,12 @@ pub fn check(repo: &str) -> Result<Option<Available>> {
         .with_config()
         .limit(2 * 1024 * 1024)
         .read_to_vec()
-        .map_err(|_| "读取发布信息失败")?;
+        .map_err(|_| "update.read")?;
     release_tag(&raw, VERSION, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option<Available>> {
-    let release: Release = serde_json::from_slice(raw).map_err(|_| "发布信息格式错误")?;
+    let release: Release = serde_json::from_slice(raw).map_err(|_| "update.invalid")?;
     if !newer(&release.tag_name, current)? {
         return Ok(None);
     }
@@ -130,13 +182,13 @@ fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option
         .count()
         != 1
     {
-        return Err("发布缺少唯一的 SHA256SUMS.txt".into());
+        return Err("update.list_unique".into());
     }
     let candidates: &[&str] = match (os, arch) {
         ("linux", "x86_64") => &["pulse_pad-linux-x86_64", "pulse_pad"],
         ("windows", "x86_64") => &["pulse_pad-windows-x86_64.exe"],
         ("macos", "aarch64") => &["pulse_pad-macos-arm64"],
-        _ => return Err("当前平台没有更新包".into()),
+        _ => return Err("update.platform".into()),
     };
     for &asset in candidates {
         match release.assets.iter().filter(|a| a.name == asset).count() {
@@ -147,37 +199,38 @@ fn release_tag(raw: &[u8], current: &str, os: &str, arch: &str) -> Result<Option
                     asset,
                 }))
             }
-            _ => return Err(format!("发布附件重复 {asset}")),
+            _ => return Err(Status::Field("update.duplicate", "asset", asset.into())),
         }
     }
-    Err("发布缺少当前平台的更新包".into())
+    Err("update.missing".into())
 }
 
 fn expected_hash(sums: &str, wanted: &str) -> Result<[u8; 32]> {
     let mut found = None;
     for line in sums.lines().filter(|l| !l.is_empty()) {
-        let (hex, name) = line.split_once(' ').ok_or("校验清单格式错误")?;
+        let (hex, name) = line.split_once(' ').ok_or("update.list_format")?;
         let name = name
             .strip_prefix(' ')
             .or_else(|| name.strip_prefix('*'))
-            .ok_or("校验清单格式错误")?;
+            .ok_or("update.list_format")?;
         if name != wanted {
             continue;
         }
         if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || found.is_some() {
-            return Err("校验摘要无效或重复".into());
+            return Err("update.hash_duplicate".into());
         }
         let mut bytes = [0; 32];
         for (i, v) in bytes.iter_mut().enumerate() {
-            *v = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| "校验摘要格式错误")?;
+            *v =
+                u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| "update.hash_format")?;
         }
         found = Some(bytes);
     }
-    found.ok_or_else(|| format!("清单中缺少 {wanted}"))
+    found.ok_or_else(|| Status::Field("update.hash_missing", "wanted", wanted.into()))
 }
 
-fn local_error(e: io::Error) -> String {
-    format!("文件操作失败 ({e})")
+pub fn local_error(e: io::Error) -> Status {
+    Status::Field("update.io_error", "error", e.to_string())
 }
 
 #[cfg(test)]
@@ -191,18 +244,18 @@ fn receive(
     name: &str,
     mut binary: impl Read,
     length: Option<u64>,
-    status: &dyn Fn(&str),
+    status: &dyn Fn(Status),
 ) -> Result<NamedTempFile> {
     if length.is_some_and(|n| n > BINARY_LIMIT) {
-        return Err("更新文件过大".into());
+        return Err("update.large".into());
     }
     let asset = if name.ends_with(".tar.gz") {
-        "应用资源"
+        "update.resources"
     } else {
-        "更新程序"
+        "update.program"
     };
     let mut last = None;
-    status(&format!("正在下载{asset}…"));
+    status(Status::Download(asset));
     let expected = expected_hash(sums, name)?;
     let mut file = tempfile::Builder::new()
         .prefix(".pulse_pad.update.")
@@ -212,36 +265,35 @@ fn receive(
     let mut buffer = [0; 32 * 1024];
     let mut total = 0;
     loop {
-        let n = binary
-            .read(&mut buffer)
-            .map_err(|_| "下载中断，请检查网络后重试")?;
+        let n = binary.read(&mut buffer).map_err(|_| "update.interrupted")?;
         if n == 0 {
             break;
         }
         total += n as u64;
         if total > BINARY_LIMIT {
-            return Err("更新文件过大".into());
+            return Err("update.large".into());
         }
         file.write_all(&buffer[..n]).map_err(local_error)?;
         hash.update(&buffer[..n]);
         let now = std::time::Instant::now();
         if last.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_millis(250)) {
             last = Some(now);
-            let percent = length.filter(|&n| n > 0).map_or_else(String::new, |n| {
-                format!("  {}%", (total * 100 / n).min(100))
+            let percent = length
+                .filter(|&n| n > 0)
+                .map(|n| (total * 100 / n).min(100));
+            status(Status::Transfer {
+                asset,
+                total,
+                percent,
             });
-            status(&format!(
-                "下载{asset}{percent}  ·  {:.1} MiB",
-                total as f64 / 1048576.
-            ));
         }
     }
     if length.is_some_and(|n| n != total) {
-        return Err("更新下载不完整，请重试".into());
+        return Err("update.incomplete".into());
     }
-    status(&format!("正在校验{asset} SHA-256…"));
+    status(Status::Hash(asset));
     if total == 0 || hash.finalize()[..] != expected {
-        return Err("SHA-256 校验失败".into());
+        return Err("update.mismatch".into());
     }
     #[cfg(unix)]
     if !name.ends_with(".tar.gz") {
@@ -257,24 +309,24 @@ pub fn download(
     repo: &str,
     release: &Available,
     exe: &Path,
-    status: &dyn Fn(&str),
+    status: &dyn Fn(Status),
 ) -> Result<Staged> {
-    let repo = slug(repo).ok_or("仓库地址无效")?;
+    let repo = slug(repo).ok_or("update.repository")?;
     if !newer(&release.tag, VERSION)? {
-        return Err("版本已变更，请重新检查".into());
+        return Err("update.changed".into());
     }
     let url = format!(
         "https://github.com/{repo}/releases/download/{}",
         release.tag
     );
     let agent = agent();
-    status("正在获取校验清单…");
+    status("update.get_list".into());
     let sums = get(&agent, &format!("{url}/SHA256SUMS.txt"))?
         .with_config()
         .limit(65536)
         .read_to_string()
-        .map_err(|_| "校验清单无效或过大")?;
-    let dir = exe.parent().ok_or("找不到安装目录")?;
+        .map_err(|_| "update.bad_list")?;
+    let dir = exe.parent().ok_or("update.location")?;
     let fetch = |asset: &str| {
         expected_hash(&sums, asset)?;
         let mut body = get(&agent, &format!("{url}/{asset}"))?;
@@ -285,7 +337,7 @@ pub fn download(
     #[cfg(target_os = "macos")]
     if let Some(app) = macos::app_root(exe) {
         let archive = fetch("PulsePad-macos-arm64.tar.gz")?;
-        status("正在验证应用签名…");
+        status("update.verify".into());
         return macos::Bundle::prepare(app, file, archive.path()).map(Staged::Bundle);
     }
     Ok(Staged::Binary(file))
@@ -306,15 +358,15 @@ pub fn replace_and_restart(
         if let Some(dir) = path.parent() {
             command.current_dir(dir);
         }
-        status("正在检查新版窗口…");
+        status(tr("update.window"));
         preflight(path)?;
-        status("正在启动新版本…");
+        status(tr("update.launch"));
         let mut child = command.spawn()?;
         // A restart waits on the old singleton lock. Detect an early loader or
         // startup failure while rollback is still possible.
         std::thread::sleep(Duration::from_millis(150));
         if let Some(status) = child.try_wait()? {
-            return Err(io::Error::other(format!("更新进程提前退出 ({status})")));
+            return Err(io::Error::other(msg!("update.early", status = status)));
         }
         Ok(())
     };
@@ -330,7 +382,7 @@ fn preflight(path: &Path) -> io::Result<()> {
         .arg("--update-check")
         .current_dir(
             path.parent()
-                .ok_or_else(|| io::Error::other("找不到安装目录"))?,
+                .ok_or_else(|| io::Error::other(tr("update.location")))?,
         )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -342,7 +394,10 @@ fn preflight(path: &Path) -> io::Result<()> {
             return if status.success() {
                 Ok(())
             } else {
-                Err(io::Error::other(format!("新版本窗口初始化失败 ({status})")))
+                Err(io::Error::other(msg!(
+                    "update.window_error",
+                    status = status
+                )))
             };
         }
         if std::time::Instant::now() >= deadline {
@@ -350,7 +405,7 @@ fn preflight(path: &Path) -> io::Result<()> {
             let _ = child.wait();
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "新版本启动检查超时",
+                tr("update.start_timeout"),
             ));
         }
         std::thread::sleep(Duration::from_millis(40));
@@ -362,11 +417,11 @@ fn lock_running(dir: &Path, exe: &Path, running: &fs::Metadata) -> Result<File> 
     let lock = File::open(dir).map_err(local_error)?;
     use std::os::fd::AsRawFd;
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("正在执行其他更新".into());
+        return Err("update.busy".into());
     }
     let target = fs::symlink_metadata(exe).map_err(local_error)?;
     if (running.dev(), running.ino()) != (target.dev(), target.ino()) {
-        return Err("程序已被更换，请重新启动".into());
+        return Err("update.replaced".into());
     }
     Ok(lock)
 }
@@ -378,7 +433,7 @@ fn replace(
     running: &Image,
     launch: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<()> {
-    let dir = exe.parent().ok_or("找不到安装目录")?;
+    let dir = exe.parent().ok_or("update.location")?;
     let lock = lock_running(dir, exe, running)?;
     let backup = tempfile::tempdir_in(dir).map_err(local_error)?;
     let old = backup.path().join("previous");
@@ -388,12 +443,12 @@ fn replace(
     fs::rename(&tmp, exe).map_err(local_error)?;
     if let Err(err) = crate::config::sync_directory(&lock).and_then(|_| launch(exe)) {
         if let Err(rollback) = fs::rename(&old, exe) {
-            return Err(format!(
-                "恢复失败 ({rollback})，旧版本保留在 {}",
-                backup.keep().display()
+            return Err(Status::Rollback(
+                rollback.to_string(),
+                backup.keep().display().to_string(),
             ));
         }
-        return Err(format!("启动更新失败，已恢复旧版本 ({err})"));
+        return Err(Status::Field("update.restored", "error", err.to_string()));
     }
     Ok(())
 }
@@ -408,7 +463,7 @@ mod tests {
         let payload = vec![42u8; 1024 * 1024];
         let sums = format!("{:x}  test-file", Sha256::digest(&payload));
         let steps = std::cell::RefCell::new(Vec::new());
-        let show = |s: &str| steps.borrow_mut().push(s.to_owned());
+        let show = |s: Status| steps.borrow_mut().push(s.text());
         for length in [None, Some(payload.len() as u64)] {
             steps.borrow_mut().clear();
             let f = receive(
@@ -421,7 +476,7 @@ mod tests {
             )
             .unwrap();
             let log = steps.borrow();
-            assert!(log[0].starts_with("正在下载"));
+            assert!(log[0].starts_with("Downloading"));
             assert_eq!(log[1].contains('%'), length.is_some());
             assert!(log.last().unwrap().contains("SHA-256"));
             assert_eq!(f.as_file().metadata().unwrap().len(), payload.len() as u64);
@@ -457,7 +512,7 @@ mod tests {
         preflight(&exe).unwrap();
         fs::write(&exe, b"#!/bin/sh\nexit 7\n").unwrap();
         let err = preflight(&exe).unwrap_err().to_string();
-        assert!(err.contains("初始化失败") && err.contains('7'));
+        assert!(err.contains("failed to start") && err.contains('7'));
         fs::write(&exe, b"not an executable image").unwrap();
         assert!(preflight(&exe).is_err());
     }
@@ -556,7 +611,11 @@ mod tests {
 
     #[test]
     fn select_platform_assets_and_verify_only_the_matching_digest() {
-        let json = br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},{"name":"pulse_pad-macos-arm64"},{"name":"pulse_pad-windows-x86_64.exe"},{"name":"SHA256SUMS.txt"}]}"#;
+        let json = br#"{"tag_name":"v2.0.0","assets":[
+            {"name":"pulse_pad"},{"name":"pulse_pad-linux-x86_64"},
+            {"name":"pulse_pad-macos-arm64"},{"name":"PulsePad-macos-arm64.tar.gz"},
+            {"name":"pulse_pad-windows-x86_64.exe"},{"name":"PulsePad-v2.0.0-source.tar.gz"},
+            {"name":"PulsePad-v2.0.0-licenses.tar.gz"},{"name":"SHA256SUMS.txt"}]}"#;
         for (os, arch, asset) in [
             ("macos", "aarch64", "pulse_pad-macos-arm64"),
             ("windows", "x86_64", "pulse_pad-windows-x86_64.exe"),
@@ -572,9 +631,11 @@ mod tests {
             br#"{"tag_name":"v2.0.0","assets":[{"name":"pulse_pad"},{"name":"SHA256SUMS.txt"}]}"#;
         assert!(release_tag(legacy, "1.1.0", "macos", "aarch64").is_err());
         let sums = format!(
-            "{}  pulse_pad\n{} *pulse_pad-macos-arm64\n",
+            "{}  pulse_pad\n{} *pulse_pad-macos-arm64\n{}  PulsePad-v2.0.0-source.tar.gz\n{}  PulsePad-v2.0.0-licenses.tar.gz\n",
             "00".repeat(32),
-            "11".repeat(32)
+            "11".repeat(32),
+            "22".repeat(32),
+            "33".repeat(32)
         );
         assert_eq!(
             expected_hash(&sums, "pulse_pad-macos-arm64").unwrap(),

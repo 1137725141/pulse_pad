@@ -4,25 +4,33 @@
 
 <h1><img src="../assets/pulse_pad.svg" alt="" width="40" height="40" align="absmiddle"> PulsePad</h1>
 
+[![Latest release](https://img.shields.io/github/v/release/1137725141/pulse_pad)](https://github.com/1137725141/pulse_pad/releases/latest) [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](../LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/1137725141/pulse_pad?style=flat)](https://github.com/1137725141/pulse_pad) [![Desktop CI](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1137725141/pulse_pad/actions/workflows/ci.yml)
+
 **デスクトップの片隅で、PC の負荷を確認し、メモを取り、サーバーの様子をチェック。**
 
 [インストール手順](#ダウンロードと起動) · [Ubuntu x86_64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-linux-x86_64) · [macOS Apple Silicon](https://github.com/1137725141/pulse_pad/releases/latest/download/PulsePad-macos-arm64.tar.gz) · [Windows x64](https://github.com/1137725141/pulse_pad/releases/latest/download/pulse_pad-windows-x86_64.exe) · [SHA256](https://github.com/1137725141/pulse_pad/releases/latest/download/SHA256SUMS.txt)
 
-![PulsePad の監視パネル、1 行の Mini、ライトテーマのタスク一覧、3 台の VPS](images/overview.png)
+![ライトテーマのモニター、タスク、言語選択とダークテーマの Mini](images/overview.png)
 
-<sub>同じウィンドウを 4 通りの表示で紹介しています。データはサンプルです。アプリの表示言語は主に簡体字中国語です。</sub>
+<sub>サンプルデータを使った、同じウィンドウの 4 つの表示例です。</sub>
+
+⭐ PulsePad が役に立ったら、[GitHub でスター](https://github.com/1137725141/pulse_pad)を付けていただけるとうれしいです。
+
+初回起動時の表示は英語です。**Settings → Language**（設定 → 言語）で 8 言語をすぐに切り替えられます。次回も選んだ言語で起動します。
+
+<sub>English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Português (Brasil)</sub>
 
 </div>
 
 ## まず試してみる
 
-- **[PC が重くなったら](guide.en.md#compare-the-last-minute)**　**监控** のグラフにポインターを合わせると、過去 **60 秒** の同じ時点の CPU、メモリ、通信速度を比較できます。CPU または Memory を開くと上位 10 件が表示されます。名前をクリックして「+ 关注」を選ぶと、最大 3 件まで固定できます。
+- **[PC が重くなったら](guide.en.md#compare-the-last-minute)**　**モニター** のグラフにポインターを合わせると、過去 **60 秒** の同じ時点の CPU、メモリ、通信速度を比較できます。CPU またはメモリを開くと上位 10 件が表示されます。名前をクリックして「+ 固定」を選ぶと、最大 3 件まで固定できます。
 
-- **[ディスクと通信量を調べる](guide.en.md#follow-disk-usage)**　**Storage** で各階層の大きなフォルダを上位 5 件ずつたどれます。[Network](guide.en.md#network-and-traffic) では現在の通信速度の上位 5 アプリと、今日・今月の送信量と受信量のランキングを確認できます。
+- **[ディスクと通信量を調べる](guide.en.md#follow-disk-usage)**　**ストレージ** で各階層の大きなフォルダを上位 5 件ずつたどれます。[ネットワーク](guide.en.md#network-and-traffic) では現在の通信速度の上位 5 アプリと、今日・今月の送信量と受信量のランキングを確認できます。
 
-- **[コピーした文をタスクにする](guide.en.md#clipboard-and-privacy)**　**备忘 → 剪贴板** で、コピーした文の横にある「转待办」（タスク）か「转笔记」（ノート）を選びます。タスクの時計をクリックすると、繰り返しのリマインダーを設定したり、集中タイマーを開始したりできます。
+- **[コピーした文をタスクにする](guide.en.md#clipboard-and-privacy)**　**メモ → クリップ** で、コピーした文の横にある「タスク」か「ノート」を選びます。タスクの時計をクリックすると、繰り返しのリマインダーを設定したり、集中タイマーを開始したりできます。
 
-- **[1 行にまとめる](guide.en.md#mini-pill)**　タイトルバーの空白をダブルクリックすると 1 行の **Mini** に切り替わります。CPU、メモリ、通信速度の値をクリックすると詳細が開きます。もう一度ダブルクリックすると元の表示に戻ります。
+- **[1 行にまとめる](guide.en.md#mini-pill)**　歯車の右にある **−** をクリックするか、タイトルバーの空白をダブルクリックすると、1 行の **Mini** に切り替わります。CPU、メモリ、通信速度の値をクリックすると詳細が開きます。もう一度ダブルクリックすると元の表示に戻ります。
 
 - **[VPS の状態を見る](vps.en.md)**　**VPS** で最大 3 台を同時に監視できます。遅延の値をクリックすると直近 5 分間の推移が表示されます。読み取り専用エージェントを導入すると、24 時間のリソース推移、上位プロセス、通信量の上限も確認できます。
 
@@ -65,23 +73,23 @@ grep '  PulsePad-macos-arm64[.]tar[.]gz$' SHA256SUMS.txt | shasum -a 256 -c -
 
 `OK` と表示されたら展開し、**PulsePad.app** を「アプリケーション」にドラッグして開きます。アプリはアドホック署名済みで、Apple の公証は受けていません。初回起動がブロックされた場合は、配布元を信頼できることを確認してから「システム設定 → プライバシーとセキュリティ → このまま開く」を選択してください。
 
-どの環境でも歯車 → **版本与更新** で更新を確認できます。再度起動すると、既存のウィンドウの表示と非表示が切り替わります。
+どの環境でも歯車 → **バージョンと更新** で更新を確認できます。再度起動すると、既存のウィンドウの表示と非表示が切り替わります。
 
 ## ショートカット
 
-ウィンドウにフォーカスがある状態で `Ctrl+1`、`Ctrl+2`、`Ctrl+3` を押すと、監視、メモ、VPS に切り替わります。次の操作では Mac の `⌘` も `Ctrl` の代わりに使えます。
+ウィンドウにフォーカスがある状態で `Ctrl+1`、`Ctrl+2`、`Ctrl+3` を押すと、モニター、メモ、VPS に切り替わります。次の操作では Mac の `⌘` も `Ctrl` の代わりに使えます。
 
 - `Ctrl+T` でタスクを追加、`Ctrl+N` でノートを作成、`Ctrl+F` でタスク、ノート、クリップボードをまとめて検索します。
 - `Ctrl+Shift+P` でプライバシーマスクを切り替えます。画面共有時にメモ、ホスト情報、プロセス名を隠し、クリップボードの記録も一時停止します。
 
 ## データとプライバシー
 
-- **端末内のデータ**　設定、タスク、ノート、お気に入りは端末内に暗号化せず保存されます。クリップボード履歴はプレーンテキストを最大 25 件保持し、一時的な履歴は終了時に消去します。機密情報をコピーする前に「暂停记录 10m」で記録を停止できます。
+- **端末内のデータ**　設定、タスク、ノート、お気に入りは端末内に暗号化せず保存されます。クリップボード履歴はプレーンテキストを最大 25 件保持し、一時的な履歴は終了時に消去します。機密情報をコピーする前に「10 分停止」で記録を停止できます。
 - **ネットワーク接続**　起動時の GitHub への更新確認は設定で無効にできます。VPS 監視とネットワークチェックは任意です。遅延の測定には自分のサーバーの既存のサービスポートを使えます。リソースの取得には Tailscale などの暗号化されたプライベートネットワークを使い、エージェントのポートやトークンは公開しないでください。
 
 ## 常駐時の負荷
 
-PulsePad は Rust と Slint のソフトウェアレンダリングを使い、OS から直接データを取得します。[v1.9.0 の Desktop CI](https://github.com/1137725141/pulse_pad/actions/runs/50861140894) で計測した**単一コア換算の平均 CPU 使用率 / プロセスのメモリ使用量のピーク**です。
+PulsePad は Rust と Slint のソフトウェアレンダリングを使い、OS から直接データを取得します。[v1.9.0 の Desktop CI](development.en.md#reading-the-benchmarks) で計測した**単一コア換算の平均 CPU 使用率 / プロセスのメモリ使用量のピーク**です。
 
 | 表示 | Ubuntu · Xvfb | macOS · Retina 2× |
 | --- | ---: | ---: |
@@ -96,3 +104,9 @@ PulsePad は Rust と Slint のソフトウェアレンダリングを使い、O
 [デスクトップ操作](guide.en.md) · [VPS の設定とトラブルシューティング](vps.en.md) · [ビルドと性能測定](development.en.md)（各ガイドは英語） · [問題を報告](https://github.com/1137725141/pulse_pad/issues)
 
 報告にはバージョン、OS、再現手順を添えてください。スクリーンショットの個人情報は隠し、設定ファイルやメモは添付しないでください。
+
+## ライセンス
+
+PulsePad は GNU General Public License 第 3 版のみ（GPL-3.0-only）で提供されます。 第三者のコンポーネントと素材には、それぞれのライセンスが適用されます。
+
+[ライセンス全文](../LICENSE) · [第三者のライセンス表記](../THIRD_PARTY_NOTICES.md) · [ライセンスと対応するソースコード](licensing.md)

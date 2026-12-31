@@ -41,7 +41,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi dbus-daemon jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev xvfb xauth xdotool x11-apps x11-utils python3-tk python3-dbus python3-gi python3-fonttools python3-pil dbus-daemon jwm xcompmgr libxkbcommon-x11-0 fonts-dejavu-core
       - name: Check the VPS installer with offline service fixtures
         if: runner.os == 'Linux'
         run: python3 .github/check_vps_setup.py
@@ -56,6 +56,13 @@ jobs:
           cargo fetch --locked
           cargo tree --locked --offline -e normal --prefix none > "$RUNNER_TEMP/pulse-deps.txt"
           if grep -E '^(i-slint-renderer-(skia|femtovg)|femtovg|skia-safe|ash|glutin|wgpu) v' "$RUNNER_TEMP/pulse-deps.txt"; then exit 1; fi
+      - name: Verify translations, glyph coverage, license evidence and archive checks
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B scripts/check_i18n.py
+          /usr/bin/python3 -B scripts/check_fonts.py
+          python3 -B scripts/check_licenses.py
+          python3 -B scripts/test_licenses.py
       - name: Test, build and exercise the portable Windows app
         if: runner.os == 'Windows'
         shell: pwsh
@@ -125,3 +132,8 @@ jobs:
       - name: Exercise X11 desktop and measure CPU and RSS
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 800x800x24 -dpi 96 -noreset" python3 .github/check_desktop.py
+      - name: Verify localized windows and memory after repeated switches
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s "-screen 0 800x1000x24 -dpi 96 -noreset" python3 -B .github/check_locales.py
+          xvfb-run -a -s "-screen 0 800x1000x24 -dpi 96 -noreset" python3 -B .github/check_locales.py --stress

@@ -125,3 +125,24 @@ pub fn open_folder(path: PathBuf, ui: slint::Weak<crate::App>) {
         }
     }
 }
+
+pub fn open_website(link: &'static str, ui: slint::Weak<crate::App>) {
+    use objc2::{
+        class, msg_send, msg_send_id,
+        rc::{autoreleasepool, Retained},
+        runtime::AnyObject,
+    };
+    let ok = autoreleasepool(|_| unsafe {
+        let ws: Retained<AnyObject> = msg_send_id![class!(NSWorkspace), sharedWorkspace];
+        let address = objc2_foundation::NSString::from_str(link);
+        let url: Option<Retained<AnyObject>> =
+            msg_send_id![class!(NSURL), URLWithString: &*address];
+        url.is_some_and(|url| {
+            let opened: bool = msg_send![&*ws, openURL: &*url];
+            opened
+        })
+    });
+    if let Some(ui) = ui.upgrade() {
+        crate::about::opened(&ui, link, ok);
+    }
+}
