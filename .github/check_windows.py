@@ -73,11 +73,16 @@ def post(hwnd, msg, w=0, l=0):
         raise ct.WinError(ct.get_last_error())
 
 
-def click(hwnd, scale, x, y):
+def click(hwnd, scale, x, y, *, double=False):
     point = (round(y * scale) << 16) | round(x * scale)
-    for msg, buttons in [(0x200, 0), (0x201, 1), (0x202, 0)]:
-        post(hwnd, msg, buttons, point)
-        time.sleep(.08)
+    # PostMessage doesn't move the physical cursor. Queue the whole gesture
+    # before TrackMouseEvent can report a leave on the unattended desktop.
+    # Winit de-duplicates identical moves, even after WM_MOUSELEAVE.
+    post(hwnd, 0x200, 0, point)
+    for _ in range(2 if double else 1):
+        post(hwnd, 0x201, 1, point)
+        post(hwnd, 0x202, 0, point)
+    time.sleep(.08)
 
 
 def check_languages_and_mini(app, hwnd, width, profile):
@@ -99,8 +104,7 @@ def check_languages_and_mini(app, hwnd, width, profile):
     click(hwnd, scale, 95, 311)
     click(hwnd, scale, 272, 19)
     check_size(36, "Mini from license reader")
-    for _ in range(2):
-        click(hwnd, scale, 103, 18)
+    click(hwnd, scale, 103, 18, double=True)
     check_size(428, "settings restored")
     click(hwnd, scale, 39, 19)
     check_size(310, "dashboard restored")
