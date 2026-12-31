@@ -45,7 +45,14 @@ if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 Sign-IfConfigured $asset
 python -B scripts/check_artifacts.py $asset
 if ($LASTEXITCODE) { throw 'Installer privacy check failed' }
-if ((Get-Item $asset).VersionInfo.ProductVersion -ne $version) { throw 'Installer version mismatch' }
+# Inno stores display strings separately from the two numeric PE versions.
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($asset)
+$product = [version]::new($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart)
+$file = [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+$expected = [version]"$version.0"
+if ($product -ne $expected -or $file -ne $expected) {
+    throw "Installer version mismatch (product $product, file $file, expected $expected)"
+}
 if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an isolated GitHub-hosted Windows runner for installer validation'
 }
